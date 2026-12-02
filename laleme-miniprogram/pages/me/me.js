@@ -94,8 +94,15 @@ Page({
         sub.askSync('daily').then(function (r) {
             haptics.tap();
             if (r === 'accept') {
+                // 授权只代表「可以发一条」，还要把它记到服务端，否则定时任务里
+                // dailyRemind 仍是 false，明晚不会发（这个漏洞让额度攒了 7 条却一条都发不出）
                 that.setData({ dailyRemind: true });
-                that.refreshRemind();
+                sub.setSettings({ dailyRemind: true }).then(function () {
+                    that.refreshRemind();
+                }).catch(function (err) {
+                    that.setData({ dailyRemind: false });
+                    wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
+                });
                 return;
             }
             // 未授权就把开关弹回去，避免界面显示「已开启」但其实收不到
