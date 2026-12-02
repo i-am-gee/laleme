@@ -26,6 +26,7 @@ Page({
         meIcon: '/assets/rank/none.png',
         quota: 0,
         friendNotify: true,
+        canShare: false,
     },
 
     onLoad() {
@@ -71,6 +72,7 @@ Page({
                         : that.data.me,
                     meIcon: me ? iconOf(me) : that.data.meIcon,
                 });
+                that.setData({ canShare: profileReady(that.data.me) });
                 if (res.joined) {
                     that.refreshRemind();
                 }
@@ -101,19 +103,61 @@ Page({
                 if (!res.confirm) {
                     return;
                 }
-                wx.showLoading({ title: '加入中' });
-                cloud.call('/api/pk/join', 'POST', {})
-                    .then(function () {
-                        wx.hideLoading();
-                        haptics.tap();
-                        wx.showToast({ title: '已加入', icon: 'success' });
-                        that.load();
-                    })
-                    .catch(function (err) {
-                        wx.hideLoading();
-                        wx.showToast({ title: err.message || '加入失败', icon: 'none' });
-                    });
+                // 榜单要展示头像与昵称，资料不全先补齐再入榜
+                that.askProfile(function () {
+                    that.doJoin();
+                });
             },
+        });
+    },
+
+    doJoin() {
+        const that = this;
+        wx.showLoading({ title: '加入中' });
+        cloud.call('/api/pk/join', 'POST', {})
+            .then(function () {
+                wx.hideLoading();
+                haptics.tap();
+                wx.showToast({ title: '已加入', icon: 'success' });
+                that.load();
+            })
+            .catch(function (err) {
+                wx.hideLoading();
+                wx.showToast({ title: err.message || '加入失败', icon: 'none' });
+            });
+    },
+
+    // 头像与昵称是榜单的展示前提，发起挑战和加入榜单前都要先备齐
+    askProfile(then) {
+        const me = this.data.me || {};
+        if (profileReady(me)) {
+            then();
+            return;
+        }
+        const that = this;
+        this._afterProfile = then;
+        wx.showModal({
+            title: '先亮个相',
+            content: '榜单会展示你的头像和昵称。设置好之后才能加入榜单或发起挑战。',
+            confirmText: '设置昵称',
+            cancelText: '稍后',
+            success(res) {
+                if (res.confirm) {
+                    that.onEditNick();
+                }
+            },
+        });
+    },
+
+    onShareTap() {
+        if (this.data.canShare) {
+            return;
+        }
+        // 资料不全时按钮不带 open-type=share，点击只会走到这里
+        const that = this;
+        this.askProfile(function () {
+            that.setData({ canShare: true });
+            wx.showToast({ title: '资料齐了，再点一次就能邀请', icon: 'none' });
         });
     },
 
@@ -205,6 +249,7 @@ Page({
                     wx.hideLoading();
                     haptics.tap();
                     that.load();
+                    that.afterProfileStep();
                 })
                 .catch(function (err) {
                     wx.hideLoading();
@@ -233,6 +278,7 @@ Page({
                     .then(function () {
                         haptics.tap();
                         that.load();
+                        that.afterProfileStep();
                     })
                     .catch(function (err) {
                         wx.showToast({ title: err.message || '保存失败', icon: 'none' });
@@ -243,6 +289,23 @@ Page({
 
     // 分享即邀请：和首页/统计页的挑战卡片保持同一套说法，
     // 对方点开落在 PK 榜页，加入后才能互相比
+    // 资料补一步后继续：齐了就执行挂起的动作，没齐就提示下一步
+    afterProfileStep() {
+        const that = this;
+        setTimeout(function () {
+            const me = that.data.me || {};
+            if (that._afterProfile && profileReady(me)) {
+                const next = that._afterProfile;
+                that._afterProfile = null;
+                next();
+                return;
+            }
+            if (that._afterProfile) {
+                wx.showToast({ title: '再点一下头像选张图', icon: 'none' });
+            }
+        }, 600);
+    },
+
     onShareAppMessage() {
         const me = this.data.me || {};
         const days = Number(me.streak) || 0;
@@ -292,6 +355,14 @@ function readAsBase64(file, cb) {
             wx.showToast({ title: '读取头像失败', icon: 'none' });
         },
     });
+}
+
+// 资料是否够用于榜单展示：要有头像，昵称不能还是「拉友xxxx」这种兜底名
+function profileReady(me) {
+    if (!me || !me.avatar || !me.nick) {
+        return false;
+    }
+    return String(me.nick).indexOf('拉友') !== 0;
 }
 
 function initialOf(nick) {
