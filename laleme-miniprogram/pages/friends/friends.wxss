@@ -341,15 +341,14 @@
 }
 
 /* 停止提醒 / 退出：灰色小字，弱化存在感，不做醒目的主动引导 */
-.quit-row {
-    margin-top: var(--sp-3);
-    font-size: var(--t-footnote);
-    color: var(--label-3);
-    line-height: 1.6;
+/* 行式动作：提醒 / 停止提醒 / 退出 三者同高，次要动作用灰色不做强调 */
+.action-row {
+    min-height: 112rpx;
 }
 
-.quit-row + .quit-row {
-    margin-top: 12rpx;
+.sw-label.quiet {
+    color: var(--label-2);
+    font-weight: 400;
 }
 
 /* ---- 上榜单前的资料确认：底部浮层，走微信官方授权入口 ---- */
