@@ -44,7 +44,9 @@ Page({
                 return cloud.call('/api/pk/board', 'GET');
             })
             .then(function (res) {
-                const list = res.list || [];
+                const list = (res.list || []).map(function (u) {
+                    return Object.assign({}, u, { initial: initialOf(u.nick) });
+                });
                 const me = list.filter(function (u) { return u.isMe; })[0] || null;
                 that.setData({
                     ready: true,
@@ -170,11 +172,27 @@ Page({
             });
     },
 
+    onShareAppMessage() {
+        return {
+            title: '拉了么 PK 榜 · 来看看谁更稳',
+            path: '/pages/friends/friends',
+        };
+    },
+
+    onShareTimeline() {
+        return { title: '拉了么 PK 榜 · 来看看谁更稳' };
+    },
+
     goMe() {
         haptics.tap();
         wx.switchTab({ url: '/pages/me/me' });
     },
 });
+
+function initialOf(nick) {
+    const t = String(nick || '拉').trim();
+    return t ? t.slice(0, 1) : '拉';
+}
 
 function iconOf(u) {
     const level = typeof u.tierLevel === 'number' ? u.tierLevel : -1;

@@ -1,4 +1,13 @@
 const { dayStr, streakDays } = require('../../utils/constants.js');
+
+// 「2026-12-02 10:33」：用户要的是「最近一次同步发生在什么时候」，
+// 只到天会让同一小时内多次同步看起来没变化。
+function minuteStr(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    const p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+        + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
@@ -38,10 +47,10 @@ Page({
     // 界面却显示成「连不上服务器」，把问题伪装成了网络故障。
     refreshCloudStatus() {
         const cfg = cloud.readConfig();
-        const last = cfg.lastSync ? dayStr(cfg.lastSync) : '';
+        const last = cfg.lastSync ? minuteStr(cfg.lastSync) : '';
         this.setData({
             cloudOn: !!cfg.enabled,
-            cloudStatus: cfg.lastSync ? '已同步 · 最近 ' + last : '等待首次同步',
+            cloudStatus: cfg.lastSync ? '最近同步 ' + last : '等待首次同步',
         });
     },
 
