@@ -271,27 +271,3 @@
     margin-top: 6rpx;
     line-height: 1.45;
 }
-
-/* 历史改为二级页后需要自己的返回入口：贴在标题左侧 */
-.nav-bar {
-    position: relative;
-    padding-left: 64rpx;
-}
-
-.nav-back {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    width: 56rpx;
-    height: 64rpx;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 46rpx;
-    line-height: 1;
-    color: var(--label-2);
-}
-
-.nav-back-hover {
-    opacity: 0.5;
-}

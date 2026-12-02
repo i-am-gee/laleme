@@ -305,7 +305,8 @@ Page({
         if (app && app.globalData) {
             app.globalData.historyTargetDay = target;
         }
-        wx.switchTab({
+        // 历史已改为二级页，必须 navigateTo；用 switchTab 会静默失败
+        wx.navigateTo({
             url: '/pages/history/history',
             fail: function () {
                 wx.showToast({ title: '打开历史失败', icon: 'none' });
@@ -793,7 +794,7 @@ Page({
         if (app && app.globalData) {
             app.globalData.historyTargetDay = '';
         }
-        wx.switchTab({ url: '/pages/history/history' });
+        wx.navigateTo({ url: '/pages/history/history' });
     },
 });
 
