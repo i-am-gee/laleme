@@ -99,7 +99,7 @@
     justify-content: center;
     width: 100% !important;
     height: 96rpx;
-    margin: 0 0 var(--sp-2);
+    margin: 0 0 var(--sp-3);
     padding: 0;
     border: none;
     border-radius: var(--r-full);
@@ -204,3 +204,9 @@
     transform-origin: right center;
 }
 
+
+/* 分享胶囊：与上方设置卡留 16px，与下方次级按钮留 12px */
+.share-cta {
+    display: block;
+    margin: var(--sp-4) 0 var(--sp-3);
+}
