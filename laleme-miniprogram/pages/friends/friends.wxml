@@ -102,7 +102,11 @@
         <view class="sheet-row">
             <text class="sheet-label">头像</text>
             <view class="sheet-avatar-wrap">
-                <button class="sheet-avatar-btn" open-type="chooseAvatar" bindchooseavatar="onSheetAvatar">
+                <button
+                    class="sheet-avatar-btn"
+                    open-type="chooseAvatar"
+                    bind:chooseavatar="onSheetAvatar"
+                >
                     <image wx:if="{{sheetAvatar}}" class="sheet-avatar" src="{{sheetAvatar}}" mode="aspectFill" />
                     <view wx:else class="sheet-avatar sheet-avatar-empty">选头像</view>
                 </button>
@@ -110,22 +114,25 @@
             </view>
         </view>
 
-        <view class="sheet-row">
-            <text class="sheet-label">昵称</text>
-            <input
-                class="sheet-input"
-                type="nickname"
-                value="{{sheetNick}}"
-                focus="{{sheetFocus}}"
-                placeholder="点这里用微信昵称"
-                bindinput="onSheetNick"
-                bindblur="onSheetNick"
-            />
-        </view>
+        <form bindsubmit="onSheetSubmit">
+            <view class="sheet-row">
+                <text class="sheet-label">昵称</text>
+                <input
+                    class="sheet-input"
+                    type="nickname"
+                    name="nick"
+                    value="{{sheetNick}}"
+                    placeholder="点这里，用微信昵称"
+                    bindinput="onSheetNick"
+                />
+            </view>
+            <text class="sheet-nick-tip">点输入框后，键盘上方会出现「使用微信昵称」，点它即可填入</text>
 
-        <view class="sheet-btn {{sheetReady ? '' : 'off'}}" bindtap="onSheetSave">
-            {{sheetPending ? '加入 PK 榜' : '保存'}}
-        </view>
+            <button class="sheet-btn {{sheetReady ? '' : 'off'}}" form-type="submit">
+                {{sheetPending ? '加入 PK 榜' : '保存'}}
+            </button>
+        </form>
+
         <view class="sheet-cancel" bindtap="onSheetCancel">以后再说</view>
     </view>
 </view>

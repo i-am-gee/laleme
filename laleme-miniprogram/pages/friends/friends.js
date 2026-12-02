@@ -142,7 +142,6 @@ Page({
             sheetAvatar: me.avatar || '',
             sheetNick: usable ? rawNick : '',
             sheetReady: false,
-            sheetFocus: true,
         });
     },
 
@@ -191,16 +190,21 @@ Page({
         if (bar) {
             bar.setData({ hidden: false });
         }
-        this.setData({ sheetOpen: false, sheetFocus: false });
+        this.setData({ sheetOpen: false });
     },
 
-    onSheetSave() {
+    onSheetSubmit(e) {
         const that = this;
-        if (!this.data.sheetReady) {
-            wx.showToast({ title: '先选头像、填昵称', icon: 'none' });
+        const fromForm = (e.detail && e.detail.value && e.detail.value.nick) || '';
+        const nick = String(fromForm || this.data.sheetNick || '').trim();
+        if (!this.data.sheetAvatar) {
+            wx.showToast({ title: '先点一下头像，选张图', icon: 'none' });
             return;
         }
-        const nick = String(this.data.sheetNick || '').trim();
+        if (!nick) {
+            wx.showToast({ title: '先点昵称，用微信昵称', icon: 'none' });
+            return;
+        }
         const avatar = this.data.sheetAvatar;
         const isLocalFile = avatar.indexOf('http') !== 0;
 
