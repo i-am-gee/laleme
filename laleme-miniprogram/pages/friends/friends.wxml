@@ -73,7 +73,7 @@
         </view>
 
         <button class="share-btn" open-type="share" hover-class="share-btn-hover">
-            分享 PK 榜，拉人入伙
+            邀请好友挑战
         </button>
 
         <view class="leave-link" bindtap="onLeave">退出 PK 榜</view>
