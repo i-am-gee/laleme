@@ -95,24 +95,12 @@ Page({
             });
     },
 
-    // 加入前把「谁会看到什么」说清楚，这是隐私承诺落地的位置
+    // 点「加入」直接拉起微信的头像昵称授权，不再插一层确认框
     onJoin() {
         const that = this;
         haptics.tap();
-        wx.showModal({
-            title: '加入 PK 榜',
-            content: '加入后，榜上所有人可以互相看到：微信头像、昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。可随时退出，退出后立即从榜单消失。',
-            confirmText: '加入',
-            cancelText: '再想想',
-            success(res) {
-                if (!res.confirm) {
-                    return;
-                }
-                // 榜单要展示头像与昵称，资料不全先补齐再入榜
-                that.askProfile(function () {
-                    that.doJoin();
-                });
-            },
+        this.askProfile(function () {
+            that.doJoin();
         });
     },
 
@@ -154,6 +142,7 @@ Page({
             sheetAvatar: me.avatar || '',
             sheetNick: usable ? rawNick : '',
             sheetReady: false,
+            sheetFocus: true,
         });
     },
 
@@ -202,7 +191,7 @@ Page({
         if (bar) {
             bar.setData({ hidden: false });
         }
-        this.setData({ sheetOpen: false });
+        this.setData({ sheetOpen: false, sheetFocus: false });
     },
 
     onSheetSave() {
