@@ -230,8 +230,10 @@ async function handle(req, res) {
     send(res, 200, { accepted, rejected, serverTime: Date.now() });
 
     // 好友提醒是副作用：不阻塞响应，失败也不影响同步结果
-    const todayStart = Date.now() - 24 * 3600 * 1000;
-    const hasToday = list.some((r) => r && !r.deleted && Number(r.ts) >= todayStart);
+    // 按东八区自然日判断，而不是滚动 24 小时：
+    // 否则昨晚 23:00 的记录在今天早上同步时仍算「今天」，会给好友发一条错误通知。
+    const dayStart = startOfToday();
+    const hasToday = list.some((r) => r && !r.deleted && Number(r.ts) >= dayStart);
     if (hasToday && accepted.length) {
       friends.notifyFriendsOnRecord(db, pusher, openid).catch((err) => {
         console.error('[notify]', err.message);

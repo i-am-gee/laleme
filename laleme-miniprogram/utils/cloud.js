@@ -129,10 +129,37 @@ function requestContainer(path, method, data) {
     });
 }
 
+// 令牌 90 天到期后，客户端不会主动重新登录。不兜这一手，
+// 到期那天起所有同步都会静默失败，界面上只有一句「请求失败」。
+let relogin = null;
+
+function reloginThen(path, method, data, send) {
+    if (!relogin) {
+        writeConfig({ token: '' });
+        relogin = new Promise(function (resolve, reject) {
+            login({}).then(function () {
+                relogin = null;
+                resolve();
+            }).catch(function (e) {
+                relogin = null;
+                reject(e);
+            });
+        });
+    }
+    // 并发的多个请求共用同一次登录，避免同时打多个 /api/login
+    return relogin.then(function () {
+        return send(path, method, data);
+    });
+}
+
 function call(path, method, data) {
-    return readConfig().mode === 'http'
-        ? requestHttp(path, method, data)
-        : requestContainer(path, method, data);
+    const send = readConfig().mode === 'http' ? requestHttp : requestContainer;
+    return send(path, method, data).catch(function (err) {
+        if (!err || err.httpStatus !== 401 || path === '/api/login') {
+            throw err;
+        }
+        return reloginThen(path, method, data, send);
+    });
 }
 
 // 登录：wx.login 拿 code → 服务端换 openid 并下发令牌

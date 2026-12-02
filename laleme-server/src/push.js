@@ -81,24 +81,34 @@ export async function sendSubscribe({ openid, templateId, data, page = 'pages/in
 /* ⚠️ 字段名必须与后台所选模板的关键词一一对应。
    换模板时只改这两个函数，其余逻辑不动。 */
 
-export function dailyData({ days, streak }) {
+// 模板「每日习惯记录提醒」的真实字段（wxaapi/newtmpl/gettemplate 查得）：
+//   提醒时间 time2 · 习惯名称 thing1(≤20) · 温馨提示 thing3
+// 字段名必须逐字对应，写错或漏写微信会返回 47003，消息静默发不出去。
+export function dailyData({ streak }) {
   return {
-    thing1: { value: streak > 0 ? `已连续 ${streak} 天` : '今天还没有记录' },
     time2: { value: formatNow() },
-    thing3: { value: '记一次，只要十秒' },
+    thing1: { value: '拉了么 · 每日记录' },
+    thing3: {
+      value: streak > 0 ? `已连续 ${streak} 天，今天还没记` : '今天还没记录，十秒就好',
+    },
   };
 }
 
+// 模板「好友助力提醒」的真实字段：
+//   活动名称 thing1 · 助力好友 thing2(≤20) · 助力状态 phrase3(≤5) · 助力时间 time4 · 备注 thing5
+// 历史版本这里写的是 time3，模板里没有这个字段，等于每条好友通知都会失败。
 export function friendData({ nick, streak }) {
   return {
-    thing1: { value: `${nick || '好友'} 完成了今日打卡` },
-    thing2: { value: streak > 0 ? `已连续 ${streak} 天` : '刚刚开始' },
-    time3: { value: formatNow() },
+    thing1: { value: '拉了么 · 今日打卡' },
+    thing2: { value: String(nick || '好友').slice(0, 20) },
+    phrase3: { value: '已完成' },
+    time4: { value: formatNow() },
+    thing5: { value: streak > 0 ? `已连续 ${streak} 天` : '刚刚开始' },
   };
 }
 
 function formatNow() {
   const d = new Date(Date.now() + 8 * 3600 * 1000);
   const p = (n) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
