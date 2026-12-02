@@ -52,13 +52,25 @@ App({
         if (!cfg.enabled) {
             return;
         }
+        // 没同意隐私指引之前一律不上传，这是隐私承诺的底线
+        if (!wx.getStorageSync('laleme_privacy_agreed')) {
+            return;
+        }
         const now = Date.now();
         // 30 秒内不重复触发，避免频繁切页把请求打满
         if (this._lastSyncAt && now - this._lastSyncAt < 30 * 1000) {
             return;
         }
         this._lastSyncAt = now;
-        require('./utils/sync.js').syncNow().catch(function () {});
+
+        const sync = require('./utils/sync.js');
+        // 默认开启的代价：首次启动还没有令牌。先静默换一次，再同步。
+        const run = cfg.token
+            ? sync.syncNow()
+            : cloud.ensureToken().then(function () {
+                return sync.syncNow();
+            });
+        run.catch(function () {});
     },
 
     // 计时超过上限（1 小时）视为忘了结束：直接收尾成一条记录，不让用户白记

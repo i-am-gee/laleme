@@ -30,7 +30,8 @@
                 <text class="label">每日提醒</text>
                 <text class="label-sub">{{remindStatus}}</text>
             </view>
-            <switch class="cloud-switch" checked="{{dailyRemind}}" color="#8b5e3c" bindchange="onRemindToggle" />
+            <view wx:if="{{!dailyRemind}}" class="pill-btn" bindtap="onAskRemind" hover-class="pill-hover">开启</view>
+            <view wx:else class="pill-btn on" bindtap="onStopRemind" hover-class="pill-hover">已开启</view>
         </view>
         <view class="info-row link-row" bindtap="goPrivacy">
             <text class="label">用户隐私保护指引</text>
@@ -42,7 +43,7 @@
     <button class="ghost-btn" hover-class="ghost-hover" bindtap="goDataPage" bindtouchstart="onShareTouch">数据备份与恢复</button>
 
     <view class="card about">
-        <view class="about-text">「拉了么」v1.17.0 · 记录默认只存本机；开启云同步后上传，仅用于你本人的数据恢复，不对任何人展示。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
+        <view class="about-text">「拉了么」v1.18.0 · 记录默认同步到云端（可随时关闭），仅用于你本人的数据恢复；不加入 PK 榜时，没有任何人能看到你的数据。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
 
         <view class="about-divider"></view>
 

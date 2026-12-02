@@ -6,6 +6,7 @@ import { openDb } from './db.js';
 import { exchangeCode, openidFromRequest, signToken } from './auth.js';
 import crypto from 'node:crypto';
 import * as friends from './friends.js';
+import * as pk from './pk.js';
 import * as pusher from './push.js';
 import { startOfToday, summarize, todayKey } from './stats.js';
 
@@ -235,7 +236,7 @@ async function handle(req, res) {
     const dayStart = startOfToday();
     const hasToday = list.some((r) => r && !r.deleted && Number(r.ts) >= dayStart);
     if (hasToday && accepted.length) {
-      friends.notifyFriendsOnRecord(db, pusher, openid).catch((err) => {
+      pk.notifyMembersOnRecord(db, pusher, openid).catch((err) => {
         console.error('[notify]', err.message);
       });
     }
@@ -262,6 +263,23 @@ async function handle(req, res) {
       cursor: records.length ? records[records.length - 1].updatedAt : since,
       hasMore: records.length === limit,
     });
+    return;
+  }
+
+  /* ---------------- PK 榜 ---------------- */
+
+  if (path === '/api/pk/board' && req.method === 'GET') {
+    send(res, 200, await pk.board(db, openid));
+    return;
+  }
+
+  if (path === '/api/pk/join' && req.method === 'POST') {
+    send(res, 200, await pk.join(db, openid));
+    return;
+  }
+
+  if (path === '/api/pk/leave' && req.method === 'POST') {
+    send(res, 200, await pk.leave(db, openid));
     return;
   }
 

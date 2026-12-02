@@ -1,0 +1,110 @@
+// PK 榜：加入制多人榜单。
+// 只要用户主动加入，榜上所有人互相可见彼此的聚合数据（不含任何单条明细）。
+// 与「好友」的区别：好友是点对点关系，PK 榜是同一份名单里全员互见。
+
+import { getSettings, profilesOf } from './friends.js';
+import { rankList, todayKey } from './stats.js';
+
+// 上限存在的理由不是技术，而是阅读与社交压力：
+// 一屏放不下 100 人的榜，且「被几十人看着」与本产品的低压力定位相悖。
+export const MAX_MEMBERS = 100;
+
+export async function join(db, openid) {
+  const count = await db.pkCount();
+  const already = await db.pkIsMember(openid);
+  if (!already && count >= MAX_MEMBERS) {
+    throw Object.assign(new Error(`PK 榜已满（上限 ${MAX_MEMBERS} 人），请稍后再试`), { status: 409 });
+  }
+  await db.pkJoin(openid);
+  return { joined: true, count: await db.pkCount(), limit: MAX_MEMBERS };
+}
+
+export async function leave(db, openid) {
+  await db.pkLeave(openid);
+  return { joined: false };
+}
+
+// 榜单：未加入者只能拿到「未加入」状态，看不到任何人的数据
+export async function board(db, openid) {
+  const joined = await db.pkIsMember(openid);
+  const count = await db.pkCount();
+  if (!joined) {
+    return { joined: false, count, limit: MAX_MEMBERS, list: [], myRank: 0 };
+  }
+  const rows = await db.pkMembers(MAX_MEMBERS);
+  const ids = rows.map((r) => r.openid);
+  if (!ids.includes(openid)) {
+    ids.push(openid);
+  }
+  const list = await profilesOf(db, ids);
+  const ranked = rankList(list).map((u) => ({
+    id: u.id,
+    nick: u.nick,
+    avatar: u.avatar,
+    rank: u.rank,
+    weekDays: u.weekDays,
+    streak: u.streak,
+    tierName: u.tierName,
+    todayDone: u.todayDone,
+    avgMin: u.avgMin,
+    isMe: u.id === openid,
+  }));
+  return {
+    joined: true,
+    count,
+    limit: MAX_MEMBERS,
+    list: ranked,
+    myRank: ranked.find((u) => u.isMe)?.rank || 0,
+  };
+}
+
+// 有人打卡 → 通知榜上其他人：每人每天最多一条，触发者自己每天只触发一次
+export async function notifyMembersOnRecord(db, pusher, openid) {
+  if (!(await db.pkIsMember(openid))) {
+    return { skipped: 'not_member' };
+  }
+  const settings = await getSettings(db, openid);
+  if (!settings.friendNotify) {
+    return { skipped: 'off' };
+  }
+  const rows = await db.pkMembers(MAX_MEMBERS);
+  const others = rows.map((r) => r.openid).filter((id) => id !== openid);
+  if (!others.length) {
+    return { skipped: 'no_members' };
+  }
+
+  const day = todayKey();
+  const fired = await db.markPushed(openid, 'pk_trigger', day);
+  if (!fired) {
+    return { skipped: 'already_triggered' };
+  }
+
+  const me = (await profilesOf(db, [openid]))[0];
+  let sent = 0;
+  for (const fid of others) {
+    const fs = await getSettings(db, fid);
+    if (!fs.friendNotify) {
+      continue;
+    }
+    const quota = await db.quotaOf(fid, pusher.TPL.friend);
+    if (quota <= 0) {
+      continue;
+    }
+    const claimed = await db.markPushed(fid, 'pk', day);
+    if (!claimed) {
+      continue;
+    }
+    const res = await pusher.sendSubscribe({
+      openid: fid,
+      templateId: pusher.TPL.friend,
+      data: pusher.friendData({ nick: me.nick, streak: me.streak }),
+    });
+    if (res.ok) {
+      await db.consumeQuota(fid, pusher.TPL.friend);
+      sent += 1;
+    } else {
+      await db.clearPushed(fid, 'pk', day);
+    }
+  }
+  return { sent, members: others.length };
+}

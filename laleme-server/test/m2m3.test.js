@@ -106,14 +106,18 @@ await call('POST', '/api/push/quota', 'u_c', { kind: 'daily', count: 1 });
 const cron3 = await fetch(base + '/api/cron/daily', { method: 'POST', headers: { 'x-cron-secret': 'cron-test' } }).then((r) => r.json());
 check('同一天不重复提醒', cron3.sent === 0, cron3);
 
-// 11. 好友通知：B 打卡 → A 收到（A 有 friend 额度）
+// 11. PK 榜通知：A、B 都加入榜单后，B 打卡 → A 收到
+await call('POST', '/api/pk/join', 'u_a', {});
+await call('POST', '/api/pk/join', 'u_b', {});
+const board1 = await call('GET', '/api/pk/board', 'u_a');
+check('榜单包含加入的成员', board1.data.joined === true && board1.data.list.length >= 2, board1.data.count);
 await call('POST', '/api/push/quota', 'u_a', { kind: 'friend', count: 2 });
 await pushRecords('u_b', [{
     clientId: 'b_new', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() + 10,
 }]);
 await new Promise((r) => setTimeout(r, 300));
 const afterFriend = await call('GET', '/api/push/status', 'u_a');
-check('好友打卡后 A 的额度被消耗', afterFriend.data.quota.friend === 1, afterFriend.data.quota);
+check('榜上有人打卡后 A 的额度被消耗', afterFriend.data.quota.friend === 1, afterFriend.data.quota);
 
 // 12. 再打卡一次，不再重复通知
 await pushRecords('u_b', [{
@@ -121,7 +125,7 @@ await pushRecords('u_b', [{
 }]);
 await new Promise((r) => setTimeout(r, 300));
 const afterFriend2 = await call('GET', '/api/push/status', 'u_a');
-check('同一好友当天只通知一次', afterFriend2.data.quota.friend === 1, afterFriend2.data.quota);
+check('同一成员当天只通知一次', afterFriend2.data.quota.friend === 1, afterFriend2.data.quota);
 
 // 13. 关闭开关后不再通知
 await call('POST', '/api/push/settings', 'u_a', { friendNotify: false });
@@ -130,55 +134,37 @@ const before = (await call('GET', '/api/push/status', 'u_a')).data.quota.friend;
 await pushRecords('u_c', [{ clientId: 'c1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() }]);
 await new Promise((r) => setTimeout(r, 300));
 const after = (await call('GET', '/api/push/status', 'u_a')).data.quota.friend;
-check('关闭好友提醒后不消耗额度', before === after, { before, after });
+check('关闭打卡提醒后不消耗额度', before === after, { before, after });
 
 // 14. 解除好友后互相看不到
 await call('POST', '/api/friends/remove', 'u_a', { friendId: 'u_b' });
 const afterRemove = await call('GET', '/api/friends', 'u_a');
 check('解除后好友列表为空', afterRemove.data.friends.length === 0);
 
-// 15. 好友订阅：只收被订阅者的动态
-for (const [id, nick] of [['u_d', '订阅者'], ['u_e', '被订阅'], ['u_f', '未订阅']]) {
+// 15. 未加入 PK 榜的人打卡，不给榜上的人发通知
+for (const [id, nick] of [['u_d', '未加入'], ['u_e', '榜内']]) {
     await call('POST', '/api/login', id, { code: 'debug:' + id, nick });
 }
-for (const other of ['u_e', 'u_f']) {
-    const inv2 = await call('POST', '/api/friends/invite', other);
-    await call('POST', '/api/friends/accept', 'u_d', { token: inv2.data.token });
-}
-const subSelf = await call('POST', '/api/friends/subscribe', 'u_d', { friendId: 'u_d', on: true });
-check('不能订阅自己', subSelf.status === 400);
-const subStranger = await call('POST', '/api/friends/subscribe', 'u_d', { friendId: 'u_a', on: true });
-check('不能订阅非好友', subStranger.status === 403);
+await call('POST', '/api/pk/join', 'u_e', {});
+await call('POST', '/api/push/quota', 'u_e', { kind: 'friend', count: 2 });
+await call('POST', '/api/push/settings', 'u_e', { friendNotify: true });
 
-const sub = await call('POST', '/api/friends/subscribe', 'u_d', { friendId: 'u_e', on: true });
-check('订阅好友成功', sub.data.ok === true && sub.data.subsCount === 1);
-const rankD = await call('GET', '/api/friends/rank', 'u_d');
-const rowE = rankD.data.list.find((u) => u.id === 'u_e');
-const rowF = rankD.data.list.find((u) => u.id === 'u_f');
-check('榜单带订阅标记', rowE.subscribed === true && rowF.subscribed === false, { e: rowE.subscribed, f: rowF.subscribed });
+const beforeOutsider = (await call('GET', '/api/push/status', 'u_e')).data.quota.friend;
+await pushRecords('u_d', [{ clientId: 'd1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() }]);
+await new Promise((r) => setTimeout(r, 300));
+const afterOutsider = (await call('GET', '/api/push/status', 'u_e')).data.quota.friend;
+check('榜外成员打卡不打扰榜内用户', beforeOutsider === afterOutsider, { beforeOutsider, afterOutsider });
 
-await call('POST', '/api/push/quota', 'u_d', { kind: 'friend', count: 2 });
-await call('POST', '/api/push/settings', 'u_d', { friendNotify: true });
+// 退出榜单后自己的数据从别人的榜单里消失
+const boardBefore = await call('GET', '/api/pk/board', 'u_e');
+check('退出前榜单里能看到对方', boardBefore.data.list.some((u) => u.id === 'u_a'), boardBefore.data.list.length);
+await call('POST', '/api/pk/leave', 'u_a', {});
+const boardAfter = await call('GET', '/api/pk/board', 'u_e');
+check('退出后不再出现在榜单', !boardAfter.data.list.some((u) => u.id === 'u_a'), boardAfter.data.list.length);
+const boardSelf = await call('GET', '/api/pk/board', 'u_a');
+check('退出后看不到榜单内容', boardSelf.data.joined === false && boardSelf.data.list.length === 0);
 
-// 被订阅者打卡 → 通知
-await pushRecords('u_e', [{ clientId: 'e1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() }]);
-await new Promise((r) => setTimeout(r, 400));
-const sq1 = (await call('GET', '/api/push/status', 'u_d')).data.quota.friend;
-check('被订阅者打卡会通知', sq1 === 1, sq1);
-
-// 未订阅者的动态 → 不通知
-await pushRecords('u_f', [{ clientId: 'f1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() }]);
-await new Promise((r) => setTimeout(r, 400));
-const sq2 = (await call('GET', '/api/push/status', 'u_d')).data.quota.friend;
-check('未订阅者的动态不打扰', sq2 === 1, sq2);
-
-// 取消订阅
-const unsub = await call('POST', '/api/friends/subscribe', 'u_d', { friendId: 'u_e', on: false });
-check('取消订阅成功', unsub.data.subsCount === 0);
-const rankD2 = await call('GET', '/api/friends/rank', 'u_d');
-check('取消后标记归零', rankD2.data.list.find((u) => u.id === 'u_e').subscribed === false);
-
-// 16. 注销：记录、额度、关系全部清掉
+// 16. 注销：记录、额度、关系全部清掉// 16. 注销：记录、额度、关系全部清掉
 const beforePurge = await call('POST', '/api/login', 'u_c', { code: 'debug:u_c' });
 check('注销前用户存在', beforePurge.data.recordCount >= 0);
 const purge = await call('DELETE', '/api/account', 'u_c');

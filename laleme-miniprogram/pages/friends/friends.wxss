@@ -303,3 +303,66 @@
     line-height: 1.6;
     text-align: center;
 }
+
+/* ---- PK 榜：未加入状态 ---- */
+.join-card {
+    text-align: left;
+    padding: 56rpx var(--sp-5) 48rpx;
+}
+
+.join-t {
+    font-size: var(--t-title3);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.join-d {
+    margin-top: 16rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+    line-height: 1.75;
+}
+
+.join-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 96rpx;
+    margin-top: 40rpx;
+    border-radius: var(--r-full);
+    background: var(--tint);
+    color: #ffffff;
+    font-size: var(--t-body);
+    font-weight: 600;
+    box-shadow: 0 10rpx 28rpx rgba(139, 94, 60, 0.22);
+}
+
+/* ---- PK 榜：提醒按钮（一次性订阅，用按钮不用开关） ---- */
+.pill-btn {
+    flex: none;
+    padding: 14rpx 32rpx;
+    border-radius: var(--r-full);
+    border: 1rpx solid var(--fill-3);
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    line-height: 1.2;
+}
+
+.pill-btn.on {
+    border-color: transparent;
+    background: var(--tint);
+    color: #ffffff;
+}
+
+/* ---- PK 榜：退出入口 ---- */
+.leave-link {
+    margin: var(--sp-4) 0 var(--sp-2);
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+    padding: 20rpx 0;
+}
+
+.leave-link:active {
+    opacity: 0.6;
+}
