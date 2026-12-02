@@ -136,6 +136,11 @@ Page({
         if (bar) {
             bar.setData({ hidden: true });
         }
+        // 昵称快捷条依赖基础库 ≥ 2.21.2，版本不够时只会是普通输入框
+        try {
+            const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync();
+            console.log('[pk] SDKVersion', info.SDKVersion, 'WeChat', info.version);
+        } catch (e) {}
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
@@ -193,10 +198,9 @@ Page({
         this.setData({ sheetOpen: false });
     },
 
-    onSheetSubmit(e) {
+    onSheetSubmit() {
         const that = this;
-        const fromForm = (e.detail && e.detail.value && e.detail.value.nick) || '';
-        const nick = String(fromForm || this.data.sheetNick || '').trim();
+        const nick = String(this.data.sheetNick || '').trim();
         if (!this.data.sheetAvatar) {
             wx.showToast({ title: '先点一下头像，选张图', icon: 'none' });
             return;
