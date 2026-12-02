@@ -114,24 +114,22 @@
             </view>
         </view>
 
-        <form bindsubmit="onSheetSubmit">
-            <view class="sheet-row">
-                <text class="sheet-label">昵称</text>
-                <input
-                    class="sheet-input"
-                    type="nickname"
-                    name="nick"
-                    value="{{sheetNick}}"
-                    placeholder="点这里，用微信昵称"
-                    bindinput="onSheetNick"
-                />
-            </view>
-            <text class="sheet-nick-tip">点输入框后，键盘上方会出现「使用微信昵称」，点它即可填入</text>
+        <view class="sheet-row">
+            <text class="sheet-label">昵称</text>
+            <input
+                class="sheet-input"
+                type="nickname"
+                name="nick"
+                placeholder="点这里，用微信昵称"
+                bindinput="onSheetNick"
+                bindblur="onSheetNick"
+            />
+        </view>
+        <text class="sheet-nick-tip">点输入框后，键盘上方会出现「使用微信昵称」，点它即可填入</text>
 
-            <button class="sheet-btn {{sheetReady ? '' : 'off'}}" form-type="submit">
-                {{sheetPending ? '加入 PK 榜' : '保存'}}
-            </button>
-        </form>
+        <view class="sheet-btn {{sheetReady ? '' : 'off'}}" bindtap="onSheetSubmit">
+            {{sheetPending ? '加入 PK 榜' : '保存'}}
+        </view>
 
         <view class="sheet-cancel" bindtap="onSheetCancel">以后再说</view>
     </view>
