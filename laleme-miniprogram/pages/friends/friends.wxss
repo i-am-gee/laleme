@@ -340,9 +340,16 @@
     border-top: 0.5rpx solid var(--sep, rgba(0, 0, 0, 0.06));
 }
 
-/* 退出：与其它行同构，仅文字用提示色，不额外造按钮 */
-.sw-label.danger {
-    color: var(--red);
+/* 停止提醒 / 退出：灰色小字，弱化存在感，不做醒目的主动引导 */
+.quit-row {
+    margin-top: var(--sp-3);
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+    line-height: 1.6;
+}
+
+.quit-row + .quit-row {
+    margin-top: 12rpx;
 }
 
 /* ---- 上榜单前的资料确认：底部浮层，走微信官方授权入口 ---- */
