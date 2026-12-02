@@ -624,6 +624,12 @@ Page({
     },
 
     /* ---- 其他 ---- */
+    // 挑战横幅不再只是「看着」，直接把人送进 PK 榜；落地后自动弹出加入确认
+    goPkFromChallenge() {
+        haptics.tap();
+        wx.navigateTo({ url: '/pages/friends/friends?join=1' });
+    },
+
     dismissChallenge() {
         haptics.light();
         this.setData({ challenge: null });

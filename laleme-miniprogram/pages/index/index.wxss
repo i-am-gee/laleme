@@ -36,11 +36,28 @@
     margin-top: var(--sp-3);
 }
 
-.challenge-text {
+.challenge-body {
     flex: 1;
+    min-width: 0;
+}
+
+.challenge-text {
     font-size: var(--t-footnote);
     color: var(--label-2);
     line-height: 1.55;
+}
+
+/* 横幅里的动作入口：文字链，不引入按钮，避免与主视觉抢注意力 */
+.challenge-cta {
+    display: inline-block;
+    margin-top: 10rpx;
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--tint);
+}
+
+.challenge-cta-hover {
+    opacity: 0.6;
 }
 
 .challenge-close {
