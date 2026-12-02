@@ -28,8 +28,11 @@ Page({
         friendNotify: true,
     },
 
-    onLoad() {
+    onLoad(options) {
         this.setData({ navTop: getNavTop() });
+        // 从挑战横幅跳进来时带 join=1：落地后直接把加入确认弹出来，
+        // 不让用户再找一次入口
+        this._autoJoin = !!(options && options.join === '1');
     },
 
     onShow() {
@@ -60,6 +63,12 @@ Page({
                 });
                 if (res.joined) {
                     that.refreshRemind();
+                }
+                if (that._autoJoin) {
+                    that._autoJoin = false;
+                    if (!res.joined) {
+                        that.onJoin();
+                    }
                 }
                 return null;
             })

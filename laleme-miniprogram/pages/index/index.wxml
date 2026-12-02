@@ -9,7 +9,10 @@
 
     <!-- 好友挑战横幅 -->
     <view class="challenge-banner" wx:if="{{challenge}}">
-        <view class="challenge-text">一位好友向你发起挑战：连续打卡 {{challenge.streak}} 天，本月 {{challenge.month}} 次。接招！</view>
+        <view class="challenge-body">
+            <view class="challenge-text">一位好友向你发起挑战：连续打卡 {{challenge.streak}} 天，本月 {{challenge.month}} 次。</view>
+            <view class="challenge-cta" bindtap="goPkFromChallenge" hover-class="challenge-cta-hover">加入 PK 榜，和他比 ›</view>
+        </view>
         <view class="challenge-close" bindtap="dismissChallenge">✕</view>
     </view>
 
