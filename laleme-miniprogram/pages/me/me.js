@@ -81,9 +81,7 @@ Page({
                 remindQuota: q,
                 // 一次性订阅：没有额度就等于收不到，不能显示成「已开启」
                 dailyRemind: q > 0 && !(res.settings && res.settings.dailyRemind === false),
-                remindStatus: q > 0
-                    ? '还剩 ' + q + ' 次，今天没记时提醒'
-                    : '点「开启」授权一次，攒一次提醒',
+                remindStatus: q > 0 ? '已攒 ' + q + ' 次' : '未攒',
             });
         }).catch(function () {
             that.setData({ remindStatus: '连不上服务器，状态未知' });

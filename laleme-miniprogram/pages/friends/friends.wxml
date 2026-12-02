@@ -51,14 +51,20 @@
             <view class="rank-foot">你排在第 {{myRank}} 名</view>
         </view>
 
-        <view class="card card-pad remind-card">
-            <view class="remind-t">榜上有人打卡时提醒我</view>
-            <view class="remind-d">微信的一次性订阅：点一次授权，换一条提醒额度。额度用完后不再打扰。</view>
-            <view class="remind-btn" bindtap="onAskRemind" hover-class="remind-btn-hover">
-                <text class="remind-btn-t">点一下，攒 1 次提醒</text>
-                <text class="remind-btn-n" wx:if="{{quota}}">已攒 {{quota}} 次</text>
+        <view class="card card-pad">
+            <view class="sw-row" bindtap="onAskRemind">
+                <view class="sw-main">
+                    <view class="sw-label">榜上有人打卡时提醒我</view>
+                    <view class="sw-sub">点一下授权，攒一条额度 · {{quota ? '已攒 ' + quota + ' 次' : '未攒'}}</view>
+                </view>
+                <view class="chevron"></view>
             </view>
-            <view class="remind-off" wx:if="{{friendNotify}}" bindtap="onStopRemind">不用了，关闭提醒</view>
+            <view class="sw-row" wx:if="{{friendNotify}}" bindtap="onStopRemind">
+                <view class="sw-main">
+                    <view class="sw-label">停止提醒</view>
+                </view>
+                <view class="chevron"></view>
+            </view>
         </view>
 
         <button class="share-btn" open-type="share" hover-class="share-btn-hover">
