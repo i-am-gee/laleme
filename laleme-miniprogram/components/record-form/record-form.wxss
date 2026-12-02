@@ -4,6 +4,8 @@
 
 .form {
     position: relative;
+    width: 66.67%;
+    margin: 0 auto;
     /* 组件兜底令牌，避免继承不到 page 上的变量 */
     --bg-card: #ffffff;
     --fill-1: rgba(120, 104, 88, 0.07);
@@ -60,13 +62,12 @@
 
 /* ---------- 性状网格：四列，选中态抬起 ---------- */
 .bs-grid {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
     gap: var(--sp-2);
 }
 
 .bs-item {
-    width: calc((100% - 48rpx) / 4);
     box-sizing: border-box;
     background: var(--fill-1);
     border: none;
