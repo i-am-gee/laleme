@@ -446,6 +446,18 @@
     color: var(--label);
 }
 
+.sheet-avatar-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10rpx;
+}
+
+.sheet-avatar-tip {
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
 .sheet-avatar-btn {
     width: 160rpx;
     height: 160rpx;
