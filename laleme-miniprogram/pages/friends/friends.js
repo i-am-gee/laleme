@@ -27,6 +27,11 @@ Page({
         quota: 0,
         friendNotify: true,
         canShare: false,
+        sheetOpen: false,
+        sheetPending: false,
+        sheetAvatar: '',
+        sheetNick: '',
+        sheetReady: false,
     },
 
     onLoad() {
@@ -127,27 +132,32 @@ Page({
             });
     },
 
-    // 头像与昵称是榜单的展示前提，发起挑战和加入榜单前都要先备齐
+    // 头像与昵称走微信官方授权入口：头像用 chooseAvatar，昵称用 nickname 输入框，
+    // 不另做编辑页，也不允许事后再改
     askProfile(then) {
-        const me = this.data.me || {};
-        if (profileReady(me)) {
+        if (profileReady(this.data.me)) {
             then();
             return;
         }
-        const that = this;
-        this._afterProfile = then;
-        wx.showModal({
-            title: '先亮个相',
-            content: '榜单会展示你的头像和昵称。设置好之后才能加入榜单或发起挑战。',
-            confirmText: '设置昵称',
-            cancelText: '稍后',
-            success(res) {
-                if (res.confirm) {
-                    that.onEditNick();
-                }
-            },
+        const me = this.data.me || {};
+        const rawNick = String(me.nick || '');
+        // 「我」「拉友xxxx」都是本地兜底名，不算已设置
+        const usable = rawNick && rawNick !== '我' && rawNick.indexOf('拉友') !== 0;
+        this._afterProfile = then || null;
+        const bar = this.getTabBar && this.getTabBar();
+        if (bar) {
+            bar.setData({ hidden: true });
+        }
+        this.setData({
+            sheetOpen: true,
+            sheetPending: !!then,
+            sheetAvatar: me.avatar || '',
+            sheetNick: usable ? rawNick : '',
+            sheetReady: false,
         });
     },
+
+    noop() {},
 
     onShareTap() {
         if (this.data.canShare) {
@@ -159,6 +169,82 @@ Page({
             that.setData({ canShare: true });
             wx.showToast({ title: '资料齐了，再点一次就能邀请', icon: 'none' });
         });
+    },
+
+    onSheetAvatar(e) {
+        const url = e.detail && e.detail.avatarUrl;
+        if (!url) {
+            return;
+        }
+        this.setData({ sheetAvatar: url });
+        this.syncSheetReady();
+    },
+
+    onSheetNick(e) {
+        this.setData({ sheetNick: String(e.detail.value || '').trim() });
+        this.syncSheetReady();
+    },
+
+    syncSheetReady() {
+        const nick = String(this.data.sheetNick || '').trim();
+        this.setData({
+            sheetReady: !!this.data.sheetAvatar && nick.length > 0 && nick.indexOf('拉友') !== 0,
+        });
+    },
+
+    onSheetCancel() {
+        this._afterProfile = null;
+        this.closeSheet();
+    },
+
+    closeSheet() {
+        const bar = this.getTabBar && this.getTabBar();
+        if (bar) {
+            bar.setData({ hidden: false });
+        }
+        this.setData({ sheetOpen: false });
+    },
+
+    onSheetSave() {
+        const that = this;
+        if (!this.data.sheetReady) {
+            wx.showToast({ title: '先选头像、填昵称', icon: 'none' });
+            return;
+        }
+        const nick = String(this.data.sheetNick || '').trim();
+        const avatar = this.data.sheetAvatar;
+        const isLocalFile = avatar.indexOf('http') !== 0;
+
+        wx.showLoading({ title: '保存中' });
+        const chain = isLocalFile
+            ? new Promise(function (resolve) {
+                compressAvatar(avatar, function (base64) {
+                    cloud.updateProfile({ avatar: base64 }).then(resolve).catch(function (err) {
+                        wx.hideLoading();
+                        wx.showToast({ title: err.message || '头像上传失败', icon: 'none' });
+                        throw err;
+                    });
+                });
+            })
+            : Promise.resolve();
+
+        chain
+            .then(function () {
+                return cloud.updateProfile({ nick: nick });
+            })
+            .then(function () {
+                wx.hideLoading();
+                that.closeSheet();
+                haptics.tap();
+                return that.load().then(function () {
+                    const next = that._afterProfile;
+                    that._afterProfile = null;
+                    if (next) {
+                        next();
+                    }
+                });
+            })
+            .catch(function () {});
     },
 
     onLeave() {
@@ -233,77 +319,6 @@ Page({
             .catch(function (err) {
                 wx.showToast({ title: err.message || '操作失败', icon: 'none' });
             });
-    },
-
-    // 微信要求头像必须由用户主动选择；选完压缩再上传，避免几 MB 的原图
-    onChooseAvatar(e) {
-        const that = this;
-        const src = e.detail && e.detail.avatarUrl;
-        if (!src) {
-            return;
-        }
-        wx.showLoading({ title: '上传中' });
-        compressAvatar(src, function (base64) {
-            cloud.updateProfile({ avatar: base64 })
-                .then(function () {
-                    wx.hideLoading();
-                    haptics.tap();
-                    that.load();
-                    that.afterProfileStep();
-                })
-                .catch(function (err) {
-                    wx.hideLoading();
-                    wx.showToast({ title: err.message || '上传失败', icon: 'none' });
-                });
-        });
-    },
-
-    onEditNick() {
-        const that = this;
-        wx.showModal({
-            title: '修改昵称',
-            editable: true,
-            placeholderText: '最多 20 个字',
-            content: (this.data.me && this.data.me.nick) || '',
-            success(res) {
-                if (!res.confirm) {
-                    return;
-                }
-                const nick = String(res.content || '').trim();
-                if (!nick) {
-                    wx.showToast({ title: '昵称不能为空', icon: 'none' });
-                    return;
-                }
-                cloud.updateProfile({ nick: nick })
-                    .then(function () {
-                        haptics.tap();
-                        that.load();
-                        that.afterProfileStep();
-                    })
-                    .catch(function (err) {
-                        wx.showToast({ title: err.message || '保存失败', icon: 'none' });
-                    });
-            },
-        });
-    },
-
-    // 分享即邀请：和首页/统计页的挑战卡片保持同一套说法，
-    // 对方点开落在 PK 榜页，加入后才能互相比
-    // 资料补一步后继续：齐了就执行挂起的动作，没齐就提示下一步
-    afterProfileStep() {
-        const that = this;
-        setTimeout(function () {
-            const me = that.data.me || {};
-            if (that._afterProfile && profileReady(me)) {
-                const next = that._afterProfile;
-                that._afterProfile = null;
-                next();
-                return;
-            }
-            if (that._afterProfile) {
-                wx.showToast({ title: '再点一下头像选张图', icon: 'none' });
-            }
-        }, 600);
     },
 
     onShareAppMessage() {
