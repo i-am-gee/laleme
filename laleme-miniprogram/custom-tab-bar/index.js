@@ -16,8 +16,8 @@ Component({
         pressed: -1,
         // 庆祝动画盖住整页时，把 tabBar 一起压暗，避免它亮在最上层
         dim: false,
-        // 庆祝动画盖住整页时，把 tabBar 一起压暗，避免它亮在最上层
-        dim: false,
+        // 底部浮层打开时让出空间，否则浮层按钮会被 tabBar 压住
+        hidden: false,
     },
 
     methods: {
