@@ -46,7 +46,71 @@
     display: flex;
     align-items: center;
     gap: var(--sp-3);
+    flex: 1;
     min-width: 0;
+}
+
+/* 头像：微信要求 chooseAvatar 挂在 button 上，但 button 自带宽度与内边距，
+   直接给 button 设尺寸会被默认样式撑开。改为「容器 + 透明覆盖按钮」。 */
+.avatar-wrap {
+    position: relative;
+    flex: none;
+    width: 88rpx;
+    height: 88rpx;
+    margin-right: 20rpx;
+}
+
+.avatar-hit {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    opacity: 0;
+    border: none;
+    background: transparent;
+}
+
+.avatar-hit::after {
+    border: none;
+}
+
+.me-avatar {
+    width: 88rpx;
+    height: 88rpx;
+    border-radius: 50%;
+    background: var(--fill-1);
+}
+
+.avatar-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--t-body);
+    font-weight: 600;
+    color: var(--tint);
+}
+
+.avatar-edit {
+    position: absolute;
+    right: -4rpx;
+    bottom: -4rpx;
+    padding: 0 10rpx;
+    height: 32rpx;
+    line-height: 32rpx;
+    border-radius: var(--r-full);
+    background: var(--tint);
+    color: #ffffff;
+    font-size: 20rpx;
+}
+
+.me-edit {
+    margin-left: 8rpx;
+    font-size: var(--t-caption);
+    font-weight: 400;
+    color: var(--label-3);
 }
 
 .me-badge {
@@ -56,13 +120,19 @@
 }
 
 .me-main {
+    flex: 1;
     min-width: 0;
 }
 
 .me-name {
+    display: flex;
+    align-items: center;
     font-size: var(--t-body);
     font-weight: 600;
     color: var(--label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .me-sub {

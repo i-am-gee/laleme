@@ -28,15 +28,20 @@ Page({
         friendNotify: true,
     },
 
-    onLoad(options) {
+    onLoad() {
         this.setData({ navTop: getNavTop() });
-        // 从挑战横幅跳进来时带 join=1：落地后直接把加入确认弹出来，
-        // 不让用户再找一次入口
-        this._autoJoin = !!(options && options.join === '1');
     },
 
     onShow() {
+        syncTabBar(this, 2);
         subscribe.preload();
+        // 首页挑战横幅用 switchTab 进来（tab 不能带参数），
+        // 用一个一次性标记表达「进来后直接弹加入」
+        const pending = wx.getStorageSync('laleme_pk_join_pending');
+        if (pending && Date.now() - Number(pending) < 60 * 1000) {
+            wx.removeStorageSync('laleme_pk_join_pending');
+            this._autoJoin = true;
+        }
         this.load();
     },
 
@@ -48,7 +53,10 @@ Page({
             })
             .then(function (res) {
                 const list = (res.list || []).map(function (u) {
-                    return Object.assign({}, u, { initial: initialOf(u.nick) });
+                    return Object.assign({}, u, {
+                        initial: initialOf(u.nick),
+                        avatar: cloud.absoluteUrl(u.avatar),
+                    });
                 });
                 const me = list.filter(function (u) { return u.isMe; })[0] || null;
                 that.setData({
@@ -58,7 +66,9 @@ Page({
                     limit: res.limit || 100,
                     list: list,
                     myRank: res.myRank || 0,
-                    me: me || that.data.me,
+                    me: me
+                        ? Object.assign({}, me, { avatar: cloud.absoluteUrl(me.avatar) })
+                        : that.data.me,
                     meIcon: me ? iconOf(me) : that.data.meIcon,
                 });
                 if (res.joined) {
@@ -84,7 +94,7 @@ Page({
         haptics.tap();
         wx.showModal({
             title: '加入 PK 榜',
-            content: '加入后，榜上所有人可以互相看到：昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。可随时退出，退出后立即从榜单消失。',
+            content: '加入后，榜上所有人可以互相看到：微信头像、昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。可随时退出，退出后立即从榜单消失。',
             confirmText: '加入',
             cancelText: '再想想',
             success(res) {
@@ -181,6 +191,56 @@ Page({
             });
     },
 
+    // 微信要求头像必须由用户主动选择；选完压缩再上传，避免几 MB 的原图
+    onChooseAvatar(e) {
+        const that = this;
+        const src = e.detail && e.detail.avatarUrl;
+        if (!src) {
+            return;
+        }
+        wx.showLoading({ title: '上传中' });
+        compressAvatar(src, function (base64) {
+            cloud.updateProfile({ avatar: base64 })
+                .then(function () {
+                    wx.hideLoading();
+                    haptics.tap();
+                    that.load();
+                })
+                .catch(function (err) {
+                    wx.hideLoading();
+                    wx.showToast({ title: err.message || '上传失败', icon: 'none' });
+                });
+        });
+    },
+
+    onEditNick() {
+        const that = this;
+        wx.showModal({
+            title: '修改昵称',
+            editable: true,
+            placeholderText: '最多 20 个字',
+            content: (this.data.me && this.data.me.nick) || '',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                const nick = String(res.content || '').trim();
+                if (!nick) {
+                    wx.showToast({ title: '昵称不能为空', icon: 'none' });
+                    return;
+                }
+                cloud.updateProfile({ nick: nick })
+                    .then(function () {
+                        haptics.tap();
+                        that.load();
+                    })
+                    .catch(function (err) {
+                        wx.showToast({ title: err.message || '保存失败', icon: 'none' });
+                    });
+            },
+        });
+    },
+
     onShareAppMessage() {
         return {
             title: '拉了么 PK 榜 · 来看看谁更稳',
@@ -198,6 +258,34 @@ Page({
     },
 });
 
+// 头像压缩到 200px 宽的 JPEG，再转 base64 上传（原图动辄几百 KB）
+function compressAvatar(src, cb) {
+    wx.compressImage({
+        src: src,
+        quality: 80,
+        compressedWidth: 200,
+        success(res) {
+            readAsBase64(res.tempFilePath, cb);
+        },
+        fail() {
+            readAsBase64(src, cb);
+        },
+    });
+}
+
+function readAsBase64(file, cb) {
+    wx.getFileSystemManager().readFile({
+        filePath: file,
+        encoding: 'base64',
+        success(res) {
+            cb('data:image/jpeg;base64,' + res.data);
+        },
+        fail() {
+            wx.showToast({ title: '读取头像失败', icon: 'none' });
+        },
+    });
+}
+
 function initialOf(nick) {
     const t = String(nick || '拉').trim();
     return t ? t.slice(0, 1) : '拉';
@@ -206,4 +294,15 @@ function initialOf(nick) {
 function iconOf(u) {
     const level = typeof u.tierLevel === 'number' ? u.tierLevel : -1;
     return TIER_ICON_BY_LEVEL[level] || '/assets/rank/none.png';
+}
+
+// 底部导航是自定义组件，切页后要主动告诉它高亮第几项
+function syncTabBar(page, index) {
+    if (typeof page.getTabBar !== 'function') {
+        return;
+    }
+    const bar = page.getTabBar();
+    if (bar && bar.setData) {
+        bar.setData({ selected: index });
+    }
 }

@@ -198,7 +198,24 @@ function ensureToken() {
     });
 }
 
+// 服务端返回的是相对路径（/api/avatar/xxx），<image> 需要绝对地址
+function absoluteUrl(p) {
+    if (!p) {
+        return '';
+    }
+    if (p.indexOf('http://') === 0 || p.indexOf('https://') === 0) {
+        return p;
+    }
+    return (readConfig().baseUrl || '') + p;
+}
+
+function updateProfile(patch) {
+    return call('/api/profile', 'POST', patch || {});
+}
+
 module.exports = {
+    absoluteUrl: absoluteUrl,
+    updateProfile: updateProfile,
     login: login,
     ensureToken: ensureToken,
     CFG_KEY: CFG_KEY,

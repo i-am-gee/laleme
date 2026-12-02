@@ -52,8 +52,17 @@ Page({
         this.setData({ navTop: getNavTop() });
     },
 
+    // 历史已从底部导航移出，作为二级页需要自己的返回
+    goBack() {
+        const pages = getCurrentPages();
+        if (pages.length > 1) {
+            wx.navigateBack();
+        } else {
+            wx.switchTab({ url: '/pages/index/index' });
+        }
+    },
+
     onShow() {
-        syncTabBar(this, 2);
         // 每次进入都重播「逐条飞入」：animKey 带上递增值，节点重建才会重跑动画
         this._animSeq = (this._animSeq || 0) + 1;
         const app = getApp();
@@ -289,12 +298,3 @@ Page({
 });
 
 // 自定义 tabBar 需要页面自己同步选中项
-function syncTabBar(page, index) {
-    if (typeof page.getTabBar !== 'function') {
-        return;
-    }
-    const bar = page.getTabBar();
-    if (bar && bar.setData) {
-        bar.setData({ selected: index });
-    }
-}

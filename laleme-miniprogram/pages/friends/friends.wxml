@@ -14,7 +14,7 @@
     <block wx:elif="{{!joined}}">
         <view class="card card-pad join-card">
             <view class="join-t">加入 PK 榜</view>
-            <view class="join-d">榜上的人互相可见：昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。</view>
+            <view class="join-d">榜上的人互相可见：微信头像、昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。</view>
             <view class="join-d">任何一条记录的时间、形态、颜色都不会展示。可随时退出。</view>
             <view class="join-btn" bindtap="onJoin" hover-class="primary-hover">加入 PK 榜</view>
         </view>
@@ -25,9 +25,14 @@
     <block wx:else>
         <view class="card card-pad me-card">
             <view class="me-left">
-                <image class="me-badge" src="{{meIcon}}" mode="aspectFit" />
-                <view class="me-main">
-                    <view class="me-name">{{me.nick}}</view>
+                <view class="avatar-wrap">
+                    <image wx:if="{{me.avatar}}" class="me-avatar" src="{{me.avatar}}" mode="aspectFill" />
+                    <view wx:else class="me-avatar avatar-fallback">{{me.nick ? me.nick[0] : '我'}}</view>
+                    <view class="avatar-edit">改</view>
+                    <button class="avatar-hit" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar"></button>
+                </view>
+                <view class="me-main" bindtap="onEditNick">
+                    <view class="me-name">{{me.nick}} <text class="me-edit">修改</text></view>
                     <view class="me-sub">{{me.tierName}} · 连续 {{me.streak}} 天</view>
                 </view>
             </view>
