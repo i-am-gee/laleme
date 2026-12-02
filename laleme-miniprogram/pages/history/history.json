@@ -1,6 +1,9 @@
 {
-  "navigationStyle": "custom",
+  "navigationStyle": "default",
   "usingComponents": {
     "timer-bar": "/components/timer-bar/index"
-  }
+  },
+  "navigationBarTitleText": "历史",
+  "navigationBarBackgroundColor": "#f2f1ee",
+  "navigationBarTextStyle": "black"
 }

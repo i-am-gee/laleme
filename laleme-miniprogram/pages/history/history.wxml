@@ -1,10 +1,4 @@
 <view class="page">
-    <!-- iOS Large Title -->
-    <view class="nav-bar" style="padding-top: {{navTop}}px;">
-        <view class="nav-back" bindtap="goBack" hover-class="nav-back-hover">‹</view>
-        <view class="nav-title">历史</view>
-    </view>
-
     <!-- 左滑引导不再单独占一条，移到首条记录卡内 -->
 
     <block wx:if="{{empty}}">

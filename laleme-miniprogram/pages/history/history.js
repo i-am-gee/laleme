@@ -4,7 +4,6 @@ const {
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
-const { getNavTop } = require('../../utils/nav.js');
 
 const store = createRecordStore();
 
@@ -45,21 +44,9 @@ Page({
         empty: false,
         hintDim: false,
         highlightKey: '',
-        navTop: 72,
     },
 
     onLoad() {
-        this.setData({ navTop: getNavTop() });
-    },
-
-    // 历史已从底部导航移出，作为二级页需要自己的返回
-    goBack() {
-        const pages = getCurrentPages();
-        if (pages.length > 1) {
-            wx.navigateBack();
-        } else {
-            wx.switchTab({ url: '/pages/index/index' });
-        }
     },
 
     onShow() {
