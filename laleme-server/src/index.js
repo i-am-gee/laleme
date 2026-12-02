@@ -141,6 +141,68 @@ function normalizeRecord(raw) {
   };
 }
 
+/* ---------------------------- 站点首页 ---------------------------- */
+
+const HOME_PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>拉了么 · 服务说明</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 32px 20px; font: 16px/1.7 -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: #2b2723; background: #f2f1ee;
+  }
+  .card { width: 100%; max-width: 560px; background: #fff; border-radius: 20px; padding: 36px 28px; }
+  .logo { font-size: 40px; line-height: 1; }
+  h1 { margin: 16px 0 6px; font-size: 24px; letter-spacing: -0.4px; }
+  .sub { margin: 0 0 22px; color: #8a857e; font-size: 14px; }
+  h2 { margin: 26px 0 8px; font-size: 15px; color: #6b655e; font-weight: 600; }
+  p { margin: 0 0 10px; font-size: 15px; color: #4a453f; }
+  ul { margin: 0; padding-left: 18px; font-size: 15px; color: #4a453f; }
+  li { margin-bottom: 6px; }
+  footer {
+    margin-top: 30px; padding-top: 16px; border-top: 1px solid #eeece8;
+    font-size: 12px; color: #9a958e; line-height: 1.9;
+  }
+  footer a { color: inherit; text-decoration: none; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo">💩</div>
+    <h1>拉了么</h1>
+    <p class="sub">肠道健康记录小程序 · 服务说明页</p>
+
+    <h2>这是什么</h2>
+    <p>「拉了么」是一款运行在微信内的小程序，用于记录个人排便时间、时长与性状，并据此生成本人的打卡统计与连续记录。本页是该小程序所使用后端服务的公开说明页。</p>
+
+    <h2>本站提供什么</h2>
+    <ul>
+      <li>为「拉了么」小程序提供数据同步接口</li>
+      <li>为自愿加入的用户提供打卡排名（PK 榜）</li>
+      <li>发送用户主动授权的提醒消息</li>
+    </ul>
+
+    <h2>关于数据</h2>
+    <p>本服务不面向公众提供内容浏览，不接受网页注册。所有数据仅属于使用小程序的本人，可在小程序「我的 - 数据备份与恢复」中随时导出或删除。</p>
+
+    <h2>关于健康</h2>
+    <p>本服务与「拉了么」小程序均不提供医疗诊断或治疗建议。性状分类参照国际通用的布里斯托大便分类法（Bristol Stool Scale），仅作记录用途。如持续异常，请咨询消化科医生。</p>
+
+    <footer>
+      <div>ICP 备案号：<!-- 待填 --></div>
+      <div>公安备案号：<!-- 审核通过后填写 --></div>
+      <div>本站为「拉了么」小程序的后端服务页面，不提供网页端功能。</div>
+    </footer>
+  </main>
+</body>
+</html>`;
+
 /* ---------------------------- 头像 ---------------------------- */
 
 function avatarKey(openid) {
@@ -168,6 +230,14 @@ async function readAvatarFile(name) {
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname.replace(/\/+$/, '') || '/';
+
+  // 站点首页：公安备案与 ICP 备案要求网站可访问、并在页面底部展示备案信息。
+  // 纯 API 域名返回 401 JSON 会被审核视为「网站不可用」。
+  if ((path === '/' || path === '/index.html') && req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(HOME_PAGE);
+    return;
+  }
 
   if (path === '/api/health') {
     send(res, 200, { ok: true, driver: db.driver, now: Date.now() });
