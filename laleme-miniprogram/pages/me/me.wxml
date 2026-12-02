@@ -2,17 +2,13 @@
     <!-- iOS Large Title -->
     <view class="nav-bar" style="padding-top: {{navTop}}px;">
         <view class="nav-title">我的</view>
-        <view class="nav-sub">{{cloudOn ? '已开启云同步' : '数据只留在本机'}}</view>
     </view>
 
     <view class="card">
-        <view class="info-row">
+        <view class="info-row" bindtap="goHistory">
             <text class="label">已记录条数</text>
             <text class="value">{{countText}}</text>
-        </view>
-        <view class="info-row">
-            <text class="label">最早记录</text>
-            <text class="value">{{firstText}}</text>
+            <view class="chevron"></view>
         </view>
         <view class="info-row">
             <text class="label">连续记录</text>
@@ -25,21 +21,12 @@
             </view>
             <switch class="cloud-switch" checked="{{cloudOn}}" color="#8b5e3c" bindchange="onCloudToggle" />
         </view>
-        <view class="info-row" bindtap="onAskRemind">
+        <view class="info-row remind-row" bindtap="onAskRemind">
             <view class="label-wrap">
                 <text class="label">每日提醒</text>
-                <text class="label-sub">点一下换一条提醒，攒几次发几次</text>
+                <text class="label-sub">点一次授权换一次，点几次就提醒几次</text>
             </view>
-            <text class="value">{{remindQuota ? '已攒 ' + remindQuota + ' 次' : '未攒'}}</text>
-            <view class="chevron"></view>
-        </view>
-        <view class="info-row" wx:if="{{dailyRemind}}" bindtap="onStopRemind">
-            <text class="label">停止提醒</text>
-            <view class="chevron"></view>
-        </view>
-        <view class="info-row link-row" bindtap="goHistory">
-            <text class="label">历史记录</text>
-            <view class="chevron"></view>
+            <text class="value">{{remindQuota ? '剩余 ' + remindQuota + ' 次' : '未开启'}}</text>
         </view>
         <view class="info-row link-row" bindtap="goPrivacy">
             <text class="label">用户隐私保护指引</text>

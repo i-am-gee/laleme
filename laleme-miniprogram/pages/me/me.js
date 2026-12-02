@@ -110,21 +110,6 @@ Page({
         });
     },
 
-    onStopRemind() {
-        const that = this;
-        const sub = require('../../utils/subscribe.js');
-        sub.setSettings({ dailyRemind: false })
-            .then(function () {
-                haptics.tap();
-                wx.showToast({ title: '已关闭提醒', icon: 'none' });
-                that.refreshRemind();
-            })
-            .catch(function (err) {
-                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
-            });
-    },
-
-    // 开启：先让用户知道传什么，再登录并把本地全部推上去
     onCloudToggle(e) {
         const that = this;
         const on = e.detail.value;

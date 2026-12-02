@@ -230,6 +230,10 @@ export async function openDb() {
 
   base.upsertUser = async function upsertUser(openid, patch = {}) {
     const now = Date.now();
+    // 空字符串视为「没传」：曾有调用把已设置的昵称覆盖成 NULL/空，榜单直接变回「拉友xxxx」
+    if (patch.nick === '' || patch.nick === null) {
+      delete patch.nick;
+    }
     const existing = await base.one('SELECT * FROM users WHERE openid = ?', [openid]);
     if (!existing) {
       await base.run(

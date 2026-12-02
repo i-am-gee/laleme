@@ -41,9 +41,11 @@ function templateOf(kind) {
 function askSync(kind) {
     const id = templateOf(kind);
     if (!id) {
+        console.log('[subscribe] no-template', kind);
         preload();
         return Promise.resolve('skip');
     }
+    console.log('[subscribe] request', kind, id);
     return new Promise(function (resolve) {
         wx.requestSubscribeMessage({
             tmplIds: [id],
@@ -61,7 +63,13 @@ function askSync(kind) {
                 resolve('reject');
             },
             fail(err) {
-                resolve(String(err.errMsg || '').indexOf('TAP') >= 0 ? 'no-gesture' : 'fail');
+                const msg = String((err && err.errMsg) || '');
+                console.log('[subscribe] fail', kind, 'code=' + (err && err.errCode), msg);
+                if (msg.indexOf('TAP') >= 0) {
+                    resolve('no-gesture');
+                    return;
+                }
+                resolve('fail');
             },
         });
     });

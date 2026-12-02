@@ -28,8 +28,17 @@ export async function leave(db, openid) {
 export async function board(db, openid) {
   const joined = await db.pkIsMember(openid);
   const count = await db.pkCount();
+  // 自己的资料与是否入榜无关：加入前的昵称弹窗也要能预填，避免让用户重填一遍
+  const selfProfile = (await profilesOf(db, [openid]))[0];
+  const me = {
+    nick: selfProfile.nick,
+    tierName: selfProfile.tierName,
+    tierLevel: selfProfile.tierLevel,
+    streak: selfProfile.streak,
+    todayDone: selfProfile.todayDone,
+  };
   if (!joined) {
-    return { joined: false, count, limit: MAX_MEMBERS, list: [], myRank: 0 };
+    return { joined: false, count, limit: MAX_MEMBERS, list: [], myRank: 0, me };
   }
   const rows = await db.pkMembers(MAX_MEMBERS);
   const ids = rows.map((r) => r.openid);
@@ -56,6 +65,7 @@ export async function board(db, openid) {
     limit: MAX_MEMBERS,
     list: ranked,
     myRank: ranked.find((u) => u.isMe)?.rank || 0,
+    me,
   };
 }
 
