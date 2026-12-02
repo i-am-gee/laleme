@@ -185,6 +185,12 @@ Page({
         haptics.tap();
     },
 
+    // 历史已从底部导航移出，入口放在这里
+    goHistory() {
+        haptics.tap();
+        wx.navigateTo({ url: '/pages/history/history' });
+    },
+
     goPrivacy() {
         haptics.tap();
         wx.navigateTo({ url: '/pages/privacy/privacy' });

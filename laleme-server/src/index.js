@@ -2,6 +2,8 @@
 // 运行在微信云托管：用户身份由平台注入的 X-WX-OPENID 头提供，不要自己解析登录态。
 
 import http from 'node:http';
+import fs from 'node:fs';
+import npath from 'node:path';
 import { openDb } from './db.js';
 import { exchangeCode, openidFromRequest, signToken } from './auth.js';
 import crypto from 'node:crypto';
@@ -14,6 +16,10 @@ const PORT = Number(process.env.PORT || 80);
 const ALLOW_DEBUG_AUTH = process.env.ALLOW_DEBUG_AUTH === '1';
 const CRON_SECRET = process.env.CRON_SECRET || '';
 const MAX_BODY = 1024 * 1024; // 1MB，一次最多 200 条记录足够
+
+// 头像落盘目录。ProtectSystem=strict 下只有 /opt/laleme-server 可写。
+const AVATAR_DIR = process.env.AVATAR_DIR || '/opt/laleme-server/avatars';
+const AVATAR_MAX_BYTES = 400 * 1024;
 
 const MOODS = new Set(['good', 'normal', 'hard']);
 const COLORS = new Set(['brown', 'dark', 'tan', 'green', 'black', 'red']);
@@ -135,6 +141,28 @@ function normalizeRecord(raw) {
   };
 }
 
+/* ---------------------------- 头像 ---------------------------- */
+
+function avatarKey(openid) {
+  return crypto.createHash('sha256').update(openid).digest('hex').slice(0, 32);
+}
+
+// 只接受 JPEG / PNG 的魔数，避免把任意文件写进磁盘再当图片发出去
+function sniffImage(buf) {
+  if (buf.length > 8 && buf[0] === 0xff && buf[1] === 0xd8) {
+    return 'jpg';
+  }
+  if (buf.length > 8 && buf.toString('hex', 0, 8) === '89504e470d0a1a0a') {
+    return 'png';
+  }
+  return null;
+}
+
+async function readAvatarFile(name) {
+  const file = npath.join(AVATAR_DIR, name);
+  return fs.promises.readFile(file);
+}
+
 /* ---------------------------- 路由 ---------------------------- */
 
 async function handle(req, res) {
@@ -187,6 +215,27 @@ async function handle(req, res) {
     return;
   }
 
+  // 头像：公开读取（PK 榜需要展示），文件名是 openid 的哈希，不可反推
+  if (path.startsWith('/api/avatar/') && req.method === 'GET') {
+    const name = path.slice('/api/avatar/'.length);
+    if (!/^[a-f0-9]{32}\.(jpg|png)$/.test(name)) {
+      fail(res, 404, 'not_found', '头像不存在');
+      return;
+    }
+    try {
+      const buf = await readAvatarFile(name);
+      res.writeHead(200, {
+        'content-type': name.endsWith('.png') ? 'image/png' : 'image/jpeg',
+        'content-length': buf.length,
+        'cache-control': 'public, max-age=31536000, immutable',
+      });
+      res.end(buf);
+    } catch {
+      fail(res, 404, 'not_found', '头像不存在');
+    }
+    return;
+  }
+
   // 以下接口都要令牌
   const openid = openidOf(req);
   if (!openid) {
@@ -196,6 +245,49 @@ async function handle(req, res) {
 
   if (rateLimited(openid)) {
     fail(res, 429, 'too_many_requests', '操作太频繁，请稍后再试');
+    return;
+  }
+
+  // 修改昵称与头像（头像为 base64，客户端已压缩到 200px 左右）
+  if (path === '/api/profile' && req.method === 'POST') {
+    const body = await readBody(req);
+    const patch = {};
+    if (typeof body.nick === 'string') {
+      const nick = body.nick.trim().slice(0, 20);
+      if (!nick) {
+        fail(res, 400, 'empty_nick', '昵称不能为空');
+        return;
+      }
+      patch.nick = nick;
+    }
+    if (typeof body.avatar === 'string' && body.avatar) {
+      const raw = body.avatar.replace(/^data:image\/(jpeg|png);base64,/, '');
+      let buf;
+      try {
+        buf = Buffer.from(raw, 'base64');
+      } catch {
+        fail(res, 400, 'bad_avatar', '头像数据不合法');
+        return;
+      }
+      if (buf.length > AVATAR_MAX_BYTES) {
+        fail(res, 413, 'avatar_too_large', '头像过大，请重新选择');
+        return;
+      }
+      const ext = sniffImage(buf);
+      if (!ext) {
+        fail(res, 400, 'bad_avatar', '只支持 JPG / PNG 头像');
+        return;
+      }
+      await fs.promises.mkdir(AVATAR_DIR, { recursive: true });
+      const name = `${avatarKey(openid)}.${ext}`;
+      await fs.promises.writeFile(npath.join(AVATAR_DIR, name), buf);
+      patch.avatar = `/api/avatar/${name}?v=${Date.now()}`;
+    }
+    if (!Object.keys(patch).length) {
+      fail(res, 400, 'empty_patch', '没有要修改的内容');
+      return;
+    }
+    send(res, 200, { profile: await db.upsertUser(openid, patch) });
     return;
   }
 

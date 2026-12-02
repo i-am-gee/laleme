@@ -7,9 +7,7 @@
     "pages/friends/friends",
     "pages/record/record",
     "pages/data/data",
-    "pages/privacy/privacy",
-    "pages/pk/pk",
-    "pages/pk/invite"
+    "pages/privacy/privacy"
   ],
   "window": {
     "navigationBarTitleText": "拉了么",
@@ -37,10 +35,10 @@
         "selectedIconPath": "assets/tabbar/rank-active.png"
       },
       {
-        "pagePath": "pages/history/history",
-        "text": "历史",
-        "iconPath": "assets/tabbar/history.png",
-        "selectedIconPath": "assets/tabbar/history-active.png"
+        "pagePath": "pages/friends/friends",
+        "text": "PK 榜",
+        "iconPath": "assets/tabbar/pk.png",
+        "selectedIconPath": "assets/tabbar/pk-active.png"
       },
       {
         "pagePath": "pages/me/me",

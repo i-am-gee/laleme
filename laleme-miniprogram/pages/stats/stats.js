@@ -2,7 +2,6 @@ const { BRISTOL, BADGES, streakDays, dayStr } = require('../../utils/constants.j
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
-const pk = require('../../utils/pk/api.js');
 const rank = require('../../utils/rank.js');
 const { getNavTop } = require('../../utils/nav.js');
 
@@ -44,9 +43,6 @@ Page({
         gotCount: 0,
         hasDist: false,
         navTop: 72,
-        pkOn: false,
-        pkFriends: 0,
-        pkEntryLine: '和朋友比比谁更顺',
         friendsLine: '开启云同步后可加入',
         rankName: '未定级',
         rankDays: 0,
@@ -73,7 +69,6 @@ Page({
             }
         });
         this.render(this.data.period);
-        this.syncPkEntry();
         this.syncFriendsLine();
     },
 
@@ -87,36 +82,9 @@ Page({
         });
     },
 
-    syncPkEntry() {
-        const that = this;
-        pk.getMode().then(function (on) {
-            that.setData({ pkOn: !!on });
-            if (!on) {
-                that.setData({ pkEntryLine: '和朋友比比谁更顺' });
-                return null;
-            }
-            return pk.listFriends();
-        }).then(function (list) {
-            if (!list) {
-                return;
-            }
-            that.setData({
-                pkFriends: list.length,
-                pkEntryLine: list.length
-                    ? list.length + ' 位好友 · 互见次数、时长、质量'
-                    : '已开启，等第一位好友进来',
-            });
-        }).catch(function () {});
-    },
-
     openFriends() {
         haptics.tap();
-        wx.navigateTo({ url: '/pages/friends/friends' });
-    },
-
-    openPk() {
-        haptics.tap();
-        wx.navigateTo({ url: '/pages/pk/pk' });
+        wx.switchTab({ url: '/pages/friends/friends' });
     },
 
     onReady() {

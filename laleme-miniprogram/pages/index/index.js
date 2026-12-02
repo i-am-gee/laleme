@@ -627,7 +627,9 @@ Page({
     // 挑战横幅不再只是「看着」，直接把人送进 PK 榜；落地后自动弹出加入确认
     goPkFromChallenge() {
         haptics.tap();
-        wx.navigateTo({ url: '/pages/friends/friends?join=1' });
+        // PK 榜是底部 tab，switchTab 不能带参数，用一次性标记传递「要自动弹出加入」
+        wx.setStorageSync('laleme_pk_join_pending', Date.now());
+        wx.switchTab({ url: '/pages/friends/friends' });
     },
 
     dismissChallenge() {
