@@ -75,7 +75,17 @@ function requestHttp(path, method, data) {
                 if (res.statusCode >= 200 && res.statusCode < 300) {
                     resolve(res.data);
                 } else {
-                    reject(new Error((res.data && res.data.error && res.data.error.message) || '请求失败'));
+                    // 服务端明确答复的错误（4xx/5xx）要原样透出，否则调用方只能
+                    // 显示「网络异常」，把限流、参数错误这类问题误判成断网。
+                    const body = res.data || {};
+                    const msg = (body.error && body.error.message)
+                        || (res.statusCode === 429 ? '操作太频繁，请稍后重试' : '请求失败')
+                        || '请求失败';
+                    const e = new Error(msg);
+                    e.httpStatus = res.statusCode;
+                    e.serverCode = (body.error && body.error.code) || '';
+                    e.fromServer = true;
+                    reject(e);
                 }
             },
             fail: function (err) {
@@ -99,7 +109,17 @@ function requestContainer(path, method, data) {
                 if (res.statusCode >= 200 && res.statusCode < 300) {
                     resolve(res.data);
                 } else {
-                    reject(new Error((res.data && res.data.error && res.data.error.message) || '请求失败'));
+                    // 服务端明确答复的错误（4xx/5xx）要原样透出，否则调用方只能
+                    // 显示「网络异常」，把限流、参数错误这类问题误判成断网。
+                    const body = res.data || {};
+                    const msg = (body.error && body.error.message)
+                        || (res.statusCode === 429 ? '操作太频繁，请稍后重试' : '请求失败')
+                        || '请求失败';
+                    const e = new Error(msg);
+                    e.httpStatus = res.statusCode;
+                    e.serverCode = (body.error && body.error.code) || '';
+                    e.fromServer = true;
+                    reject(e);
                 }
             },
             fail: function (err) {
