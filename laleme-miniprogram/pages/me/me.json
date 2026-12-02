@@ -1,6 +1,7 @@
 {
   "navigationStyle": "custom",
   "usingComponents": {
-    "timer-bar": "/components/timer-bar/index"
+    "timer-bar": "/components/timer-bar/index",
+    "challenge-btn": "/components/challenge-btn/index"
   }
 }

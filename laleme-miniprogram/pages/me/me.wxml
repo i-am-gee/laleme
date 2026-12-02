@@ -47,7 +47,7 @@
         </view>
     </view>
 
-    <button class="primary-btn" hover-class="primary-hover" open-type="share" bindtouchstart="onShareTouch">分享给朋友</button>
+    <challenge-btn id="challengeBtn" />
     <button class="ghost-btn" hover-class="ghost-hover" bindtap="goDataPage" bindtouchstart="onShareTouch">数据备份与恢复</button>
 
     <view class="card about">
