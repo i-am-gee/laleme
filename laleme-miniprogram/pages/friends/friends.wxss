@@ -366,6 +366,7 @@
 
 .sheet {
     width: 100%;
+    transition: transform 0.18s ease-out;
     background: var(--bg-card);
     border-radius: 32rpx 32rpx 0 0;
     padding: var(--sp-5) var(--sp-4) calc(env(safe-area-inset-bottom) + var(--sp-4));
@@ -382,6 +383,7 @@
     margin-top: 8rpx;
     font-size: var(--t-footnote);
     color: var(--label-3);
+    line-height: 1.55;
 }
 
 .sheet-row {

@@ -80,7 +80,7 @@
 
 <!-- 上榜单前只需一个昵称；头像不再采集，榜单用段位便便图标代替 -->
 <view class="sheet-mask" wx:if="{{sheetOpen}}" bindtap="onSheetCancel">
-    <view class="sheet" catchtap="noop">
+    <view class="sheet" catchtap="noop" style="transform: translateY(-{{kbHeight}}px);">
         <view class="sheet-title">起个昵称上榜</view>
         <view class="sheet-desc">榜上所有人可互相看到：昵称、便便段位图标、今日是否记录、连续天数、段位、近七天天数、平均时长。单条记录的时间、形态、颜色不会展示。</view>
 
@@ -92,11 +92,13 @@
                 name="nick"
                 value="{{sheetNickInit}}"
                 placeholder="点这里，用微信昵称"
+                adjust-position="{{false}}"
                 bindinput="onSheetNick"
+                bindkeyboardheightchange="onKbChange"
                 bindblur="onSheetNick"
             />
         </view>
-        <text class="sheet-nick-tip">点输入框后，键盘上方会出现「使用微信昵称」，点它即可填入</text>
+        <text class="sheet-nick-tip">键盘上方出现「使用微信昵称」时可一键填入；若没有（第三方输入法常见），直接键入即可</text>
 
         <view class="sheet-btn {{sheetReady ? '' : 'off'}}" bindtap="onSheetSubmit">
             {{sheetPending ? '加入 PK 榜' : '保存'}}

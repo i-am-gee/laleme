@@ -236,6 +236,12 @@ Page({
         this.syncSheetReady();
     },
 
+    // 键盘弹起时把浮层整体上移，否则输入框和主按钮会被挡住
+    onKbChange(e) {
+        const h = (e.detail && e.detail.height) || 0;
+        this.setData({ kbHeight: h });
+    },
+
     syncSheetReady() {
         const nick = String(this.data.sheetNick || '').trim();
         this.setData({
@@ -253,7 +259,7 @@ Page({
         if (bar) {
             bar.setData({ hidden: false });
         }
-        this.setData({ sheetOpen: false });
+        this.setData({ sheetOpen: false, kbHeight: 0 });
     },
 
     onSheetSubmit() {
