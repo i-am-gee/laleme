@@ -27,9 +27,8 @@
         <view class="fab-wrap">
             <view class="fab-halo"></view>
             <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
-                <image class="fab-img" wx:if="{{!ticking}}" src="{{rankIcon}}" mode="aspectFit" />
-                <text class="fab-time" wx:else>{{timerText}}</text>
-                <text class="fab-label">{{ticking ? '计时中' : '记一次'}}</text>
+                <image class="fab-img" src="{{rankIcon}}" mode="aspectFit" />
+                <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
         </view>

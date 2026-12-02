@@ -1,10 +1,9 @@
 <view class="form">
-    <!-- 计时区：新建时显示计时器，编辑时只保留时长输入 -->
-    <!-- 计时区：点数字就能手动指定时长，不再单独占一行输入位 -->
-    <view class="timer-box" hover-class="timer-box-hover" hover-stay-time="60" bindtap="openDuration">
-        <view class="t-display" wx:if="{{!isEdit}}">{{timerText}}</view>
-        <view class="t-display" wx:else>{{durationLabel}}</view>
-        <view class="t-hint">{{durationHint}}</view>
+    <!-- 时长：不再计时，默认 5 分钟，点一下用滚轮改 -->
+    <view class="dur-line" hover-class="dur-line-hover" hover-stay-time="60" bindtap="openDuration">
+        <text class="dur-line-label">时长</text>
+        <text class="dur-line-value">{{durationLabel}}</text>
+        <view class="chevron"></view>
     </view>
 
     <!-- 形状：图形选择，一眼对得上 -->
@@ -98,7 +97,7 @@
     <button class="primary-btn" hover-class="primary-hover" bindtap="submit">{{isEdit ? '保存修改' : '完成记录'}}</button>
     <view class="danger-link" wx:if="{{isEdit}}" bindtap="removeThis">删除这条记录</view>
 
-<!-- 时长拉霸：默认停在 5 分钟，0 位是「取计时时长」 -->
+<!-- 时长拉霸：默认停在 5 分钟，逐分钟可选 -->
 <view class="dur-mask" wx:if="{{durOpen}}" catchtap="closeDuration" catchtouchmove="stopTouch">
     <view class="dur-panel {{tabbarSpace ? 'tabbar-space' : ''}}" catchtap="stopTouch">
         <view class="dur-head">
