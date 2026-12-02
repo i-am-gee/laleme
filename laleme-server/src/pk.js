@@ -45,6 +45,7 @@ export async function board(db, openid) {
     weekDays: u.weekDays,
     streak: u.streak,
     tierName: u.tierName,
+    tierLevel: u.tierLevel,
     todayDone: u.todayDone,
     avgMin: u.avgMin,
     isMe: u.id === openid,

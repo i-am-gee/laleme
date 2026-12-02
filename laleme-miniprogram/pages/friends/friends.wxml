@@ -13,8 +13,8 @@
     <block wx:elif="{{!joined}}">
         <view class="card card-pad join-card">
             <view class="join-t">加入 PK 榜</view>
-            <view class="join-d">榜上的人互相可见：微信头像、昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。</view>
-            <view class="join-d">加入前需要授权头像与昵称，用于榜单展示。任何一条记录的时间、形态、颜色都不会展示，可随时退出。</view>
+            <view class="join-d">榜上的人互相可见：昵称、便便段位图标、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。</view>
+            <view class="join-d">加入前只需填一个昵称，用于榜单展示。任何一条记录的时间、形态、颜色都不会展示，可随时退出。</view>
             <view class="join-btn" bindtap="onJoin" hover-class="primary-hover">加入 PK 榜</view>
         </view>
         <view class="fs-note">不加入也能正常记录和云同步，只是不参与排名。</view>
@@ -24,10 +24,7 @@
     <block wx:else>
         <view class="card card-pad me-card">
             <view class="me-left">
-                <view class="avatar-wrap">
-                    <image wx:if="{{me.avatar}}" class="me-avatar" src="{{me.avatar}}" mode="aspectFill" />
-                    <view wx:else class="me-avatar avatar-fallback">{{me.nick ? me.nick[0] : '我'}}</view>
-                </view>
+                <image class="me-tier" src="{{meIcon}}" mode="aspectFit" />
                 <view class="me-main">
                     <view class="me-name">{{me.nick}}</view>
                     <view class="me-sub">{{me.tierName}} · 连续 {{me.streak}} 天</view>
@@ -43,8 +40,7 @@
             </view>
             <view class="rank-row {{item.isMe ? 'me' : ''}}" wx:for="{{list}}" wx:key="id">
                 <text class="rank-no">{{item.rank}}</text>
-                <image wx:if="{{item.avatar}}" class="pk-avatar" src="{{item.avatar}}" mode="aspectFill" />
-                <view wx:else class="pk-avatar">{{item.initial}}</view>
+                <image class="pk-tier" src="{{item.tierIcon}}" mode="aspectFit" />
                 <view class="rank-main">
                     <view class="rank-nick">{{item.nick}}</view>
                     <view class="rank-meta">{{item.weekDays}} 天 · {{item.tierName}}{{item.todayDone ? ' · 今天已拉' : ''}}</view>
@@ -89,30 +85,15 @@
             </view>
         </view>
 
-        <view class="fs-note">全员互相可见，只展示汇总数据：头像、昵称、今日是否记录、连续天数、段位、近七天天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。退出后立即从榜单消失，也看不到他人的排名。</view>
+        <view class="fs-note">全员互相可见，只展示汇总数据：昵称、便便段位图标、今日是否记录、连续天数、段位、近七天天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。退出后立即从榜单消失，也看不到他人的排名。</view>
     </block>
 </view>
 
-<!-- 上榜单前确认资料：头像与昵称都走微信官方授权入口，不做自建编辑页 -->
+<!-- 上榜单前只需一个昵称；头像不再采集，榜单用段位便便图标代替 -->
 <view class="sheet-mask" wx:if="{{sheetOpen}}" bindtap="onSheetCancel">
     <view class="sheet" catchtap="noop">
-        <view class="sheet-title">用微信头像和昵称上榜</view>
-        <view class="sheet-desc">榜上所有人可互相看到：头像、昵称、今日是否记录、连续天数、段位、近七天天数、平均时长。单条记录的时间、形态、颜色不会展示。</view>
-
-        <view class="sheet-row">
-            <text class="sheet-label">头像</text>
-            <view class="sheet-avatar-wrap">
-                <button
-                    class="sheet-avatar-btn"
-                    open-type="chooseAvatar"
-                    bind:chooseavatar="onSheetAvatar"
-                >
-                    <image wx:if="{{sheetAvatar}}" class="sheet-avatar" src="{{sheetAvatar}}" mode="aspectFill" />
-                    <view wx:else class="sheet-avatar sheet-avatar-empty">选头像</view>
-                </button>
-                <text class="sheet-avatar-tip">点头像，选微信头像</text>
-            </view>
-        </view>
+        <view class="sheet-title">起个昵称上榜</view>
+        <view class="sheet-desc">榜上所有人可互相看到：昵称、便便段位图标、今日是否记录、连续天数、段位、近七天天数、平均时长。单条记录的时间、形态、颜色不会展示。</view>
 
         <view class="sheet-row">
             <text class="sheet-label">昵称</text>
