@@ -2,7 +2,9 @@
 
 import { rankList, summarize, todayKey } from './stats.js';
 
-const WINDOW_DAYS = 30;
+// 必须覆盖最高段位（最强王者 60 天）所需的连续天数，
+// 否则连续天数会被窗口截断在 30，段位永远到不了顶，且与客户端本地统计对不上。
+const WINDOW_DAYS = 90;
 const DAY = 24 * 3600 * 1000;
 
 function displayNick(user, openid) {
