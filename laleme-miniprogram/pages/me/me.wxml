@@ -47,7 +47,7 @@
         </view>
     </view>
 
-    <challenge-btn id="challengeBtn" />
+    <challenge-btn id="challengeBtn" class="share-cta" />
     <button class="ghost-btn" hover-class="ghost-hover" bindtap="goDataPage" bindtouchstart="onShareTouch">数据备份与恢复</button>
 
     <view class="card about">

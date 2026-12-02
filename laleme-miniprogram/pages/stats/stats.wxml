@@ -54,6 +54,7 @@
         <view class="chevron"></view>
     </view>
 
+    <view class="sec-gap"></view>
     <view class="seg">
         <view class="seg-item {{period === 'week' ? 'active' : ''}}" data-period="week" bindtap="setPeriod">近 7 天</view>
         <view class="seg-item {{period === 'month' ? 'active' : ''}}" data-period="month" bindtap="setPeriod">近 30 天</view>

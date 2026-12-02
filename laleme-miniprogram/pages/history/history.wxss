@@ -43,8 +43,9 @@
     display: flex;
     align-items: baseline;
     gap: var(--sp-2);
-    margin: var(--sp-4) var(--sp-1) var(--sp-2);
-    padding: 2rpx var(--sp-1);
+    /* 日期分组标题与下方卡片左边缘对齐：去掉横向外边距与内边距 */
+    margin: var(--sp-4) 0 var(--sp-2);
+    padding: 2rpx 0;
     border-radius: 12rpx;
 }
 
