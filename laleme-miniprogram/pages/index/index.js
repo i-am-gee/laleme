@@ -3,7 +3,6 @@ const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
 const { getNavTop } = require('../../utils/nav.js');
-const timer = require('../../utils/timer.js');
 const rank = require('../../utils/rank.js');
 
 const store = createRecordStore();
@@ -67,8 +66,6 @@ Page({
         sheetShow: false,
         showCelebrate: false,
         showThanks: false,
-        ticking: false,
-        timerText: '00:00',
         thanksConfetti: [],
         celebrateText: '',
         celebrateTitle: '打卡成功！',
@@ -132,7 +129,6 @@ Page({
         if (app && typeof app.settleExpiredTimer === 'function') {
             app.settleExpiredTimer();
         }
-        this.syncTiming();
         // 从其他页的计时浮条跳回来，直接把抽屉弹出来
         if (app && app.globalData && app.globalData.openTimer) {
             app.globalData.openTimer = false;
@@ -639,43 +635,6 @@ Page({
     },
 
     // 按下瞬间：唯一使用强触感的入口（设备最长时间震动）
-    /* ---------- 计时：离开抽屉也继续走，按钮上实时显示 ---------- */
-    syncTiming() {
-        const on = timer.running();
-        if (on) {
-            this.setData({ ticking: true, timerText: timer.elapsedText() });
-            this.startTick();
-        } else {
-            this.stopTick();
-            if (this.data.ticking) {
-                this.setData({ ticking: false, timerText: '00:00' });
-            }
-        }
-    },
-
-    startTick() {
-        const that = this;
-        this.stopTick();
-        this._tickTimer = setInterval(function () {
-            if (!timer.running()) {
-                that.stopTick();
-                that.setData({ ticking: false, timerText: '00:00' });
-                return;
-            }
-            const text = timer.elapsedText();
-            if (text !== that.data.timerText) {
-                that.setData({ timerText: text });
-            }
-        }, 1000);
-    },
-
-    stopTick() {
-        if (this._tickTimer) {
-            clearInterval(this._tickTimer);
-            this._tickTimer = null;
-        }
-    },
-
     // 按钮上再按一下：结束本次计时，按上次的性状与感受收下
     onFabTouchStart() {
         haptics.strong();
@@ -691,11 +650,6 @@ Page({
         if (this._fabLock) {
             return; // 防连点
         }
-        // 计时中：拉起浮层去填性状，表不停，按钮状态也不变
-        if (this.data.ticking) {
-            this.openTimerSheet();
-            return;
-        }
         if (this.data.sheetShow) {
             return;
         }
@@ -704,21 +658,17 @@ Page({
         const that = this;
         this._fabTimer = setTimeout(function () {
             that._fabLock = false;
-            that.setData({ fabPressed: false, sheetShow: true }, function () {
-                that.openSheetForm();
-                that.syncTiming();
+            that.setData({ fabPressed: false }, function () {
+                that.openRecordSheet();
             });
         }, 190);
     },
 
-    // 抽屉里的表单可能晚一帧才渲染，取不到就再试一次
-    // 打开记录浮层（计时浮条与结束计时都走这里）
-    openTimerSheet() {
+    // 打开记录浮层（首页主按钮与浮条都走这里）
+    openRecordSheet() {
         const that = this;
         this.setData({ sheetShow: true }, function () {
             that.openSheetForm();
-            // 浮层里可能刚起表，按钮要跟着变成计时态
-            that.syncTiming();
         });
     },
 
@@ -742,7 +692,7 @@ Page({
     },
 
     onSheetLeave() {
-        // 下滑或点遮罩收起抽屉：计时不停，按钮切成计时态
+        // 下滑或点遮罩收起抽屉
         const form = this.selectComponent('#recordForm');
         if (form) {
             form.close();
@@ -750,7 +700,6 @@ Page({
         if (this.data.sheetShow) {
             this.setData({ sheetShow: false });
         }
-        this.syncTiming();
     },
 
     onSheetOverlay() {
@@ -759,7 +708,6 @@ Page({
 
     onSheetSaved() {
         this.setData({ sheetShow: false });
-        this.syncTiming();
         const that = this;
         setTimeout(function () {
             // refresh 内部会结算段位并挑一场庆祝，这里不再重复调 maybeCelebrate

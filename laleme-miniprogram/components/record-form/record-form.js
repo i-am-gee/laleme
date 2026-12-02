@@ -1,12 +1,11 @@
 // 记录表单：首页底部抽屉与编辑页共用同一套逻辑
-// 计时以「开始时间戳」为基准换算，切后台再回来不会漏算（v1.5 修复）
+// 记录表单：形状/颜色/感受必填，量/气味选填
 const {
     BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS,
     AMOUNT_OPTIONS, SMELL_OPTIONS,
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
-const timer = require('../../utils/timer.js');
 
 const store = createRecordStore();
 
@@ -76,7 +75,7 @@ function moodOptions(selected) {
 }
 
 
-// 时长拉霸：0 位留给「计时中」，之后逐分钟，到 60 分钟为止
+// 时长拉霸：逐分钟，1 到 60
 const MINUTE_STEPS = (function () {
     const list = [];
     for (let m = 1; m <= 60; m += 1) list.push(m);
@@ -86,12 +85,10 @@ const MINUTE_STEPS = (function () {
 const DURATION_DEFAULT = 5;
 const DUR_ITEM_RPX = 88; // 一行高度，与 wxss 的 .dur-row 保持一致
 
-function durationOptions(isEdit) {
-    const list = isEdit ? [] : [{ value: 0, label: '计时中' }];
-    MINUTE_STEPS.forEach(function (m) {
-        list.push({ value: m, label: m + ' 分钟' });
+function durationOptions() {
+    return MINUTE_STEPS.map(function (m) {
+        return { value: m, label: m + ' 分钟' };
     });
-    return list;
 }
 
 // 编辑态的时长可能不在步进里（比如 63 分钟），插进有序列表，别让拉霸错位
@@ -134,11 +131,10 @@ Component({
 
     data: {
         isEdit: false,
-        timerText: '00:00',
         dateValue: '',
         timeValue: '',
         manualMin: '',
-        durationLabel: '计时中',
+        durationLabel: '5 分钟',
         durationHint: '点一下手动指定时长',
         bristolWarn: false,
         colorWarn: false,
@@ -165,11 +161,6 @@ Component({
             this.selAmount = null;
             this.selSmell = null;
             this.bristolPicked = false;
-            this._startAt = 0;
-            this._timer = null;
-        },
-        detached() {
-            this.stopTimer();
         },
     },
 
@@ -183,52 +174,6 @@ Component({
     },
 
     methods: {
-        /* ---------- 计时：以开始时间戳换算，不依赖 tick 次数 ---------- */
-        startTimer() {
-            this.stopTimer();
-            // 计时状态存到全局，抽屉关掉、切页、切后台都不影响
-            timer.start();
-            this._startAt = Date.now();
-            const that = this;
-            this.setData({ timerText: '00:00' });
-            this._timer = setInterval(function () {
-                that.tick();
-            }, 500);
-        },
-
-        tick() {
-            if (!timer.running()) {
-                return;
-            }
-            const text = timer.elapsedText();
-            if (text !== this.data.timerText) {
-                this.setData({ timerText: text });
-            }
-        },
-
-        stopTimer() {
-            if (this._timer) {
-                clearInterval(this._timer);
-                this._timer = null;
-            }
-        },
-
-        // 回到前台时补一次，显示跳过的时长
-        resume() {
-            if (timer.running() && !this.data.isEdit && !this._timer) {
-                const that = this;
-                this._startAt = timer.startAt();
-                this.tick();
-                this._timer = setInterval(function () {
-                    that.tick();
-                }, 500);
-            }
-        },
-
-        pause() {
-            this.stopTimer();
-        },
-
         /* ---------- 新建：由外部（首页抽屉）调用 ---------- */
         /* ---------- 草稿：保住没保存的选择 ---------- */
         readDraft() {
@@ -261,7 +206,7 @@ Component({
             wx.removeStorageSync(DRAFT_KEY);
         },
 
-        // 优先用草稿，其次沿用上一条记录；时长不参与，每次都由这次计时决定
+        // 优先用草稿，其次沿用上一条记录；时长默认 5 分钟，可随时改
         restoreSelection() {
             const that = this;
             const draft = this.readDraft();
@@ -319,7 +264,7 @@ Component({
             this.bristolPicked = false;
             this.setData({
                 isEdit: false,
-                manualMin: '',
+                manualMin: String(DURATION_DEFAULT),
                 dateValue: dateValueOf(now),
                 timeValue: timeValueOf(now),
                 bristolOptions: bristolOptions(null, false),
@@ -329,7 +274,6 @@ Component({
                 moodOptions: moodOptions(null),
                 amountOptions: amountOptions(null),
                 smellOptions: smellOptions(null),
-                timerText: '00:00',
                 durOpen: false,
             });
             this.updateDurationLabel();
@@ -337,22 +281,11 @@ Component({
             // 草稿优先，其次沿用上一次的性状与感受
             this.restoreSelection();
 
-            // 已经有在跑的计时就接着走，不重新起算
-            if (timer.running()) {
-                this.resume();
-            } else {
-                this.startTimer();
-            }
         },
 
-        close() {
-            this.stopTimer();
-            this._startAt = 0;
-        },
+        close() {},
 
         loadRecord(id) {
-            this.stopTimer();
-            this._startAt = 0;
             const that = this;
             store.list().then(function (res) {
                 const rec = pickRecord(id, res.data || []);
@@ -389,17 +322,8 @@ Component({
         updateDurationLabel() {
             const min = parseInt(this.data.manualMin, 10);
             const has = !isNaN(min) && min > 0;
-            let hint;
-            if (this.data.isEdit) {
-                hint = '点一下改时长';
-            } else if (has) {
-                hint = '已手动指定 ' + min + ' 分钟 · 点一下修改';
-            } else {
-                hint = '点一下数字手动指定时长';
-            }
             this.setData({
-                durationLabel: has ? min + ' 分钟' : '计时中',
-                durationHint: hint,
+                durationLabel: (has ? min : DURATION_DEFAULT) + ' 分钟',
             });
         },
 
@@ -601,14 +525,7 @@ Component({
             }
 
             const manual = parseInt(this.data.manualMin, 10);
-            let duration;
-            if (!isNaN(manual) && manual > 0) {
-                duration = Math.min(manual, 720);
-            } else if (timer.running()) {
-                duration = timer.elapsedMin();
-            } else {
-                duration = 1;
-            }
+            const duration = Math.min(!isNaN(manual) && manual > 0 ? manual : DURATION_DEFAULT, 720);
 
             const parts = String(this.data.dateValue).split('-');
             const timeParts = String(this.data.timeValue).split(':');
@@ -638,8 +555,6 @@ Component({
                         return;
                     }
                     wx.showToast({ title: '记录已更新', icon: 'success' });
-                    that.stopTimer();
-                    timer.stop();
                     that.clearDraft();
                     that.triggerEvent('saved', { mode: 'update' });
                 });
@@ -660,8 +575,6 @@ Component({
                         wx.showToast({ title: hint, icon: 'none', duration: 2500 });
                     }, 1200);
                 }
-                that.stopTimer();
-                timer.stop();
                 that.clearDraft();
                 that.triggerEvent('saved', { mode: 'create' });
 
