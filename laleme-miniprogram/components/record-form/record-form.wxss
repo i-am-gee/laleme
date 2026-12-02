@@ -564,3 +564,51 @@
     letter-spacing: 0.6rpx;
     color: var(--label-3);
 }
+
+/* 量与气味：两列四行的贴纸式选项，比一行四个更好点、字也放得下 */
+.tag-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-2);
+}
+
+.tag-item {
+    display: flex;
+    align-items: center;
+    gap: 10rpx;
+    padding: 18rpx 16rpx;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    box-shadow: 0 0 0 3rpx transparent inset;
+    transition: transform 0.2s var(--ease-spring), background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.tag-item:active {
+    transform: scale(0.96);
+}
+
+.tag-item.sel {
+    background: var(--bg-card);
+    box-shadow: 0 0 0 3rpx var(--tint) inset, 0 4rpx 14rpx rgba(80, 50, 20, 0.10);
+}
+
+.tag-emoji {
+    font-size: 30rpx;
+    line-height: 1;
+}
+
+.tag-text {
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+}
+
+.tag-item.sel .tag-text {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+.sec-label .opt {
+    margin-left: 8rpx;
+    font-size: var(--t-caption2);
+    color: var(--label-4);
+}

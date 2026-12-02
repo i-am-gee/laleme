@@ -1,6 +1,9 @@
 // 记录表单：首页底部抽屉与编辑页共用同一套逻辑
 // 计时以「开始时间戳」为基准换算，切后台再回来不会漏算（v1.5 修复）
-const { BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS } = require('../../utils/constants.js');
+const {
+    BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS,
+    AMOUNT_OPTIONS, SMELL_OPTIONS,
+} = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
 const timer = require('../../utils/timer.js');
@@ -49,6 +52,18 @@ function colorHintOf(key) {
 function colorOptions(selected) {
     return POOP_COLORS.map(function (c) {
         return { key: c.key, name: c.name, hex: c.hex, sel: selected === c.key };
+    });
+}
+
+function amountOptions(selected) {
+    return AMOUNT_OPTIONS.map(function (o) {
+        return { key: o.key, text: o.text, emoji: o.emoji, sel: selected === o.key };
+    });
+}
+
+function smellOptions(selected) {
+    return SMELL_OPTIONS.map(function (o) {
+        return { key: o.key, text: o.text, emoji: o.emoji, sel: selected === o.key };
     });
 }
 
@@ -138,6 +153,8 @@ Component({
         colorOptions: colorOptions(null),
         colorHint: '',
         moodOptions: moodOptions(null),
+        amountOptions: amountOptions(null),
+        smellOptions: smellOptions(null),
     },
 
     lifetimes: {
@@ -145,6 +162,8 @@ Component({
             this.selBristol = null;
             this.selMood = null;
             this.selColor = null;
+            this.selAmount = null;
+            this.selSmell = null;
             this.bristolPicked = false;
             this._startAt = 0;
             this._timer = null;
@@ -232,6 +251,8 @@ Component({
                 bristol: this.selBristol,
                 mood: this.selMood,
                 color: this.selColor,
+                amount: this.selAmount,
+                smell: this.selSmell,
                 savedAt: Date.now(),
             });
         },
@@ -248,6 +269,8 @@ Component({
                 this.selBristol = draft.bristol === undefined ? null : draft.bristol;
                 this.selMood = draft.mood === undefined ? null : draft.mood;
                 this.selColor = draft.color === undefined ? null : draft.color;
+                this.selAmount = draft.amount === undefined ? null : draft.amount;
+                this.selSmell = draft.smell === undefined ? null : draft.smell;
                 this.bristolPicked = draft.bristol !== undefined;
                 this.setData({
                     bristolOptions: bristolOptions(this.selBristol, this.bristolPicked),
@@ -255,6 +278,8 @@ Component({
                     colorOptions: colorOptions(this.selColor),
                     colorHint: colorHintOf(this.selColor),
                     moodOptions: moodOptions(this.selMood),
+                    amountOptions: amountOptions(this.selAmount),
+                    smellOptions: smellOptions(this.selSmell),
                 });
                 return;
             }
@@ -268,6 +293,8 @@ Component({
                 that.selBristol = last.bristol === undefined ? null : last.bristol;
                 that.selMood = last.mood === undefined ? null : last.mood;
                 that.selColor = last.color === undefined ? null : last.color;
+                that.selAmount = last.amount === undefined ? null : last.amount;
+                that.selSmell = last.smell === undefined ? null : last.smell;
                 that.bristolPicked = last.bristol !== undefined;
                 that.setData({
                     bristolOptions: bristolOptions(that.selBristol, that.bristolPicked),
@@ -275,6 +302,8 @@ Component({
                     colorOptions: colorOptions(that.selColor),
                     colorHint: colorHintOf(that.selColor),
                     moodOptions: moodOptions(that.selMood),
+                    amountOptions: amountOptions(that.selAmount),
+                    smellOptions: smellOptions(that.selSmell),
                 });
             });
         },
@@ -285,6 +314,8 @@ Component({
             this.selBristol = null;
             this.selMood = null;
             this.selColor = null;
+            this.selAmount = null;
+            this.selSmell = null;
             this.bristolPicked = false;
             this.setData({
                 isEdit: false,
@@ -296,6 +327,8 @@ Component({
                 colorOptions: colorOptions(null),
                 colorHint: '',
                 moodOptions: moodOptions(null),
+                amountOptions: amountOptions(null),
+                smellOptions: smellOptions(null),
                 timerText: '00:00',
                 durOpen: false,
             });
@@ -343,6 +376,8 @@ Component({
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
                     colorHint: colorHintOf(rec.color),
                     moodOptions: moodOptions(rec.mood),
+                    amountOptions: amountOptions(rec.amount === undefined ? null : rec.amount),
+                    smellOptions: smellOptions(rec.smell === undefined ? null : rec.smell),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -513,6 +548,20 @@ Component({
             this.saveDraft();
         },
 
+        pickAmount(event) {
+            const key = event.currentTarget.dataset.amount;
+            this.selAmount = this.selAmount === key ? null : key;
+            haptics.tap();
+            this.setData({ amountOptions: amountOptions(this.selAmount) });
+        },
+
+        pickSmell(event) {
+            const key = event.currentTarget.dataset.smell;
+            this.selSmell = this.selSmell === key ? null : key;
+            haptics.tap();
+            this.setData({ smellOptions: smellOptions(this.selSmell) });
+        },
+
         pickMood(event) {
             haptics.light();
             const key = event.currentTarget.dataset.mood;
@@ -577,6 +626,8 @@ Component({
                 bristol: this.selBristol,
                 mood: this.selMood,
                 color: this.selColor,
+                amount: this.selAmount,
+                smell: this.selSmell,
             };
 
             const that = this;

@@ -106,6 +106,30 @@
             </view>
         </view>
 
+        <view class="card">
+            <view class="card-title">量分布</view>
+            <view wx:if="{{!hasAmountDist}}" class="empty-small">该时段还没人记过量</view>
+            <view class="bar-row" wx:for="{{amountDist}}" wx:key="key">
+                <text class="bar-label">{{item.label}}</text>
+                <view class="bar-track">
+                    <view class="bar-fill plain" style="width: {{item.pct}}%;"></view>
+                </view>
+                <text class="bar-pct">{{item.pct}}%</text>
+            </view>
+        </view>
+
+        <view class="card">
+            <view class="card-title">气味分布</view>
+            <view wx:if="{{!hasSmellDist}}" class="empty-small">该时段还没人记过气味</view>
+            <view class="bar-row" wx:for="{{smellDist}}" wx:key="key">
+                <text class="bar-label">{{item.label}}</text>
+                <view class="bar-track">
+                    <view class="bar-fill plain" style="width: {{item.pct}}%;"></view>
+                </view>
+                <text class="bar-pct">{{item.pct}}%</text>
+            </view>
+        </view>
+
         <view class="section-row">
             <text class="section-title">成就墙</text>
             <text class="section-meta">已点亮 {{gotCount}} / 4</text>

@@ -3,7 +3,10 @@
 // 数据存于本地 wx storage，key 为 laleme_records。
 // 后续如需上云，只需把本 store 替换为 cloud-service 的 createTableAccess 返回对象，页面层不变。
 
-const { STORAGE_KEY, pad2 } = require('./constants.js');
+const { STORAGE_KEY, pad2, AMOUNT_OPTIONS, SMELL_OPTIONS } = require('./constants.js');
+
+const AMOUNT_KEYS = AMOUNT_OPTIONS.map(function (o) { return o.key; });
+const SMELL_KEYS = SMELL_OPTIONS.map(function (o) { return o.key; });
 
 const NOT_FOUND_OR_FORBIDDEN_ERROR = {
     code: 'NOT_FOUND_OR_FORBIDDEN',
@@ -44,6 +47,8 @@ function createRecordStore() {
                     bristol: row.bristol === undefined ? null : row.bristol,
                     mood: row.mood === undefined ? null : row.mood,
                     color: row.color === undefined ? null : row.color,
+                    amount: row.amount === undefined ? null : row.amount,
+                    smell: row.smell === undefined ? null : row.smell,
                     createdAt: now,
                     updatedAt: now,
                 };
@@ -76,6 +81,8 @@ function createRecordStore() {
                     bristol: row.bristol === undefined ? current.bristol : row.bristol,
                     mood: row.mood === undefined ? current.mood : row.mood,
                     color: row.color === undefined ? current.color : row.color,
+                    amount: row.amount === undefined ? current.amount : row.amount,
+                    smell: row.smell === undefined ? current.smell : row.smell,
                     createdAt: current.createdAt,
                     updatedAt: Date.now(),
                 };
@@ -165,6 +172,16 @@ function toRow(payload) {
     } else if (COLOR_KEYS.indexOf(source.color) !== -1) {
         row.color = source.color;
     }
+    if (source.amount === null) {
+        row.amount = null;
+    } else if (AMOUNT_KEYS.indexOf(source.amount) !== -1) {
+        row.amount = source.amount;
+    }
+    if (source.smell === null) {
+        row.smell = null;
+    } else if (SMELL_KEYS.indexOf(source.smell) !== -1) {
+        row.smell = source.smell;
+    }
     return row;
 }
 
@@ -188,6 +205,8 @@ function readRecords() {
                 bristol: item.bristol === undefined ? null : item.bristol,
                 mood: item.mood === undefined ? null : item.mood,
                 color: item.color === undefined ? null : item.color,
+                amount: item.amount === undefined ? null : item.amount,
+                smell: item.smell === undefined ? null : item.smell,
                 createdAt: item.createdAt,
                 updatedAt: item.updatedAt,
             };

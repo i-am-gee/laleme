@@ -34,6 +34,27 @@ POOP_COLORS.forEach(function (c) {
     COLOR_TEXT[c.key] = c.name;
 });
 
+// 量：按「份量」这个隐喻来取名字，比「多/少」更好选，也不带评判
+const AMOUNT_OPTIONS = [
+    { key: 'little', text: '一点点', emoji: '🤏' },
+    { key: 'normal', text: '刚合适', emoji: '👌' },
+    { key: 'much', text: '挺有份量', emoji: '💪' },
+    { key: 'tons', text: '排山倒海', emoji: '🌊' },
+];
+
+// 气味：从「没感觉」到「生化武器」，用日常说法，不写化验术语
+const SMELL_OPTIONS = [
+    { key: 'none', text: '没感觉', emoji: '😶' },
+    { key: 'mild', text: '淡淡的', emoji: '🌿' },
+    { key: 'strong', text: '有点上头', emoji: '😵' },
+    { key: 'toxic', text: '生化武器', emoji: '☣️' },
+];
+
+const AMOUNT_TEXT = {};
+AMOUNT_OPTIONS.forEach(function (o) { AMOUNT_TEXT[o.key] = o.text; });
+const SMELL_TEXT = {};
+SMELL_OPTIONS.forEach(function (o) { SMELL_TEXT[o.key] = o.text; });
+
 const CHEERS = ['顺风顺水！', '今天也畅通了！', '一身轻松！', '完美完成任务！', '肠道谢谢你！', '纪录 +1，继续加油！'];
 
 const STORAGE_KEY = 'laleme_records';
@@ -220,6 +241,10 @@ module.exports = {
     MOOD_ICONS: MOOD_ICONS,
     POOP_COLORS: POOP_COLORS,
     COLOR_TEXT: COLOR_TEXT,
+    AMOUNT_OPTIONS: AMOUNT_OPTIONS,
+    SMELL_OPTIONS: SMELL_OPTIONS,
+    AMOUNT_TEXT: AMOUNT_TEXT,
+    SMELL_TEXT: SMELL_TEXT,
     CHEERS: CHEERS,
     STORAGE_KEY: STORAGE_KEY,
     BADGES: BADGES,
