@@ -116,8 +116,7 @@ Page({
             });
     },
 
-    // 头像与昵称走微信官方授权入口：头像用 chooseAvatar，昵称用 nickname 输入框，
-    // 不另做编辑页，也不允许事后再改
+    // 榜单只需要一个昵称：加入时手填一次，不读取微信昵称，也不提供事后编辑
     askProfile(then) {
         if (profileReady(this.data.me)) {
             then();
@@ -138,11 +137,6 @@ Page({
         if (bar) {
             bar.setData({ hidden: true });
         }
-        // 昵称快捷条依赖基础库 ≥ 2.21.2，版本不够时只会是普通输入框
-        try {
-            const info = wx.getAppBaseInfo ? wx.getAppBaseInfo() : wx.getSystemInfoSync();
-            console.log('[pk] SDKVersion', info.SDKVersion, 'WeChat', info.version);
-        } catch (e) {}
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
