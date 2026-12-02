@@ -15,7 +15,7 @@
         <view class="card card-pad join-card">
             <view class="join-t">加入 PK 榜</view>
             <view class="join-d">榜上的人互相可见：微信头像、昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。</view>
-            <view class="join-d">任何一条记录的时间、形态、颜色都不会展示。可随时退出。</view>
+            <view class="join-d">加入前需要授权头像与昵称，用于榜单展示。任何一条记录的时间、形态、颜色都不会展示，可随时退出。</view>
             <view class="join-btn" bindtap="onJoin" hover-class="primary-hover">加入 PK 榜</view>
         </view>
         <view class="fs-note">不加入也能正常记录和云同步，只是不参与排名。</view>
@@ -72,8 +72,15 @@
             </view>
         </view>
 
-        <button class="share-btn" open-type="share" hover-class="share-btn-hover">
-            邀请好友挑战
+        <button
+            class="rank-cta"
+            hover-class="rank-cta-hover"
+            hover-stay-time="80"
+            open-type="{{canShare ? 'share' : ''}}"
+            bindtap="onShareTap"
+        >
+            <image class="rank-cta-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
+            <text class="rank-cta-text">邀请好友挑战</text>
         </button>
 
         <view class="leave-link" bindtap="onLeave">退出 PK 榜</view>
