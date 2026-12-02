@@ -27,26 +27,38 @@ Page({
     onShow() {
         syncTabBar(this, 3);
         this.refresh();
-        this.refreshCloud();
+        this.refreshCloudStatus();
+        this.syncIfNeeded();
     },
 
-    refreshCloud() {
+    // 只读本地配置渲染开关，绝不触发同步。
+    // 之前这个方法自己会调 syncNow，而同步成功后又回头调它 —— 形成无限递归，
+    // 2 秒内打了几十次请求，触发服务端 120 次/分的限流（429），
+    // 界面却显示成「连不上服务器」，把问题伪装成了网络故障。
+    refreshCloudStatus() {
         const cfg = cloud.readConfig();
         const last = cfg.lastSync ? dayStr(cfg.lastSync) : '';
         this.setData({
             cloudOn: !!cfg.enabled,
             cloudStatus: cfg.lastSync ? '已同步 · 最近 ' + last : '等待首次同步',
         });
-        if (cfg.enabled && cfg.token) {
-            const that = this;
-            sync.syncNow().then(function () {
-                that.refreshCloud();
-                that.refresh();
-            }).catch(function () {
-                that.setData({ cloudStatus: '同步失败，稍后自动重试' });
-            });
-            this.refreshRemind();
+    },
+
+    // 同步只在这里发生一次，完成后仅刷新展示
+    syncIfNeeded() {
+        const cfg = cloud.readConfig();
+        if (!cfg.enabled || !cfg.token) {
+            return;
         }
+        const that = this;
+        sync.syncNow().then(function () {
+            that.refreshCloudStatus();
+            that.refresh();
+        }).catch(function (err) {
+            console.warn('[sync] failed', err && err.message);
+            that.setData({ cloudStatus: '同步失败，稍后自动重试' });
+        });
+        this.refreshRemind();
     },
 
     // 提醒开关与剩余额度：一次性订阅，额度用一次少一次，要让用户看得见
@@ -104,7 +116,7 @@ Page({
         if (!on) {
             sync.disable().then(function () {
                 haptics.tap();
-                that.refreshCloud();
+                that.refreshCloudStatus();
                 wx.showToast({ title: '已关闭云同步', icon: 'none' });
             });
             return;
@@ -123,7 +135,7 @@ Page({
                 sync.enable({}).then(function () {
                     wx.hideLoading();
                     haptics.tap();
-                    that.refreshCloud();
+                    that.refreshCloudStatus();
                     that.refresh();
                     wx.showToast({ title: '已开启', icon: 'success' });
                 }).catch(function (err) {
@@ -131,8 +143,12 @@ Page({
                     that.setData({ cloudOn: false });
                     // 底层 errMsg（如 request:fail net::ERR_CONNECTION_RESET）对用户没有意义，
                     // 统一成一句可理解的提示，细节留给 console
-                    console.warn('[cloud] enable failed', err && err.message);
-                    wx.showToast({ title: '连不上服务器，请检查网络后重试', icon: 'none' });
+                    console.warn('[cloud] enable failed', err && err.message, err && err.httpStatus);
+                    // 服务端给了原因就照实说，只有真正的网络失败才提示检查网络
+                    wx.showToast({
+                        title: (err && err.fromServer) ? err.message : '连不上服务器，请检查网络后重试',
+                        icon: 'none',
+                    });
                 });
             },
         });
