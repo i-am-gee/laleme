@@ -1,13 +1,23 @@
 // CSV 导出/导入：备份恢复页与「我的」页共用
-const { MOOD_TEXT, COLOR_TEXT, bristolLabel } = require('./constants.js');
+const { MOOD_TEXT, COLOR_TEXT, AMOUNT_TEXT, SMELL_TEXT, bristolLabel } = require('./constants.js');
 
 // 颜色是后来加的列，放在最后：老文件只有 4 列，导入时按缺省处理
-const HEADER = ['时间', '时长(分钟)', '布里斯托类型', '感觉', '颜色'];
+const HEADER = ['时间', '时长(分钟)', '布里斯托类型', '感觉', '颜色', '量', '气味'];
 
 // 与文本对应的满意度 key（导入用）
 const MOOD_KEYS = {};
 Object.keys(MOOD_TEXT).forEach(function (k) {
     MOOD_KEYS[MOOD_TEXT[k]] = k;
+});
+
+const AMOUNT_KEYS = {};
+Object.keys(AMOUNT_TEXT).forEach(function (k) {
+    AMOUNT_KEYS[AMOUNT_TEXT[k]] = k;
+});
+
+const SMELL_KEYS = {};
+Object.keys(SMELL_TEXT).forEach(function (k) {
+    SMELL_KEYS[SMELL_TEXT[k]] = k;
 });
 
 const COLOR_KEYS = {};
@@ -27,6 +37,8 @@ function buildCsv(records, meta) {
             bristolLabel(r.bristol),
             r.mood ? MOOD_TEXT[r.mood] : '未记',
             r.color ? COLOR_TEXT[r.color] : '未记',
+            r.amount ? AMOUNT_TEXT[r.amount] : '未记',
+            r.smell ? SMELL_TEXT[r.smell] : '未记',
         ]);
     });
     const body = rows.map(function (row) {
@@ -90,12 +102,25 @@ function parseCsv(text) {
         if (colorText && COLOR_KEYS[colorText]) {
             color = COLOR_KEYS[colorText];
         }
+        // 第 6、7 列也是后加的，老文件没有
+        let amount = null;
+        const amountText = String(cells[5] || '').trim();
+        if (amountText && AMOUNT_KEYS[amountText]) {
+            amount = AMOUNT_KEYS[amountText];
+        }
+        let smell = null;
+        const smellText = String(cells[6] || '').trim();
+        if (smellText && SMELL_KEYS[smellText]) {
+            smell = SMELL_KEYS[smellText];
+        }
         out.push({
             timestamp: ts,
             durationMin: Math.min(dur, 720),
             bristol: bristol,
             mood: mood,
             color: color,
+            amount: amount,
+            smell: smell,
         });
     });
     return { rows: out, meta: meta };

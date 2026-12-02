@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS records (
   bristol      INTEGER,
   mood         TEXT,
   color        TEXT,
+  amount       TEXT,
+  smell        TEXT,
   deleted      INTEGER NOT NULL DEFAULT 0,
   updated_at   INTEGER NOT NULL,
   UNIQUE (openid, client_id)
@@ -97,6 +99,8 @@ const MYSQL_SCHEMA = [
     bristol      TINYINT NULL,
     mood         VARCHAR(16) NULL,
     color        VARCHAR(16) NULL,
+    amount       VARCHAR(16) NULL,
+    smell        VARCHAR(16) NULL,
     deleted      TINYINT NOT NULL DEFAULT 0,
     updated_at   BIGINT NOT NULL,
     UNIQUE KEY uk_openid_client (openid, client_id),
@@ -201,6 +205,21 @@ async function createMysql() {
     await pool.query(stmt);
   }
 
+  // 轻量迁移：老库缺列时补上（MySQL 5.7 没有 ADD COLUMN IF NOT EXISTS）
+  const wantColumns = [
+    { name: 'amount', ddl: 'ALTER TABLE records ADD COLUMN amount VARCHAR(16) NULL AFTER color' },
+    { name: 'smell', ddl: 'ALTER TABLE records ADD COLUMN smell VARCHAR(16) NULL AFTER amount' },
+  ];
+  for (const col of wantColumns) {
+    const [rows] = await pool.query(
+      'SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
+      ['records', col.name]
+    );
+    if (!rows.length) {
+      await pool.query(col.ddl);
+    }
+  }
+
   return {
     driver: 'mysql',
     async all(sql, params = []) {
@@ -262,32 +281,38 @@ export async function openDb() {
     const id = randomUUID();
     const params = [
       id, openid, rec.clientId, rec.ts, rec.durationMin,
-      rec.bristol, rec.mood, rec.color, rec.deleted ? 1 : 0, rec.updatedAt,
+      rec.bristol, rec.mood, rec.color,
+      rec.amount ?? null, rec.smell ?? null,
+      rec.deleted ? 1 : 0, rec.updatedAt,
     ];
     if (base.driver === 'mysql') {
       await base.run(
-        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, deleted, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, deleted, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            ts = IF(VALUES(updated_at) >= updated_at, VALUES(ts), ts),
            duration_min = IF(VALUES(updated_at) >= updated_at, VALUES(duration_min), duration_min),
            bristol = IF(VALUES(updated_at) >= updated_at, VALUES(bristol), bristol),
            mood = IF(VALUES(updated_at) >= updated_at, VALUES(mood), mood),
            color = IF(VALUES(updated_at) >= updated_at, VALUES(color), color),
+           amount = IF(VALUES(updated_at) >= updated_at, VALUES(amount), amount),
+           smell = IF(VALUES(updated_at) >= updated_at, VALUES(smell), smell),
            deleted = IF(VALUES(updated_at) >= updated_at, VALUES(deleted), deleted),
            updated_at = GREATEST(updated_at, VALUES(updated_at))`,
         params
       );
     } else {
       await base.run(
-        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, deleted, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, deleted, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (openid, client_id) DO UPDATE SET
            ts = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.ts ELSE records.ts END,
            duration_min = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.duration_min ELSE records.duration_min END,
            bristol = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.bristol ELSE records.bristol END,
            mood = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.mood ELSE records.mood END,
            color = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.color ELSE records.color END,
+           amount = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.amount ELSE records.amount END,
+           smell = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.smell ELSE records.smell END,
            deleted = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.deleted ELSE records.deleted END,
            updated_at = MAX(records.updated_at, excluded.updated_at)`,
         params
@@ -298,7 +323,7 @@ export async function openDb() {
 
   base.pullRecords = async function pullRecords(openid, since, limit) {
     return base.all(
-      `SELECT client_id, ts, duration_min, bristol, mood, color, deleted, updated_at
+      `SELECT client_id, ts, duration_min, bristol, mood, color, amount, smell, deleted, updated_at
        FROM records WHERE openid = ? AND updated_at > ?
        ORDER BY updated_at ASC LIMIT ?`,
       [openid, since, limit]

@@ -55,6 +55,36 @@
         </view>
     </view>
 
+    <!-- 量（选填）：用「份量」隐喻，不确定也可以不填 -->
+    <view class="sec-label">量<text class="opt">选填</text></view>
+    <view class="tag-grid">
+        <view
+            class="tag-item {{item.sel ? 'sel' : ''}}"
+            wx:for="{{amountOptions}}"
+            wx:key="key"
+            data-amount="{{item.key}}"
+            bindtap="pickAmount"
+        >
+            <text class="tag-emoji">{{item.emoji}}</text>
+            <text class="tag-text">{{item.text}}</text>
+        </view>
+    </view>
+
+    <!-- 气味（选填） -->
+    <view class="sec-label">气味<text class="opt">选填</text></view>
+    <view class="tag-grid">
+        <view
+            class="tag-item {{item.sel ? 'sel' : ''}}"
+            wx:for="{{smellOptions}}"
+            wx:key="key"
+            data-smell="{{item.key}}"
+            bindtap="pickSmell"
+        >
+            <text class="tag-emoji">{{item.emoji}}</text>
+            <text class="tag-text">{{item.text}}</text>
+        </view>
+    </view>
+
     <!-- 时间 -->
     <view class="dt-row">
         <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="picker-half">

@@ -28,6 +28,8 @@ const PUBLIC_NAME = process.env.PUBLIC_NAME || '拉了么';
 
 const MOODS = new Set(['good', 'normal', 'hard']);
 const COLORS = new Set(['brown', 'dark', 'tan', 'green', 'black', 'red']);
+const AMOUNTS = new Set(['little', 'normal', 'much', 'tons']);
+const SMELLS = new Set(['none', 'mild', 'strong', 'toxic']);
 
 let db;
 
@@ -134,6 +136,15 @@ function normalizeRecord(raw) {
   if (color !== null && !COLORS.has(color)) {
     return null;
   }
+  // 量与气味都是选填：老客户端不会带这两个字段，按 null 处理
+  const amount = raw.amount ?? null;
+  if (amount !== null && !AMOUNTS.has(amount)) {
+    return null;
+  }
+  const smell = raw.smell ?? null;
+  if (smell !== null && !SMELLS.has(smell)) {
+    return null;
+  }
   return {
     clientId,
     ts: Math.floor(ts),
@@ -141,6 +152,8 @@ function normalizeRecord(raw) {
     bristol,
     mood,
     color,
+    amount,
+    smell,
     deleted: !!raw.deleted,
     updatedAt: Math.floor(updatedAt),
   };
@@ -442,6 +455,8 @@ async function handle(req, res) {
       bristol: r.bristol === null ? null : Number(r.bristol),
       mood: r.mood,
       color: r.color,
+      amount: r.amount ?? null,
+      smell: r.smell ?? null,
       deleted: !!r.deleted,
       updatedAt: Number(r.updated_at),
     }));

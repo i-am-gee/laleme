@@ -1,4 +1,4 @@
-const { BRISTOL, BADGES, streakDays, dayStr } = require('../../utils/constants.js');
+const { BRISTOL, BADGES, streakDays, dayStr, AMOUNT_OPTIONS, SMELL_OPTIONS } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
@@ -37,6 +37,10 @@ Page({
         avgFallback: '-',
         streakText: '0',
         dist: [],
+        amountDist: [],
+        hasAmountDist: false,
+        smellDist: [],
+        hasSmellDist: false,
         achList: BADGES.map(function (b) {
             return { id: b.id, name: b.name, desc: b.desc, icon: b.iconOff, got: false };
         }),
@@ -223,6 +227,10 @@ Page({
                 });
             });
 
+            // 量 / 气味是选填项，只在有人填的时段出现，没填就不占地方
+            const amountDist = buildDist(list, 'amount', AMOUNT_OPTIONS, barSeq);
+            const smellDist = buildDist(list, 'smell', SMELL_OPTIONS, barSeq);
+
             const got = share.makeStats(records).badges;
             const gotMap = {};
             got.forEach(function (b) { gotMap[b.id] = b.on; });
@@ -255,6 +263,10 @@ Page({
                 streakText: String(streakDays(records)),
                 dist: dist,
                 hasDist: dist.length > 0,
+                amountDist: amountDist,
+                hasAmountDist: amountDist.length > 0,
+                smellDist: smellDist,
+                hasSmellDist: smellDist.length > 0,
                 achList: achList,
                 gotCount: gotCount,
                 rankName: rk.name,
@@ -270,6 +282,31 @@ Page({
         });
     },
 });
+
+// 按选项顺序统计某一字段：total 只算填过该字段的记录（量/气味都是选填）
+function buildDist(list, field, options, seq) {
+    const counts = {};
+    let total = 0;
+    list.forEach(function (r) {
+        const v = r[field];
+        if (v) {
+            counts[v] = (counts[v] || 0) + 1;
+            total += 1;
+        }
+    });
+    if (!total) {
+        return [];
+    }
+    return options
+        .filter(function (o) { return counts[o.key]; })
+        .map(function (o) {
+            return {
+                key: seq + '-' + field + '-' + o.key,
+                label: o.emoji + ' ' + o.text,
+                pct: Math.round(counts[o.key] / total * 100),
+            };
+        });
+}
 
 function withinDays(records, days) {
     const start = Date.now() - days * 24 * 3600 * 1000;
