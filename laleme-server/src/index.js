@@ -21,6 +21,11 @@ const MAX_BODY = 1024 * 1024; // 1MB，一次最多 200 条记录足够
 const AVATAR_DIR = process.env.AVATAR_DIR || '/opt/laleme-server/avatars';
 const AVATAR_MAX_BYTES = 400 * 1024;
 
+// 备案号：审核通过后写进 /etc/laleme-server.env，重启即可生效，不用改代码
+const ICP_NO = process.env.ICP_NO || '';
+const POLICE_NO = process.env.POLICE_NO || '';
+const PUBLIC_NAME = process.env.PUBLIC_NAME || '拉了么';
+
 const MOODS = new Set(['good', 'normal', 'hard']);
 const COLORS = new Set(['brown', 'dark', 'tan', 'green', 'black', 'red']);
 
@@ -143,12 +148,33 @@ function normalizeRecord(raw) {
 
 /* ---------------------------- 站点首页 ---------------------------- */
 
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function homePage() {
+  const icp = ICP_NO
+    ? `<div><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">${escapeHtml(ICP_NO)}</a></div>`
+    : '';
+  const police = POLICE_NO
+    ? `<div><a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener">${escapeHtml(POLICE_NO)}</a></div>`
+    : '';
+  const footer = icp || police
+    ? icp + police
+    : '<div>备案信息：办理中</div>';
+  return HOME_PAGE
+    .replace(/\{\{NAME\}\}/g, escapeHtml(PUBLIC_NAME))
+    .replace('{{FOOTER}}', footer);
+}
+
 const HOME_PAGE = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>拉了么 · 服务说明</title>
+<title>{{NAME}} · 服务说明</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -175,7 +201,7 @@ const HOME_PAGE = `<!doctype html>
 <body>
   <main class="card">
     <div class="logo">💩</div>
-    <h1>拉了么</h1>
+    <h1>{{NAME}}</h1>
     <p class="sub">肠道健康记录小程序 · 服务说明页</p>
 
     <h2>这是什么</h2>
@@ -195,9 +221,8 @@ const HOME_PAGE = `<!doctype html>
     <p>本服务与「拉了么」小程序均不提供医疗诊断或治疗建议。性状分类参照国际通用的布里斯托大便分类法（Bristol Stool Scale），仅作记录用途。如持续异常，请咨询消化科医生。</p>
 
     <footer>
-      <div>ICP 备案号：<!-- 待填 --></div>
-      <div>公安备案号：<!-- 审核通过后填写 --></div>
-      <div>本站为「拉了么」小程序的后端服务页面，不提供网页端功能。</div>
+      {{FOOTER}}
+      <div>本站为「{{NAME}}」小程序的后端服务页面，不提供网页端功能。</div>
     </footer>
   </main>
 </body>
@@ -235,7 +260,7 @@ async function handle(req, res) {
   // 纯 API 域名返回 401 JSON 会被审核视为「网站不可用」。
   if ((path === '/' || path === '/index.html') && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(HOME_PAGE);
+    res.end(homePage());
     return;
   }
 
