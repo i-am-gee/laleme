@@ -210,3 +210,8 @@
     display: block;
     margin: var(--sp-4) 0 var(--sp-3);
 }
+
+/* 卡片之间统一 12px；按钮由 .share-cta / .ghost-btn 自己带上下间距 */
+.card + .card {
+    margin-top: var(--gap-card);
+}
