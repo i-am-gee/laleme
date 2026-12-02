@@ -487,5 +487,5 @@
 
 /* 段位区与统计区之间的分段留白（用占位块，避免依赖相邻兄弟的 margin 叠加） */
 .sec-gap {
-    height: var(--sp-4);
+    height: var(--gap-section);
 }

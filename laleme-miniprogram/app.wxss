@@ -58,6 +58,11 @@ page {
     --sp-3: 24rpx;
     --sp-4: 32rpx;
     --sp-5: 48rpx;
+    /* 间距契约（全站三档，超出这三档的数值都算例外）：
+       卡片之间 12px · 按钮与卡片/区块之间 16px · 不同功能区之间 24px */
+    --gap-card: 24rpx;
+    --gap-block: 32rpx;
+    --gap-section: 48rpx;
     --sp-6: 64rpx;
 
     /* ---- 动效：iOS 曲线 ---- */
@@ -304,7 +309,7 @@ button::after {
     gap: 12rpx;
     width: 100% !important;
     height: 96rpx;
-    margin: var(--sp-3) 0 0;
+    margin: var(--gap-block) 0;
     padding: 0;
     border-radius: var(--r-full);
     overflow: hidden;
