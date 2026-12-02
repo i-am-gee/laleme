@@ -146,6 +146,82 @@ Page({
 
     noop() {},
 
+    // 「榜上有人打卡时提醒我」：一次性订阅，点一次攒一条 friend 额度
+    onAskRemind() {
+        const that = this;
+        haptics.tap();
+        subscribe.askSync('friend').then(function (r) {
+            if (r !== 'accept') {
+                wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
+                that.refreshRemind();
+                return;
+            }
+            subscribe.setSettings({ friendNotify: true })
+                .then(function () {
+                    wx.showToast({ title: '已开启', icon: 'success' });
+                    that.refreshRemind();
+                })
+                .catch(function (err) {
+                    wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
+                });
+        });
+    },
+
+    onStopRemind() {
+        const that = this;
+        subscribe.setSettings({ friendNotify: false })
+            .then(function () {
+                haptics.tap();
+                that.refreshRemind();
+            })
+            .catch(function (err) {
+                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
+            });
+    },
+
+    // 退出：先确认再调接口；退出后立即回未加入态
+    onLeave() {
+        const that = this;
+        haptics.tap();
+        wx.showModal({
+            title: '退出 PK 榜',
+            content: '退出后立即从榜单消失，也看不到他人的排名。你的记录不受影响。',
+            confirmText: '退出',
+            cancelText: '再想想',
+            confirmColor: '#8E8E93',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                wx.showLoading({ title: '退出中' });
+                cloud.call('/api/pk/leave', 'POST', {})
+                    .then(function () {
+                        wx.hideLoading();
+                        haptics.tap();
+                        wx.showToast({ title: '已退出', icon: 'none' });
+                        that.load();
+                    })
+                    .catch(function (err) {
+                        wx.hideLoading();
+                        wx.showToast({ title: err.message || '退出失败', icon: 'none' });
+                    });
+            },
+        });
+    },
+
+    // 提醒状态：friend 额度 + 开关。没攒过额度就不显示「停止提醒」，避免多余引导
+    refreshRemind() {
+        const that = this;
+        subscribe.status().then(function (res) {
+            const q = (res.quota && res.quota.friend) || 0;
+            const on = !!(res.settings && res.settings.friendNotify !== false);
+            that.setData({
+                quota: q,
+                friendNotify: q > 0 && on,
+            });
+        }).catch(function () {});
+    },
+
     onShareTap() {
         if (this.data.canShare) {
             return;

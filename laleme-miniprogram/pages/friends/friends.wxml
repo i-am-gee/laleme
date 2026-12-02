@@ -68,21 +68,9 @@
                 </view>
                 <view class="chevron"></view>
             </view>
-            <view class="sw-row" wx:if="{{friendNotify}}" bindtap="onStopRemind">
-                <view class="sw-main">
-                    <view class="sw-label">停止提醒</view>
-                </view>
-                <view class="chevron"></view>
-            </view>
-        </view>
-
-        <view class="card card-pad">
-            <view class="sw-row" bindtap="onLeave">
-                <view class="sw-main">
-                    <view class="sw-label danger">退出 PK 榜</view>
-                </view>
-                <view class="chevron"></view>
-            </view>
+            <!-- 停止提醒 / 退出：弱化为灰色小字，不配箭头，不做主动引导 -->
+            <view class="quit-row" wx:if="{{friendNotify}}" bindtap="onStopRemind">停止提醒</view>
+            <view class="quit-row" bindtap="onLeave">退出 PK 榜</view>
         </view>
 
         <view class="fs-note">全员互相可见，只展示汇总数据：昵称、便便段位图标、今日是否记录、连续天数、段位、近七天天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。退出后立即从榜单消失，也看不到他人的排名。</view>
