@@ -25,18 +25,20 @@
             </view>
             <switch class="cloud-switch" checked="{{cloudOn}}" color="#8b5e3c" bindchange="onCloudToggle" />
         </view>
-        <view class="info-row">
-            <view class="label-wrap">
-                <text class="label">每日提醒</text>
-                <text class="label-sub">{{remindStatus}}</text>
-            </view>
-            <view wx:if="{{!dailyRemind}}" class="pill-btn" bindtap="onAskRemind" hover-class="pill-hover">开启</view>
-            <view wx:else class="pill-btn on" bindtap="onStopRemind" hover-class="pill-hover">已开启</view>
-        </view>
         <view class="info-row link-row" bindtap="goPrivacy">
             <text class="label">用户隐私保护指引</text>
             <view class="chevron"></view>
         </view>
+    </view>
+
+    <view class="card card-pad remind-card">
+        <view class="remind-t">每日提醒</view>
+        <view class="remind-d">今天还没有记录时，提醒你一次。微信的一次性订阅：点一次授权，换一条提醒额度。</view>
+        <view class="remind-btn" bindtap="onAskRemind" hover-class="remind-btn-hover">
+            <text class="remind-btn-t">点一下，攒 1 次提醒</text>
+            <text class="remind-btn-n" wx:if="{{remindQuota}}">已攒 {{remindQuota}} 次</text>
+        </view>
+        <view class="remind-off" wx:if="{{dailyRemind}}" bindtap="onStopRemind">不用了，关闭提醒</view>
     </view>
 
     <button class="primary-btn" hover-class="primary-hover" open-type="share" bindtouchstart="onShareTouch">分享给朋友</button>

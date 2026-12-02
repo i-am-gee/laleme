@@ -366,3 +366,34 @@
 .leave-link:active {
     opacity: 0.6;
 }
+
+/* 分享 PK 榜：次级按钮，不与主色块抢视线 */
+.share-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100% !important;
+    height: 92rpx;
+    margin: var(--sp-4) 0 var(--sp-2);
+    padding: 0;
+    border: 1rpx solid var(--fill-3);
+    border-radius: var(--r-full);
+    background: var(--bg-card, #ffffff);
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    font-weight: 600;
+    box-sizing: border-box;
+}
+
+.share-btn::after {
+    border: none;
+}
+
+.share-btn-hover {
+    opacity: 0.72;
+}
+
+/* 榜单行：头像 + 两行文字 */
+.rank-row {
+    align-items: center;
+}
