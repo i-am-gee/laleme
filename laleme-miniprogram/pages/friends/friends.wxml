@@ -1,7 +1,6 @@
 <view class="page">
     <view class="nav-bar" style="padding-top: {{navTop}}px;">
         <view class="nav-title">PK 榜</view>
-        <view class="nav-sub">{{joined ? '全员互相可见，只看得到聚合数据' : '加入后与所有人互相可见排名'}}</view>
     </view>
 
     <block wx:if="{{!ready}}">
@@ -56,6 +55,17 @@
             <view class="rank-foot">你排在第 {{myRank}} 名</view>
         </view>
 
+        <button
+            class="rank-cta"
+            hover-class="rank-cta-hover"
+            hover-stay-time="80"
+            open-type="{{canShare ? 'share' : ''}}"
+            bindtap="onShareTap"
+        >
+            <image class="rank-cta-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
+            <text class="rank-cta-text">邀请好友挑战</text>
+        </button>
+
         <view class="card card-pad">
             <view class="sw-row" bindtap="onAskRemind">
                 <view class="sw-main">
@@ -72,19 +82,16 @@
             </view>
         </view>
 
-        <button
-            class="rank-cta"
-            hover-class="rank-cta-hover"
-            hover-stay-time="80"
-            open-type="{{canShare ? 'share' : ''}}"
-            bindtap="onShareTap"
-        >
-            <image class="rank-cta-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
-            <text class="rank-cta-text">邀请好友挑战</text>
-        </button>
+        <view class="card card-pad">
+            <view class="sw-row" bindtap="onLeave">
+                <view class="sw-main">
+                    <view class="sw-label danger">退出 PK 榜</view>
+                </view>
+                <view class="chevron"></view>
+            </view>
+        </view>
 
-        <view class="leave-link" bindtap="onLeave">退出 PK 榜</view>
-        <view class="fs-note">退出后立即从榜单消失，也看不到其他人的排名。已同步的记录不受影响。</view>
+        <view class="fs-note">全员互相可见，只展示汇总数据：头像、昵称、今日是否记录、连续天数、段位、近七天天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。退出后立即从榜单消失，也看不到他人的排名。</view>
     </block>
 </view>
 
