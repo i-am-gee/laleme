@@ -61,7 +61,7 @@ Page({
                 const list = (res.list || []).map(function (u) {
                     return Object.assign({}, u, { tierIcon: iconOf(u) });
                 });
-                const me = list.filter(function (u) { return u.isMe; })[0] || null;
+                const me = res.me || list.filter(function (u) { return u.isMe; })[0] || null;
                 that.setData({
                     ready: true,
                     joined: !!res.joined,
@@ -90,11 +90,12 @@ Page({
             });
     },
 
-    // 点「加入」直接拉起微信的头像昵称授权，不再插一层确认框
+    // 加入时一定要经过昵称授权这一步：即使已有昵称也打开确认，
+    // 否则用户看不到「从哪里来、展示什么」
     onJoin() {
         const that = this;
         haptics.tap();
-        this.askProfile(function () {
+        this.openNickSheet(null, function () {
             that.doJoin();
         });
     },
@@ -122,7 +123,13 @@ Page({
             then();
             return;
         }
-        const me = this.data.me || {};
+        this.openNickSheet(this.data.me || {}, then);
+    },
+
+    // 打开昵称授权浮层。preset 传 null 表示「无论有没有昵称都打开」，
+    // 用于加入榜单时让用户看到授权这一步。
+    openNickSheet(preset, then) {
+        const me = preset || this.data.me || {};
         const rawNick = String(me.nick || '');
         // 「我」「拉友xxxx」都是本地兜底名，不算已设置
         const usable = rawNick && rawNick !== '我' && rawNick.indexOf('拉友') !== 0;
@@ -139,8 +146,10 @@ Page({
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
+            // sheetNickInit 只用于回显初始值，输入过程中不回写，避免打断微信昵称快捷条
+            sheetNickInit: usable ? rawNick : '',
             sheetNick: usable ? rawNick : '',
-            sheetReady: false,
+            sheetReady: usable,
         });
     },
 
@@ -165,18 +174,6 @@ Page({
                     wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
                 });
         });
-    },
-
-    onStopRemind() {
-        const that = this;
-        subscribe.setSettings({ friendNotify: false })
-            .then(function () {
-                haptics.tap();
-                that.refreshRemind();
-            })
-            .catch(function (err) {
-                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
-            });
     },
 
     // 退出：先确认再调接口；退出后立即回未加入态

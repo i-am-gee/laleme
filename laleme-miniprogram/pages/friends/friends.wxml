@@ -64,13 +64,7 @@
             <view class="sw-row action-row" bindtap="onAskRemind">
                 <view class="sw-main">
                     <view class="sw-label">榜上有人打卡时提醒我</view>
-                    <view class="sw-sub">点一下授权，攒一条额度 · {{quota ? '已攒 ' + quota + ' 次' : '未攒'}}</view>
-                </view>
-                <view class="chevron"></view>
-            </view>
-            <view class="sw-row action-row" wx:if="{{friendNotify}}" bindtap="onStopRemind">
-                <view class="sw-main">
-                    <view class="sw-label quiet">停止提醒</view>
+                    <view class="sw-sub">点一下授权，攒一条额度 · {{quota ? '剩余 ' + quota + ' 次' : '未开启'}}</view>
                 </view>
             </view>
             <view class="sw-row action-row" bindtap="onLeave">
@@ -96,6 +90,7 @@
                 class="sheet-input"
                 type="nickname"
                 name="nick"
+                value="{{sheetNickInit}}"
                 placeholder="点这里，用微信昵称"
                 bindinput="onSheetNick"
                 bindblur="onSheetNick"
