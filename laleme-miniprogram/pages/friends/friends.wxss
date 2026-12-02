@@ -149,27 +149,6 @@
     color: var(--label-3);
 }
 
-/* 订阅小药丸：默认描边，已订阅为实心 */
-.sub-pill {
-    flex: none;
-    padding: 8rpx 20rpx;
-    border-radius: var(--r-full);
-    border: 1rpx solid var(--fill-3);
-    font-size: var(--t-caption);
-    color: var(--label-2);
-    line-height: 1.2;
-}
-
-.sub-pill.on {
-    border-color: transparent;
-    background: var(--tint);
-    color: #ffffff;
-}
-
-.sub-pill-hover {
-    opacity: 0.7;
-}
-
 .rank-meta {
     flex: none;
     font-size: var(--t-caption);
@@ -337,23 +316,6 @@
     box-shadow: 0 10rpx 28rpx rgba(139, 94, 60, 0.22);
 }
 
-/* ---- PK 榜：提醒按钮（一次性订阅，用按钮不用开关） ---- */
-.pill-btn {
-    flex: none;
-    padding: 14rpx 32rpx;
-    border-radius: var(--r-full);
-    border: 1rpx solid var(--fill-3);
-    font-size: var(--t-footnote);
-    color: var(--label-2);
-    line-height: 1.2;
-}
-
-.pill-btn.on {
-    border-color: transparent;
-    background: var(--tint);
-    color: #ffffff;
-}
-
 /* ---- PK 榜：退出入口 ---- */
 .leave-link {
     margin: var(--sp-4) 0 var(--sp-2);
@@ -396,4 +358,11 @@
 /* 榜单行：头像 + 两行文字 */
 .rank-row {
     align-items: center;
+}
+
+/* 同一张卡里两行之间加细分隔，与「我的」页的 info-row 一致 */
+.sw-row + .sw-row {
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-3);
+    border-top: 0.5rpx solid var(--sep, rgba(0, 0, 0, 0.06));
 }
