@@ -17,7 +17,8 @@ Page({
         cloudOn: false,
         cloudStatus: '未同步',
         dailyRemind: false,
-        remindStatus: '开启时授权一次，攒一次提醒',
+        remindQuota: 0,
+        remindStatus: '点「开启」授权一次，攒一次提醒',
     },
 
     onLoad() {
@@ -68,52 +69,52 @@ Page({
         require('../../utils/subscribe.js').status().then(function (res) {
             const q = (res.quota && res.quota.daily) || 0;
             that.setData({
-                dailyRemind: !(res.settings && res.settings.dailyRemind === false),
-                remindStatus: q > 0 ? '还剩 ' + q + ' 次可提醒' : '点开关时授权一次，攒一次提醒',
+                remindQuota: q,
+                // 一次性订阅：没有额度就等于收不到，不能显示成「已开启」
+                dailyRemind: q > 0 && !(res.settings && res.settings.dailyRemind === false),
+                remindStatus: q > 0
+                    ? '还剩 ' + q + ' 次，今天没记时提醒'
+                    : '点「开启」授权一次，攒一次提醒',
             });
         }).catch(function () {
             that.setData({ remindStatus: '连不上服务器，状态未知' });
         });
     },
 
-    onRemindToggle(e) {
-        const on = e.detail.value;
+    // 一次性订阅必须一次点击换一条额度，所以用按钮：点一次「开启」就多一次提醒
+    onAskRemind() {
         const that = this;
         const sub = require('../../utils/subscribe.js');
-        if (!on) {
-            sub.setSettings({ dailyRemind: false }).then(function () {
-                haptics.tap();
-                that.setData({ dailyRemind: false, remindStatus: '已关闭' });
-            }).catch(function (err) {
-                that.setData({ dailyRemind: true });
-                wx.showToast({ title: err.message || '网络异常，请重试', icon: 'none' });
-            });
-            return;
-        }
-        // 必须在点击栈里同步调用，不能先 await 再弹
+        haptics.tap();
         sub.askSync('daily').then(function (r) {
-            haptics.tap();
-            if (r === 'accept') {
-                // 授权只代表「可以发一条」，还要把它记到服务端，否则定时任务里
-                // dailyRemind 仍是 false，明晚不会发（这个漏洞让额度攒了 7 条却一条都发不出）
-                that.setData({ dailyRemind: true });
-                sub.setSettings({ dailyRemind: true }).then(function () {
-                    that.refreshRemind();
-                }).catch(function (err) {
-                    that.setData({ dailyRemind: false });
-                    wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
-                });
+            if (r !== 'accept') {
+                wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
+                that.refreshRemind();
                 return;
             }
-            // 未授权就把开关弹回去，避免界面显示「已开启」但其实收不到
-            that.setData({ dailyRemind: false });
-            if (r === 'skip') {
-                wx.showToast({ title: '模板未配置，暂不可用', icon: 'none' });
-            } else {
-                wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
-            }
-            that.refreshRemind();
+            sub.setSettings({ dailyRemind: true })
+                .then(function () {
+                    wx.showToast({ title: '已开启', icon: 'success' });
+                    that.refreshRemind();
+                })
+                .catch(function (err) {
+                    wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
+                });
         });
+    },
+
+    onStopRemind() {
+        const that = this;
+        const sub = require('../../utils/subscribe.js');
+        sub.setSettings({ dailyRemind: false })
+            .then(function () {
+                haptics.tap();
+                wx.showToast({ title: '已关闭提醒', icon: 'none' });
+                that.refreshRemind();
+            })
+            .catch(function (err) {
+                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
+            });
     },
 
     // 开启：先让用户知道传什么，再登录并把本地全部推上去

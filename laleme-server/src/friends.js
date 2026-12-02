@@ -15,7 +15,7 @@ function displayNick(user, openid) {
   return '拉友' + openid.slice(-4);
 }
 
-async function profilesOf(db, ids) {
+export async function profilesOf(db, ids) {
   const users = await db.usersByIds(ids);
   const byId = new Map(users.map((u) => [u.openid, u]));
   const rows = await db.recordsSince(ids, Date.now() - WINDOW_DAYS * DAY);

@@ -17,63 +17,48 @@ Page({
     data: {
         navTop: 72,
         ready: false,
-        me: { nick: '我', tierName: '未定级', streak: 0, todayDone: false },
-        meIcon: '/assets/rank/none.png',
-        rank: [],
+        joined: false,
+        count: 0,
+        limit: 100,
+        list: [],
         myRank: 0,
-        flist: [],
-        friendCount: 0,
-        hasFriends: false,
+        me: { nick: '我', tierName: '未定级', streak: 0, todayDone: false, tierLevel: -1 },
+        meIcon: '/assets/rank/none.png',
         quota: 0,
         friendNotify: true,
-        subsCount: 0,
     },
 
-    onLoad(options) {
+    onLoad() {
         this.setData({ navTop: getNavTop() });
-        this._inviteToken = options && options.invite ? String(options.invite) : '';
     },
 
     onShow() {
         subscribe.preload();
-        this.refresh();
+        this.load();
     },
 
-    refresh() {
-        const cfg = cloud.readConfig();
-        if (!cfg.enabled || !cfg.token) {
-            this.setData({ ready: false });
-            return Promise.resolve();
-        }
+    load() {
         const that = this;
-        return cloud.call('/api/friends', 'GET')
+        return cloud.ensureToken()
+            .then(function () {
+                return cloud.call('/api/pk/board', 'GET');
+            })
             .then(function (res) {
-                const me = res.me || {};
-                const list = (res.friends || []).sort(function (a, b) {
-                    return b.weekDays - a.weekDays || b.streak - a.streak;
-                });
+                const list = res.list || [];
+                const me = list.filter(function (u) { return u.isMe; })[0] || null;
                 that.setData({
                     ready: true,
-                    me: me,
-                    meIcon: TIER_ICON_BY_LEVEL[me.tierLevel] || '/assets/rank/none.png',
-                    flist: list,
-                    friendCount: list.length,
-                    hasFriends: list.length > 0,
-                    quota: (res.quota && res.quota.friend) || 0,
-                    subsCount: res.subsCount || 0,
-                    friendNotify: res.settings ? res.settings.friendNotify !== false : true,
+                    joined: !!res.joined,
+                    count: res.count || 0,
+                    limit: res.limit || 100,
+                    list: list,
+                    myRank: res.myRank || 0,
+                    me: me || that.data.me,
+                    meIcon: me ? iconOf(me) : that.data.meIcon,
                 });
-                // 预先生成邀请码：分享接口是同步的，码必须提前在手
-                that.ensureInvite();
-                return that.acceptIfNeeded().then(function () {
-                    return cloud.call('/api/friends/rank', 'GET');
-                });
-            })
-            .then(function (rank) {
-                if (!rank) {
-                    return null;
+                if (res.joined) {
+                    that.refreshRemind();
                 }
-                that.setData({ rank: rank.list || [], myRank: rank.myRank || 0 });
                 return null;
             })
             .catch(function (err) {
@@ -82,22 +67,106 @@ Page({
             });
     },
 
-    // 从邀请卡片进来时，登录后自动建立关系
-    acceptIfNeeded() {
-        const token = this._inviteToken;
-        if (!token) {
-            return Promise.resolve();
-        }
-        this._inviteToken = '';
-        return cloud.call('/api/friends/accept', 'POST', { token: token })
+    // 加入前把「谁会看到什么」说清楚，这是隐私承诺落地的位置
+    onJoin() {
+        const that = this;
+        haptics.tap();
+        wx.showModal({
+            title: '加入 PK 榜',
+            content: '加入后，榜上所有人可以互相看到：昵称、今天有没有记录、连续天数、段位、近七天记录天数、平均时长。任何一条记录的时间、形态、颜色都不会展示。可随时退出，退出后立即从榜单消失。',
+            confirmText: '加入',
+            cancelText: '再想想',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                wx.showLoading({ title: '加入中' });
+                cloud.call('/api/pk/join', 'POST', {})
+                    .then(function () {
+                        wx.hideLoading();
+                        haptics.tap();
+                        wx.showToast({ title: '已加入', icon: 'success' });
+                        that.load();
+                    })
+                    .catch(function (err) {
+                        wx.hideLoading();
+                        wx.showToast({ title: err.message || '加入失败', icon: 'none' });
+                    });
+            },
+        });
+    },
+
+    onLeave() {
+        const that = this;
+        wx.showModal({
+            title: '退出 PK 榜',
+            content: '退出后你立即从榜单消失，也看不到其他人的排名。已同步的记录不受影响。',
+            confirmText: '退出',
+            confirmColor: '#ff3b30',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                cloud.call('/api/pk/leave', 'POST', {})
+                    .then(function () {
+                        haptics.tap();
+                        wx.showToast({ title: '已退出', icon: 'none' });
+                        that.setData({ joined: false, list: [], myRank: 0 });
+                        that.load();
+                    })
+                    .catch(function (err) {
+                        wx.showToast({ title: err.message || '操作失败', icon: 'none' });
+                    });
+            },
+        });
+    },
+
+    refreshRemind() {
+        const that = this;
+        subscribe.status()
+            .then(function (res) {
+                const q = (res.quota && res.quota.friend) || 0;
+                that.setData({
+                    quota: q,
+                    // 没有额度就等于收不到，不能显示成「已开启」——一次性订阅下
+                    // settings 默认是 true，光看开关会骗人。
+                    friendNotify: q > 0 && !(res.settings && res.settings.friendNotify === false),
+                });
+            })
+            .catch(function () {});
+    },
+
+    // 一次性订阅：每点一次「开启」换一条提醒额度，所以用按钮而不是开关
+    onAskRemind() {
+        const that = this;
+        haptics.tap();
+        subscribe.askSync('friend').then(function (r) {
+            if (r === 'accept') {
+                subscribe.setSettings({ friendNotify: true })
+                    .then(function () {
+                        wx.showToast({ title: '已开启', icon: 'success' });
+                        that.refreshRemind();
+                    })
+                    .catch(function (err) {
+                        wx.showToast({ title: err.message || '开启失败', icon: 'none' });
+                    });
+                return;
+            }
+            wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
+            that.refreshRemind();
+        });
+    },
+
+    onStopRemind() {
+        const that = this;
+        subscribe.setSettings({ friendNotify: false })
             .then(function () {
                 haptics.tap();
-                wx.showToast({ title: '已添加好友', icon: 'success' });
-                return null;
+                that.setData({ friendNotify: false });
+                wx.showToast({ title: '已关闭提醒', icon: 'none' });
             })
             .catch(function (err) {
-                wx.showToast({ title: err.message || '邀请已失效', icon: 'none' });
-                return null;
+                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
             });
     },
 
@@ -105,83 +174,9 @@ Page({
         haptics.tap();
         wx.switchTab({ url: '/pages/me/me' });
     },
-
-    onToggleNotify(e) {
-        const on = e.detail.value;
-        const that = this;
-        if (!on) {
-            subscribe.setSettings({ friendNotify: false }).then(function () {
-                haptics.tap();
-                that.setData({ friendNotify: false });
-            });
-            return;
-        }
-        // 点击栈里同步弹窗，否则微信会拒绝
-        subscribe.askSync('friend').then(function (r) {
-            haptics.tap();
-            that.setData({ friendNotify: true });
-            if (r === 'reject') {
-                wx.showToast({ title: '未授权，暂时收不到提醒', icon: 'none' });
-            }
-            that.refresh();
-        });
-    },
-
-    // 榜单上的订阅：先授权攒一条额度（同步，必须在点击栈里），再写订阅关系
-    onToggleSub(e) {
-        const id = e.currentTarget.dataset.id;
-        const wasOn = e.currentTarget.dataset.on === true || e.currentTarget.dataset.on === 'true';
-        const on = !wasOn;
-        const that = this;
-        haptics.tap();
-
-        if (on) {
-            // 订阅只是「谁拉了通知我」，真正能不能收到还取决于额度
-            subscribe.askSync('friend');
-        }
-
-        cloud.call('/api/friends/subscribe', 'POST', { friendId: id, on: on })
-            .then(function (res) {
-                const rank = that.data.rank.map(function (u) {
-                    return u.id === id ? Object.assign({}, u, { subscribed: on }) : u;
-                });
-                that.setData({ rank: rank, subsCount: res.subsCount || 0 });
-                wx.showToast({
-                    title: on ? '已订阅，他拉了会通知你' : '已取消订阅',
-                    icon: 'none',
-                });
-                return null;
-            })
-            .catch(function (err) {
-                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
-            });
-    },
-
-    onShareTouch() {
-        haptics.tap();
-    },
-
-    onShareAppMessage() {
-        const token = this._shareToken || '';
-        // 分享出去的同时备好下一次的码，避免连着分享两次拿到同一个（一次性）
-        this._shareToken = '';
-        this.ensureInvite();
-        return {
-            title: '拉了么 · 来看看我们谁更能坚持',
-            path: '/pages/friends/friends' + (token ? '?invite=' + token : ''),
-        };
-    },
-
-    // 分享前生成一次性邀请码，收到卡片的人点进来就能直接建立关系
-    ensureInvite() {
-        if (this._shareToken) {
-            return Promise.resolve(this._shareToken);
-        }
-        return cloud.call('/api/friends/invite', 'POST', {}).then(function (res) {
-            this._shareToken = res.token;
-            return res.token;
-        }.bind(this)).catch(function () {
-            return null;
-        });
-    },
 });
+
+function iconOf(u) {
+    const level = typeof u.tierLevel === 'number' ? u.tierLevel : -1;
+    return TIER_ICON_BY_LEVEL[level] || '/assets/rank/none.png';
+}

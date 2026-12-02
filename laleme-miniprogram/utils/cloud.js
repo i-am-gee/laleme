@@ -5,7 +5,9 @@
 const CFG_KEY = 'laleme_cloud';
 
 const DEFAULTS = {
-    enabled: false,
+    // 默认开启：小程序已经不只在本地，云端是「换手机还能回来」的前提。
+    // 用户仍可在「我的」里单独关闭，关闭后一条都不上传。
+    enabled: true,
     mode: 'http',           // http（自建服务器）| container（微信云托管）
     env: '',                // 云托管环境 ID
     service: 'laleme-server',

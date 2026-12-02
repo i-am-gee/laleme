@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS friend_subs (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (owner, target)
 );
+CREATE TABLE IF NOT EXISTS pk_members (
+  openid     TEXT PRIMARY KEY,
+  joined_at  INTEGER NOT NULL,
+  active     INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS invites (
   token      TEXT PRIMARY KEY,
   from_id    TEXT NOT NULL,
@@ -104,6 +109,11 @@ const MYSQL_SCHEMA = [
     created_at BIGINT NOT NULL,
     PRIMARY KEY (a, b),
     KEY idx_friends_b (b)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_members (
+    openid VARCHAR(64) PRIMARY KEY,
+    joined_at BIGINT NOT NULL,
+    active TINYINT NOT NULL DEFAULT 1
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS friend_subs (
     owner VARCHAR(64) NOT NULL,
@@ -381,6 +391,44 @@ export async function openDb() {
     return rows.map((r) => r.target);
   };
 
+  /* ---------- PK 榜成员 ---------- */
+
+  base.pkJoin = async function pkJoin(openid) {
+    const now = Date.now();
+    if (base.driver === 'mysql') {
+      await base.run(
+        'INSERT INTO pk_members (openid, joined_at, active) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE active = 1',
+        [openid, now]
+      );
+    } else {
+      await base.run(
+        'INSERT INTO pk_members (openid, joined_at, active) VALUES (?, ?, 1) ON CONFLICT (openid) DO UPDATE SET active = 1',
+        [openid, now]
+      );
+    }
+  };
+
+  base.pkLeave = async function pkLeave(openid) {
+    await base.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
+  };
+
+  base.pkIsMember = async function pkIsMember(openid) {
+    const row = await base.one('SELECT active FROM pk_members WHERE openid = ?', [openid]);
+    return !!row && Number(row.active) === 1;
+  };
+
+  base.pkMembers = async function pkMembers(limit) {
+    return base.all(
+      'SELECT openid FROM pk_members WHERE active = 1 ORDER BY joined_at ASC LIMIT ?',
+      [limit]
+    );
+  };
+
+  base.pkCount = async function pkCount() {
+    const row = await base.one('SELECT COUNT(*) AS n FROM pk_members WHERE active = 1');
+    return Number(row?.n || 0);
+  };
+
   /* ---------- 邀请 ---------- */
 
   base.createInvite = async function createInvite(from, token, expireAt) {
@@ -467,6 +515,7 @@ export async function openDb() {
     await base.run('DELETE FROM push_quota WHERE openid = ?', [openid]);
     await base.run('DELETE FROM push_logs WHERE openid = ?', [openid]);
     await base.run('DELETE FROM friend_subs WHERE owner = ? OR target = ?', [openid, openid]);
+    await base.run('DELETE FROM pk_members WHERE openid = ?', [openid]);
     await base.run('DELETE FROM devices WHERE openid = ?', [openid]);
     await base.run('DELETE FROM users WHERE openid = ?', [openid]);
   };

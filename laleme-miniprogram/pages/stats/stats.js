@@ -47,7 +47,7 @@ Page({
         pkOn: false,
         pkFriends: 0,
         pkEntryLine: '和朋友比比谁更顺',
-        friendsLine: '开启云同步后可添加好友',
+        friendsLine: '开启云同步后可加入',
         rankName: '未定级',
         rankDays: 0,
         rankPct: 0,
@@ -82,8 +82,8 @@ Page({
         const cfg = require('../../utils/cloud.js').readConfig();
         this.setData({
             friendsLine: cfg.enabled && cfg.token
-                ? '看看谁今天已经拉了'
-                : '开启云同步后可添加好友',
+                ? '与榜上的人比比谁更稳'
+                : '开启云同步后可加入',
         });
     },
 
