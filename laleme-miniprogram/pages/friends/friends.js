@@ -241,15 +241,23 @@ Page({
         });
     },
 
+    // 分享即邀请：和首页/统计页的挑战卡片保持同一套说法，
+    // 对方点开落在 PK 榜页，加入后才能互相比
     onShareAppMessage() {
+        const me = this.data.me || {};
+        const days = Number(me.streak) || 0;
         return {
-            title: '拉了么 PK 榜 · 来看看谁更稳',
+            title: days > 0
+                ? '我连续 ' + days + ' 天，敢来挑战吗'
+                : '拉了么 PK 榜 · 敢来挑战吗',
             path: '/pages/friends/friends',
         };
     },
 
     onShareTimeline() {
-        return { title: '拉了么 PK 榜 · 来看看谁更稳' };
+        const me = this.data.me || {};
+        const days = Number(me.streak) || 0;
+        return { title: days > 0 ? '我连续 ' + days + ' 天，敢来挑战吗' : '拉了么 PK 榜 · 敢来挑战吗' };
     },
 
     goMe() {
