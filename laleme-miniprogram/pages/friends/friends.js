@@ -59,10 +59,7 @@ Page({
             })
             .then(function (res) {
                 const list = (res.list || []).map(function (u) {
-                    return Object.assign({}, u, {
-                        initial: initialOf(u.nick),
-                        avatar: cloud.absoluteUrl(u.avatar),
-                    });
+                    return Object.assign({}, u, { tierIcon: iconOf(u) });
                 });
                 const me = list.filter(function (u) { return u.isMe; })[0] || null;
                 that.setData({
@@ -72,9 +69,7 @@ Page({
                     limit: res.limit || 100,
                     list: list,
                     myRank: res.myRank || 0,
-                    me: me
-                        ? Object.assign({}, me, { avatar: cloud.absoluteUrl(me.avatar) })
-                        : that.data.me,
+                    me: me || that.data.me,
                     meIcon: me ? iconOf(me) : that.data.meIcon,
                 });
                 that.setData({ canShare: profileReady(that.data.me) });
@@ -144,7 +139,6 @@ Page({
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
-            sheetAvatar: me.avatar || '',
             sheetNick: usable ? rawNick : '',
             sheetReady: false,
         });
@@ -164,15 +158,6 @@ Page({
         });
     },
 
-    onSheetAvatar(e) {
-        const url = e.detail && e.detail.avatarUrl;
-        if (!url) {
-            return;
-        }
-        this.setData({ sheetAvatar: url });
-        this.syncSheetReady();
-    },
-
     onSheetNick(e) {
         this.setData({ sheetNick: String(e.detail.value || '').trim() });
         this.syncSheetReady();
@@ -181,7 +166,7 @@ Page({
     syncSheetReady() {
         const nick = String(this.data.sheetNick || '').trim();
         this.setData({
-            sheetReady: !!this.data.sheetAvatar && nick.length > 0 && nick.indexOf('拉友') !== 0,
+            sheetReady: nick.length > 0 && nick.indexOf('拉友') !== 0,
         });
     },
 
@@ -201,34 +186,12 @@ Page({
     onSheetSubmit() {
         const that = this;
         const nick = String(this.data.sheetNick || '').trim();
-        if (!this.data.sheetAvatar) {
-            wx.showToast({ title: '先点一下头像，选张图', icon: 'none' });
-            return;
-        }
         if (!nick) {
-            wx.showToast({ title: '先点昵称，用微信昵称', icon: 'none' });
+            wx.showToast({ title: '先填一个昵称', icon: 'none' });
             return;
         }
-        const avatar = this.data.sheetAvatar;
-        const isLocalFile = avatar.indexOf('http') !== 0;
-
         wx.showLoading({ title: '保存中' });
-        const chain = isLocalFile
-            ? new Promise(function (resolve) {
-                compressAvatar(avatar, function (base64) {
-                    cloud.updateProfile({ avatar: base64 }).then(resolve).catch(function (err) {
-                        wx.hideLoading();
-                        wx.showToast({ title: err.message || '头像上传失败', icon: 'none' });
-                        throw err;
-                    });
-                });
-            })
-            : Promise.resolve();
-
-        chain
-            .then(function () {
-                return cloud.updateProfile({ nick: nick });
-            })
+        cloud.updateProfile({ nick: nick })
             .then(function () {
                 wx.hideLoading();
                 that.closeSheet();
@@ -241,80 +204,9 @@ Page({
                     }
                 });
             })
-            .catch(function () {});
-    },
-
-    onLeave() {
-        const that = this;
-        wx.showModal({
-            title: '退出 PK 榜',
-            content: '退出后你立即从榜单消失，也看不到其他人的排名。已同步的记录不受影响。',
-            confirmText: '退出',
-            confirmColor: '#ff3b30',
-            success(res) {
-                if (!res.confirm) {
-                    return;
-                }
-                cloud.call('/api/pk/leave', 'POST', {})
-                    .then(function () {
-                        haptics.tap();
-                        wx.showToast({ title: '已退出', icon: 'none' });
-                        that.setData({ joined: false, list: [], myRank: 0 });
-                        that.load();
-                    })
-                    .catch(function (err) {
-                        wx.showToast({ title: err.message || '操作失败', icon: 'none' });
-                    });
-            },
-        });
-    },
-
-    refreshRemind() {
-        const that = this;
-        subscribe.status()
-            .then(function (res) {
-                const q = (res.quota && res.quota.friend) || 0;
-                that.setData({
-                    quota: q,
-                    // 没有额度就等于收不到，不能显示成「已开启」——一次性订阅下
-                    // settings 默认是 true，光看开关会骗人。
-                    friendNotify: q > 0 && !(res.settings && res.settings.friendNotify === false),
-                });
-            })
-            .catch(function () {});
-    },
-
-    // 一次性订阅：每点一次「开启」换一条提醒额度，所以用按钮而不是开关
-    onAskRemind() {
-        const that = this;
-        haptics.tap();
-        subscribe.askSync('friend').then(function (r) {
-            if (r === 'accept') {
-                subscribe.setSettings({ friendNotify: true })
-                    .then(function () {
-                        wx.showToast({ title: '已开启', icon: 'success' });
-                        that.refreshRemind();
-                    })
-                    .catch(function (err) {
-                        wx.showToast({ title: err.message || '开启失败', icon: 'none' });
-                    });
-                return;
-            }
-            wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
-            that.refreshRemind();
-        });
-    },
-
-    onStopRemind() {
-        const that = this;
-        subscribe.setSettings({ friendNotify: false })
-            .then(function () {
-                haptics.tap();
-                that.setData({ friendNotify: false });
-                wx.showToast({ title: '已关闭提醒', icon: 'none' });
-            })
             .catch(function (err) {
-                wx.showToast({ title: err.message || '操作失败', icon: 'none' });
+                wx.hideLoading();
+                wx.showToast({ title: err.message || '保存失败', icon: 'none' });
             });
     },
 
@@ -341,45 +233,12 @@ Page({
     },
 });
 
-// 头像压缩到 200px 宽的 JPEG，再转 base64 上传（原图动辄几百 KB）
-function compressAvatar(src, cb) {
-    wx.compressImage({
-        src: src,
-        quality: 80,
-        compressedWidth: 200,
-        success(res) {
-            readAsBase64(res.tempFilePath, cb);
-        },
-        fail() {
-            readAsBase64(src, cb);
-        },
-    });
-}
-
-function readAsBase64(file, cb) {
-    wx.getFileSystemManager().readFile({
-        filePath: file,
-        encoding: 'base64',
-        success(res) {
-            cb('data:image/jpeg;base64,' + res.data);
-        },
-        fail() {
-            wx.showToast({ title: '读取头像失败', icon: 'none' });
-        },
-    });
-}
-
-// 资料是否够用于榜单展示：要有头像，昵称不能还是「拉友xxxx」这种兜底名
+// 榜单只展示昵称与段位图标：昵称不能还是「我」「拉友xxxx」这种兜底名
 function profileReady(me) {
-    if (!me || !me.avatar || !me.nick) {
+    if (!me || !me.nick || me.nick === '我') {
         return false;
     }
     return String(me.nick).indexOf('拉友') !== 0;
-}
-
-function initialOf(nick) {
-    const t = String(nick || '拉').trim();
-    return t ? t.slice(0, 1) : '拉';
 }
 
 function iconOf(u) {
