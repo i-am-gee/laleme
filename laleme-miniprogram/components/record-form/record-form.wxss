@@ -6,7 +6,6 @@
     position: relative;
     padding: 12rpx var(--sp-4) 40rpx;
 
-    --tint: #805638;
     --sel-bg: #EFE3D6;
     --card: #FFFFFF;
     --deep: #593A27;
@@ -21,21 +20,6 @@
 
 .form.has-fixed {
     padding-bottom: 220rpx;
-}
-
-/* ---------- 分节标题 ---------- */
-.sec-head {
-    margin: 32rpx 0 12rpx;
-    font-size: 30rpx;
-    font-weight: 600;
-    color: var(--label);
-}
-
-.sec-opt {
-    margin-left: 4rpx;
-    font-size: 24rpx;
-    font-weight: 400;
-    color: var(--muted);
 }
 
 /* ---------- 卡片 ---------- */
@@ -273,6 +257,12 @@
     color: var(--label);
 }
 
+.acc-opt {
+    margin-left: 10rpx;
+    font-size: 22rpx;
+    color: var(--muted);
+}
+
 .acc-value {
     margin-left: auto;
     font-size: 26rpx;
@@ -347,9 +337,8 @@
 
 .time-cell {
     padding: 18rpx 24rpx 20rpx;
-    border-radius: 20rpx;
-    background: var(--card);
-    box-shadow: 0 0 0 1rpx var(--line);
+    border-radius: 16rpx;
+    background: #F7F6F3;
 }
 
 .time-label {
@@ -388,24 +377,23 @@
     justify-content: center;
     width: 100%;
     height: 100rpx;
-    border-radius: var(--r-full, 999rpx);
+    border-radius: var(--r-full);
     background: var(--tint);
     color: #FFFFFF;
-    font-size: 32rpx;
+    font-size: var(--t-body);
     font-weight: 600;
+    letter-spacing: 0.5rpx;
     line-height: 1;
+    transition: transform 0.18s var(--ease-spring), opacity 0.12s ease;
 }
 
 .save-btn::after {
     border: none;
 }
 
-.save-btn.off {
-    opacity: 0.45;
-}
-
-.save-hover {
-    opacity: 0.88;
+.save-press {
+    transform: scale(0.97);
+    opacity: 0.86;
 }
 
 .danger-link {
@@ -609,6 +597,10 @@
     padding: 20rpx var(--sp-4) calc(env(safe-area-inset-bottom) + 24rpx);
     background: var(--bg-card);
     border-radius: 32rpx 32rpx 0 0;
+}
+
+.cp-panel-tabbar {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 140rpx);
 }
 
 .cp-head {

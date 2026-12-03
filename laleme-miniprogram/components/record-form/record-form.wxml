@@ -1,6 +1,6 @@
 <view class="form {{fixedFooter ? 'has-fixed' : ''}}">
-    <view class="sec-head">01 核心记录</view>
     <view class="panel">
+        <!-- 形状 -->
         <view class="panel-label {{bristolWarn ? 'warn' : ''}}">形状</view>
         <view class="bs-grid">
             <view
@@ -20,6 +20,7 @@
 
         <view class="panel-line"></view>
 
+        <!-- 颜色 -->
         <view class="panel-label {{colorWarn ? 'warn' : ''}}">颜色</view>
         <view class="color-grid">
             <view
@@ -38,6 +39,7 @@
 
         <view class="panel-line"></view>
 
+        <!-- 感受 -->
         <view class="panel-label {{moodWarn ? 'warn' : ''}}">感受</view>
         <view class="seg">
             <view
@@ -52,12 +54,12 @@
                 bindtap="pickMood"
             >{{item.text}}</view>
         </view>
-    </view>
 
-    <view class="sec-head">02 更多特征<text class="sec-opt">（选填）</text></view>
-    <view class="panel">
+        <view class="panel-line"></view>
+
+        <!-- 分量 -->
         <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="amount" bindtap="togglePanel">
-            <text class="acc-label">分量</text>
+            <text class="acc-label">分量<text class="acc-opt">选填</text></text>
             <text class="acc-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
             <view class="acc-arrow {{openPanel === 'amount' ? 'up' : ''}}"></view>
         </view>
@@ -76,8 +78,9 @@
 
         <view class="acc-line"></view>
 
+        <!-- 气味 -->
         <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="smell" bindtap="togglePanel">
-            <text class="acc-label">气味</text>
+            <text class="acc-label">气味<text class="acc-opt">选填</text></text>
             <text class="acc-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
             <view class="acc-arrow {{openPanel === 'smell' ? 'up' : ''}}"></view>
         </view>
@@ -93,10 +96,24 @@
                 >{{item.text}}</view>
             </view>
         </view>
-    </view>
 
-    <view class="sec-head">03 时间与时长</view>
-    <view class="panel">
+        <view class="panel-line"></view>
+
+        <!-- 日期 / 时间 -->
+        <view class="time-grid">
+            <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-cell">
+                <view class="time-label">日期</view>
+                <view class="time-value">{{dateText}}</view>
+            </picker>
+            <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="time-cell">
+                <view class="time-label">时间</view>
+                <view class="time-value">{{timeText}}</view>
+            </picker>
+        </view>
+
+        <view class="panel-line"></view>
+
+        <!-- 时长放最下方 -->
         <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" bindtap="openDuration">
             <text class="acc-label">时长</text>
             <text class="acc-value filled">{{durationLabel}}</text>
@@ -104,19 +121,8 @@
         </view>
     </view>
 
-    <view class="time-grid">
-        <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-cell">
-            <view class="time-label">日期</view>
-            <view class="time-value">{{dateText}}</view>
-        </picker>
-        <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="time-cell">
-            <view class="time-label">时间</view>
-            <view class="time-value">{{timeText}}</view>
-        </picker>
-    </view>
-
     <view class="footer {{fixedFooter ? 'footer-fixed' : ''}}">
-        <button class="save-btn {{formReady ? '' : 'off'}}" hover-class="save-hover" bindtap="submit">{{isEdit ? '保存修改' : '保存记录'}}</button>
+        <button class="save-btn" hover-class="save-press" bindtap="submit">{{isEdit ? '保存修改' : '保存记录'}}</button>
     </view>
 
     <view class="danger-link" wx:if="{{isEdit}}" bindtap="removeThis">删除这条记录</view>
@@ -124,7 +130,7 @@
 
 <!-- 自定义颜色取色器：色相 + 明度两个滑块，实时预览 -->
 <view class="cp-mask" wx:if="{{colorOpen}}" catchtap="closeColorPicker" catchtouchmove="stopTouch">
-    <view class="cp-panel" catchtap="stopTouch">
+    <view class="cp-panel {{tabbarSpace ? 'cp-panel-tabbar' : ''}}" catchtap="stopTouch">
         <view class="cp-head">
             <text class="cp-cancel" bindtap="closeColorPicker">取消</text>
             <text class="cp-title">自己选个颜色</text>
