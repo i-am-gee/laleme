@@ -679,3 +679,78 @@
     font-size: 22rpx;
     color: var(--muted);
 }
+
+/* ---------- 拖拽刻度（分量 / 气味） ---------- */
+.meter {
+    padding: 2rpx 0 6rpx;
+}
+
+.meter-head {
+    display: flex;
+    align-items: center;
+    margin-bottom: 2rpx;
+}
+
+.meter-label {
+    font-size: 30rpx;
+    color: var(--label);
+}
+
+.meter-value {
+    margin-left: auto;
+    font-size: 26rpx;
+    color: var(--muted);
+}
+
+.meter-value.filled {
+    color: var(--deep);
+    font-weight: 600;
+}
+
+.meter-stage {
+    position: relative;
+    height: 88rpx;
+}
+
+.meter-emoji {
+    position: absolute;
+    top: 50%;
+    font-size: 56rpx;
+    line-height: 1;
+    opacity: 0.32;
+    transform: translate(-50%, -50%) scale(0.88);
+    transition: left 0.18s ease, transform 0.22s var(--ease-spring, ease), opacity 0.22s ease;
+}
+
+.meter-emoji.on {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+}
+
+.meter-slider {
+    margin: 0 16rpx;
+}
+
+.meter-ticks {
+    position: relative;
+    height: 28rpx;
+}
+
+.meter-tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: 20rpx;
+    color: var(--muted);
+    transition: color 0.18s ease;
+}
+
+.meter-tick:last-child {
+    transform: translateX(-100%);
+}
+
+.meter-tick.on {
+    color: var(--tint);
+    font-weight: 600;
+}

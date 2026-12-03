@@ -57,47 +57,79 @@
 
         <view class="panel-line"></view>
 
-        <!-- 分量 -->
-        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="amount" bindtap="togglePanel">
-            <text class="acc-label">分量<text class="acc-opt">选填</text></text>
-            <text class="acc-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
-            <view class="acc-arrow {{openPanel === 'amount' ? 'up' : ''}}"></view>
-        </view>
-        <view class="acc-body" wx:if="{{openPanel === 'amount'}}">
-            <view class="opt-grid">
-                <view
-                    class="opt-chip {{item.sel ? 'sel' : ''}}"
-                    wx:for="{{amountOptions}}"
-                    wx:key="key"
-                    data-key="{{item.key}}"
-                    data-panel="amount"
-                    bindtap="pickPanelOpt"
-                >{{item.text}}</view>
+        <!-- 分量：拖拽刻度，拖到哪算哪 -->
+        <view class="meter">
+            <view class="meter-head">
+                <text class="meter-label">分量<text class="acc-opt">选填</text></text>
+                <text class="meter-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
             </view>
-        </view>
-
-        <view class="acc-line"></view>
-
-        <!-- 气味 -->
-        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="smell" bindtap="togglePanel">
-            <text class="acc-label">气味<text class="acc-opt">选填</text></text>
-            <text class="acc-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
-            <view class="acc-arrow {{openPanel === 'smell' ? 'up' : ''}}"></view>
-        </view>
-        <view class="acc-body" wx:if="{{openPanel === 'smell'}}">
-            <view class="opt-grid">
-                <view
-                    class="opt-chip {{item.sel ? 'sel' : ''}}"
-                    wx:for="{{smellOptions}}"
+            <view class="meter-stage">
+                <text
+                    class="meter-emoji {{amountIndex ? 'on' : ''}}"
+                    style="left: calc(64rpx + (100% - 128rpx) * {{amountIndex * 0.25}});"
+                >{{amountEmoji}}</text>
+            </view>
+            <slider
+                class="meter-slider"
+                min="0"
+                max="4"
+                step="1"
+                value="{{amountIndex}}"
+                activeColor="#8b5e3c"
+                backgroundColor="rgba(120, 104, 88, 0.16)"
+                block-size="24"
+                block-color="#FFFFFF"
+                bindchanging="onAmountSliding"
+                bindchange="onAmountSlide"
+            />
+            <view class="meter-ticks">
+                <text
+                    class="meter-tick {{amountIndex === index + 1 ? 'on' : ''}}"
+                    wx:for="{{amountTicks}}"
                     wx:key="key"
-                    data-key="{{item.key}}"
-                    data-panel="smell"
-                    bindtap="pickPanelOpt"
-                >{{item.text}}</view>
+                    style="left: calc(64rpx + (100% - 128rpx) * {{(index + 1) * 0.25}});"
+                >{{item.text}}</text>
             </view>
         </view>
 
         <view class="panel-line"></view>
+
+        <!-- 气味：同一套刻度手感 -->
+        <view class="meter">
+            <view class="meter-head">
+                <text class="meter-label">气味<text class="acc-opt">选填</text></text>
+                <text class="meter-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
+            </view>
+            <view class="meter-stage">
+                <text
+                    class="meter-emoji {{smellIndex ? 'on' : ''}}"
+                    style="left: calc(64rpx + (100% - 128rpx) * {{smellIndex * 0.25}});"
+                >{{smellEmoji}}</text>
+            </view>
+            <slider
+                class="meter-slider"
+                min="0"
+                max="4"
+                step="1"
+                value="{{smellIndex}}"
+                activeColor="#8b5e3c"
+                backgroundColor="rgba(120, 104, 88, 0.16)"
+                block-size="24"
+                block-color="#FFFFFF"
+                bindchanging="onSmellSliding"
+                bindchange="onSmellSlide"
+            />
+            <view class="meter-ticks">
+                <text
+                    class="meter-tick {{smellIndex === index + 1 ? 'on' : ''}}"
+                    wx:for="{{smellTicks}}"
+                    wx:key="key"
+                    style="left: calc(64rpx + (100% - 128rpx) * {{(index + 1) * 0.25}});"
+                >{{item.text}}</text>
+            </view>
+        </view>
+
+                <view class="panel-line"></view>
 
         <!-- 日期 / 时间 -->
         <view class="time-grid">
