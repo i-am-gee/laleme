@@ -36,7 +36,7 @@ function buildCsv(records, meta) {
             String(r.durationMin),
             bristolLabel(r.bristol),
             r.mood ? MOOD_TEXT[r.mood] : '未记',
-            r.color ? COLOR_TEXT[r.color] : '未记',
+            r.color ? (COLOR_TEXT[r.color] || String(r.color)) : '未记',
             r.amount ? AMOUNT_TEXT[r.amount] : '未记',
             r.smell ? SMELL_TEXT[r.smell] : '未记',
         ]);
@@ -101,6 +101,8 @@ function parseCsv(text) {
         const colorText = String(cells[4] || '').trim();
         if (colorText && COLOR_KEYS[colorText]) {
             color = COLOR_KEYS[colorText];
+        } else if (/^#[0-9a-fA-F]{6}$/.test(colorText)) {
+            color = colorText; // 自定义取色
         }
         // 第 6、7 列也是后加的，老文件没有
         let amount = null;

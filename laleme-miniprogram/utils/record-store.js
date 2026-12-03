@@ -3,7 +3,7 @@
 // 数据存于本地 wx storage，key 为 laleme_records。
 // 后续如需上云，只需把本 store 替换为 cloud-service 的 createTableAccess 返回对象，页面层不变。
 
-const { STORAGE_KEY, pad2, AMOUNT_OPTIONS, SMELL_OPTIONS } = require('./constants.js');
+const { STORAGE_KEY, pad2, AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor } = require('./constants.js');
 
 const AMOUNT_KEYS = AMOUNT_OPTIONS.map(function (o) { return o.key; });
 const SMELL_KEYS = SMELL_OPTIONS.map(function (o) { return o.key; });
@@ -169,7 +169,7 @@ function toRow(payload) {
     }
     if (source.color === null) {
         row.color = null;
-    } else if (COLOR_KEYS.indexOf(source.color) !== -1) {
+    } else if (COLOR_KEYS.indexOf(source.color) !== -1 || isHexColor(source.color)) {
         row.color = source.color;
     }
     if (source.amount === null) {

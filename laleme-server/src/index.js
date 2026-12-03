@@ -133,7 +133,9 @@ function normalizeRecord(raw) {
     return null;
   }
   const color = raw.color ?? null;
-  if (color !== null && !COLORS.has(color)) {
+  // 颜色允许枚举值，也允许用户自己取色的 #RRGGBB
+  const isHex = typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color);
+  if (color !== null && !COLORS.has(color) && !isHex) {
     return null;
   }
   // 量与气味都是选填：老客户端不会带这两个字段，按 null 处理

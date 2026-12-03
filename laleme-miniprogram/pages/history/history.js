@@ -94,7 +94,7 @@ Page({
                     durText: fmtDur(r.durationMin),
                     shapeIcon: r.bristol ? BRISTOL[r.bristol - 1].icon : '',
                     shapeName: bristolLabel(r.bristol),
-                    colorHex: r.color ? COLOR_HEX[r.color] || '' : '',
+                    colorHex: r.color ? (COLOR_HEX[r.color] || (String(r.color).charAt(0) === '#' ? r.color : '')) : '',
                     colorName: r.color ? COLOR_NAME[r.color] || '' : '',
                     moodIcon: r.mood ? MOOD_ICONS[r.mood] : '',
                     moodText: r.mood ? MOOD_TEXT[r.mood] : '',

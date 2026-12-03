@@ -23,34 +23,6 @@
     padding-bottom: 220rpx;
 }
 
-/* ---------- 顶部时长 ---------- */
-.timer-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 148rpx;
-    margin-bottom: 8rpx;
-}
-
-.timer-card-hover {
-    opacity: 0.7;
-}
-
-.timer-num {
-    font-size: 56rpx;
-    font-weight: 700;
-    letter-spacing: -1rpx;
-    color: var(--deep);
-    font-variant-numeric: tabular-nums;
-}
-
-.timer-hint {
-    margin-top: 6rpx;
-    font-size: 24rpx;
-    color: var(--muted);
-}
-
 /* ---------- 分节标题 ---------- */
 .sec-head {
     margin: 32rpx 0 12rpx;
@@ -181,10 +153,10 @@
     color: #C0392B;
 }
 
-/* ---------- 颜色：3 列 × 2 行大色块 ---------- */
+/* ---------- 颜色：四列，与形状同一套排版 ---------- */
 .color-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 16rpx;
 }
 
@@ -194,7 +166,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 180rpx;
+    height: 156rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
     box-shadow: 0 0 0 1rpx var(--line);
@@ -211,14 +183,24 @@
 }
 
 .color-swatch {
-    width: 68rpx;
-    height: 68rpx;
+    width: 64rpx;
+    height: 64rpx;
     border-radius: 50%;
     box-shadow: inset 0 0 0 1rpx rgba(60, 40, 20, 0.12);
 }
 
+/* 第四格自己取色：虚线描边，和已选色区分开 */
+.color-card.custom {
+    box-shadow: 0 0 0 1rpx rgba(60, 45, 30, 0.16);
+    border: 2rpx dashed rgba(60, 45, 30, 0.22);
+}
+
+.color-card.custom.sel {
+    border-color: var(--tint);
+}
+
 .color-name {
-    margin-top: 12rpx;
+    margin-top: 8rpx;
     font-size: 22rpx;
     color: var(--label-2);
 }
@@ -230,12 +212,27 @@
 
 /* ---------- 感受：分段选择器 ---------- */
 .seg {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 4rpx;
     padding: 4rpx;
     border-radius: 20rpx;
     background: #F1EFEC;
+}
+
+/* iOS 分段控件：白色滑块跟着选择移动，而不是整块闪一下 */
+.seg-indicator {
+    position: absolute;
+    top: 4rpx;
+    left: 4rpx;
+    width: calc((100% - 16rpx) / 3);
+    height: calc(100% - 8rpx);
+    border-radius: 16rpx;
+    background: #FFFFFF;
+    box-shadow: 0 2rpx 8rpx rgba(80, 50, 20, 0.12);
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+    pointer-events: none;
 }
 
 .seg-item {
@@ -249,11 +246,15 @@
     transition: background-color 0.16s ease, color 0.16s ease;
 }
 
+.seg-item {
+    position: relative;
+    z-index: 1;
+}
+
 .seg-item.sel {
-    background: #FFFFFF;
+    background: transparent;
     color: var(--deep);
     font-weight: 600;
-    box-shadow: 0 2rpx 8rpx rgba(80, 50, 20, 0.10);
 }
 
 /* ---------- 更多特征：手风琴 ---------- */
@@ -296,6 +297,11 @@
 
 .acc-arrow.up {
     transform: rotate(-135deg);
+}
+
+/* 可跳转的行用右箭头，与展开/收起区分 */
+.acc-arrow.next {
+    transform: rotate(-45deg);
 }
 
 .acc-line {
@@ -382,7 +388,7 @@
     justify-content: center;
     width: 100%;
     height: 100rpx;
-    border-radius: 24rpx;
+    border-radius: var(--r-full, 999rpx);
     background: var(--tint);
     color: #FFFFFF;
     font-size: 32rpx;
@@ -584,3 +590,100 @@
     color: var(--label-4);
 }
 
+
+/* ---------- 自定义颜色取色器 ---------- */
+.cp-mask {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 95;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(0, 0, 0, 0.32);
+}
+
+.cp-panel {
+    width: 100%;
+    padding: 20rpx var(--sp-4) calc(env(safe-area-inset-bottom) + 24rpx);
+    background: var(--bg-card);
+    border-radius: 32rpx 32rpx 0 0;
+}
+
+.cp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 88rpx;
+}
+
+.cp-title {
+    font-size: var(--t-body);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.cp-cancel,
+.cp-done {
+    font-size: var(--t-footnote);
+    color: var(--muted);
+}
+
+.cp-done {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+.cp-preview-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16rpx;
+    padding: 8rpx 0 20rpx;
+}
+
+.cp-preview {
+    width: 96rpx;
+    height: 96rpx;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 2rpx rgba(60, 40, 20, 0.10), 0 4rpx 14rpx rgba(80, 50, 20, 0.10);
+}
+
+.cp-hex {
+    font-size: 28rpx;
+    color: var(--label-2);
+    font-variant-numeric: tabular-nums;
+    text-transform: uppercase;
+}
+
+.cp-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12rpx;
+    margin-top: 16rpx;
+}
+
+.cp-label {
+    width: 64rpx;
+    font-size: 26rpx;
+    color: var(--label-2);
+}
+
+.cp-slider {
+    flex: 1;
+    margin: 0;
+}
+
+.cp-slider.hue {
+    background: linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+    border-radius: 999rpx;
+    height: 12rpx;
+}
+
+.cp-tip {
+    margin-top: 16rpx;
+    text-align: center;
+    font-size: 22rpx;
+    color: var(--muted);
+}

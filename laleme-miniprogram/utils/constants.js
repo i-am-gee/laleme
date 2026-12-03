@@ -30,6 +30,26 @@ const POOP_COLORS = [
     { key: 'red', name: '带红', hex: '#A83D35', hint: '带血建议就医' },
 ];
 
+// 用户自己取的颜色直接存 #RRGGBB：色板只给三个常用色，其余交给取色器
+function isHexColor(value) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(value));
+}
+
+function colorHexOf(value) {
+    if (isHexColor(value)) {
+        return value;
+    }
+    const hit = POOP_COLORS.filter(function (c) { return c.key === value; })[0];
+    return hit ? hit.hex : '';
+}
+
+function colorNameOf(value) {
+    if (isHexColor(value)) {
+        return '自定义';
+    }
+    return COLOR_TEXT[value] || '';
+}
+
 const COLOR_TEXT = {};
 POOP_COLORS.forEach(function (c) {
     COLOR_TEXT[c.key] = c.name;
@@ -242,6 +262,9 @@ module.exports = {
     MOOD_ICONS: MOOD_ICONS,
     POOP_COLORS: POOP_COLORS,
     COLOR_TEXT: COLOR_TEXT,
+    isHexColor: isHexColor,
+    colorHexOf: colorHexOf,
+    colorNameOf: colorNameOf,
     AMOUNT_OPTIONS: AMOUNT_OPTIONS,
     SMELL_OPTIONS: SMELL_OPTIONS,
     AMOUNT_TEXT: AMOUNT_TEXT,

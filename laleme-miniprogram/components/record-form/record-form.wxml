@@ -1,10 +1,4 @@
 <view class="form {{fixedFooter ? 'has-fixed' : ''}}">
-    <!-- 时长：顶部视觉焦点，点击用滚轮改 -->
-    <view class="timer-card" hover-class="timer-card-hover" hover-stay-time="60" bindtap="openDuration">
-        <text class="timer-num">{{durationLabel}}</text>
-        <text class="timer-hint">点击修改时长</text>
-    </view>
-
     <view class="sec-head">01 核心记录</view>
     <view class="panel">
         <view class="panel-label {{bristolWarn ? 'warn' : ''}}">形状</view>
@@ -29,7 +23,7 @@
         <view class="panel-label {{colorWarn ? 'warn' : ''}}">颜色</view>
         <view class="color-grid">
             <view
-                class="color-card {{item.sel ? 'sel' : ''}}"
+                class="color-card {{item.sel ? 'sel' : ''}} {{item.key === 'custom' ? 'custom' : ''}}"
                 wx:for="{{colorOptions}}"
                 wx:key="key"
                 data-color="{{item.key}}"
@@ -46,6 +40,10 @@
 
         <view class="panel-label {{moodWarn ? 'warn' : ''}}">感受</view>
         <view class="seg">
+            <view
+                class="seg-indicator"
+                style="transform: translateX(calc({{moodIndex < 0 ? 0 : moodIndex}} * (100% + 4rpx))); opacity: {{moodIndex < 0 ? 0 : 1}};"
+            ></view>
             <view
                 class="seg-item {{item.sel ? 'sel' : ''}}"
                 wx:for="{{moodOptions}}"
@@ -97,7 +95,15 @@
         </view>
     </view>
 
-    <view class="sec-head">03 记录时间</view>
+    <view class="sec-head">03 时间与时长</view>
+    <view class="panel">
+        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" bindtap="openDuration">
+            <text class="acc-label">时长</text>
+            <text class="acc-value filled">{{durationLabel}}</text>
+            <view class="acc-arrow next"></view>
+        </view>
+    </view>
+
     <view class="time-grid">
         <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-cell">
             <view class="time-label">日期</view>
@@ -114,6 +120,56 @@
     </view>
 
     <view class="danger-link" wx:if="{{isEdit}}" bindtap="removeThis">删除这条记录</view>
+</view>
+
+<!-- 自定义颜色取色器：色相 + 明度两个滑块，实时预览 -->
+<view class="cp-mask" wx:if="{{colorOpen}}" catchtap="closeColorPicker" catchtouchmove="stopTouch">
+    <view class="cp-panel" catchtap="stopTouch">
+        <view class="cp-head">
+            <text class="cp-cancel" bindtap="closeColorPicker">取消</text>
+            <text class="cp-title">自己选个颜色</text>
+            <text class="cp-done" bindtap="confirmCustomColor">完成</text>
+        </view>
+
+        <view class="cp-preview-wrap">
+            <view class="cp-preview" style="background: {{customHex}};"></view>
+            <text class="cp-hex">{{customHex}}</text>
+        </view>
+
+        <view class="cp-slider-row">
+            <text class="cp-label">色相</text>
+            <slider
+                class="cp-slider hue"
+                min="0"
+                max="360"
+                value="{{hue}}"
+                activeColor="transparent"
+                backgroundColor="transparent"
+                block-size="24"
+                block-color="#805638"
+                bindchanging="onHueChange"
+                bindchange="onHueChange"
+            />
+        </view>
+
+        <view class="cp-slider-row">
+            <text class="cp-label">明度</text>
+            <slider
+                class="cp-slider light"
+                min="18"
+                max="86"
+                value="{{light}}"
+                activeColor="#805638"
+                backgroundColor="rgba(60,45,30,0.12)"
+                block-size="24"
+                block-color="#805638"
+                bindchanging="onLightChange"
+                bindchange="onLightChange"
+            />
+        </view>
+
+        <view class="cp-tip">拖动滑块挑一个接近的颜色就行，不用完全一致</view>
+    </view>
 </view>
 
 <!-- 时长拉霸：默认停在 5 分钟，逐分钟可选 -->
