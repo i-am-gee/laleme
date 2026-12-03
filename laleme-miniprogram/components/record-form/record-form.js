@@ -2,7 +2,7 @@
 // 记录表单：形状/颜色/感受必填，量/气味选填
 const {
     BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS,
-    AMOUNT_OPTIONS, SMELL_OPTIONS,
+    AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor,
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
@@ -56,10 +56,40 @@ function colorHintOf(key) {
     return hit ? hit.hint : '';
 }
 
-function colorOptions(selected) {
-    return POOP_COLORS.map(function (c) {
-        return { key: c.key, name: c.name, hex: c.hex, sel: selected === c.key };
+// 常用三色平铺，第四格留给取色器；历史数据里的其它三色仍能正常显示
+const COMMON_COLOR_KEYS = ['brown', 'dark', 'tan'];
+
+function colorOptions(selected, customHex) {
+    const custom = isHexColor(selected);
+    const list = POOP_COLORS
+        .filter(function (c) { return COMMON_COLOR_KEYS.indexOf(c.key) !== -1; })
+        .map(function (c) {
+            return { key: c.key, name: c.name, hex: c.hex, sel: !custom && selected === c.key };
+        });
+    // 未选时用一圈渐变色表示「这里可以取任意颜色」，选了就显示选中的那个
+    const pickerSwatch = 'conic-gradient(#E05C5C, #E0B85C, #8FBF6A, #5CB8E0, #9068C8, #E05C5C)';
+    list.push({
+        key: 'custom',
+        name: custom ? '自定义' : '自己选',
+        hex: custom ? String(selected) : pickerSwatch,
+        sel: custom,
     });
+    return list;
+}
+
+// HSL → HEX，取色器只调色相与明度，避免三个滑块把面板撑太高
+function hslToHex(h, s, l) {
+    const sat = s / 100;
+    const lig = l / 100;
+    const k = function (n) { return (n + h / 30) % 12; };
+    const a = sat * Math.min(lig, 1 - lig);
+    const f = function (n) {
+        return lig - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    };
+    const toHex = function (x) {
+        return Math.round(x * 255).toString(16).padStart(2, '0');
+    };
+    return '#' + toHex(f(0)) + toHex(f(8)) + toHex(f(4));
 }
 
 function amountOptions(selected) {
@@ -79,12 +109,19 @@ function labelOf(options, key) {
     return hit ? hit.text : '';
 }
 
+const MOOD_ORDER = ['good', 'normal', 'hard'];
+
 function moodOptions(selected) {
     return [
         { key: 'good', text: '通畅', icon: MOOD_ICONS.good, sel: selected === 'good' },
         { key: 'normal', text: '一般', icon: MOOD_ICONS.normal, sel: selected === 'normal' },
         { key: 'hard', text: '费劲', icon: MOOD_ICONS.hard, sel: selected === 'hard' },
     ];
+}
+
+function moodIndexOf(selected) {
+    const i = MOOD_ORDER.indexOf(selected);
+    return i === -1 ? -1 : i;
 }
 
 
@@ -151,6 +188,11 @@ Component({
         dateText: '',
         openPanel: '',
         formReady: false,
+        colorOpen: false,
+        hue: 30,
+        light: 55,
+        customHex: '#C8A27A',
+        moodIndex: -1,
         amountOptions: amountOptions(null),
         smellOptions: smellOptions(null),
         timeText: '',
@@ -172,6 +214,7 @@ Component({
         colorOptions: colorOptions(null),
         colorHint: '',
         moodOptions: moodOptions(null),
+                    moodIndex: moodIndexOf(null),
         amountText: '',
         smellText: '',
     },
@@ -247,6 +290,7 @@ Component({
                     colorOptions: colorOptions(this.selColor),
                     colorHint: colorHintOf(this.selColor),
                     moodOptions: moodOptions(this.selMood),
+                    moodIndex: moodIndexOf(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
                     amountOptions: amountOptions(this.selAmount),
@@ -274,6 +318,7 @@ Component({
                     colorOptions: colorOptions(that.selColor),
                     colorHint: colorHintOf(that.selColor),
                     moodOptions: moodOptions(that.selMood),
+                    moodIndex: moodIndexOf(that.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, that.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, that.selSmell),
                     amountOptions: amountOptions(that.selAmount),
@@ -307,6 +352,7 @@ Component({
                 colorOptions: colorOptions(null),
                 colorHint: '',
                 moodOptions: moodOptions(null),
+                    moodIndex: moodIndexOf(null),
                 amountText: '',
                 smellText: '',
                 durOpen: false,
@@ -351,6 +397,7 @@ Component({
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
                     colorHint: colorHintOf(rec.color),
                     moodOptions: moodOptions(rec.mood),
+                    moodIndex: moodIndexOf(rec.mood),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
                     amountOptions: amountOptions(rec.amount),
@@ -516,13 +563,45 @@ Component({
         },
 
         pickColor(event) {
-            haptics.light();
             const key = event.currentTarget.dataset.color;
+            if (key === 'custom') {
+                haptics.light();
+                this.setData({ colorOpen: true, customHex: hslToHex(this.data.hue, 62, this.data.light) });
+                return;
+            }
+            haptics.light();
             // 颜色是必填项，再点同一档不再取消，只做选中
             this.selColor = key;
             this.setData({
-                colorOptions: colorOptions(this.selColor),
+                colorOptions: colorOptions(this.selColor, this.data.customHex),
                 colorHint: colorHintOf(this.selColor),
+                colorWarn: false,
+            });
+            this.updateReady();
+            this.saveDraft();
+        },
+
+        onHueChange(event) {
+            const hue = Number(event.detail.value);
+            this.setData({ hue: hue, customHex: hslToHex(hue, 62, this.data.light) });
+        },
+
+        onLightChange(event) {
+            const light = Number(event.detail.value);
+            this.setData({ light: light, customHex: hslToHex(this.data.hue, 62, light) });
+        },
+
+        closeColorPicker() {
+            this.setData({ colorOpen: false });
+        },
+
+        confirmCustomColor() {
+            haptics.tap();
+            this.selColor = this.data.customHex;
+            this.setData({
+                colorOpen: false,
+                colorOptions: colorOptions(this.selColor, this.data.customHex),
+                colorHint: '',
                 colorWarn: false,
             });
             this.updateReady();
@@ -561,7 +640,12 @@ Component({
             haptics.light();
             const key = event.currentTarget.dataset.mood;
             this.selMood = key;
-            this.setData({ moodOptions: moodOptions(key), moodWarn: false });
+            this.setData({
+                moodOptions: moodOptions(key),
+                    moodIndex: moodIndexOf(key),
+                moodIndex: moodIndexOf(key),
+                moodWarn: false,
+            });
             this.updateReady();
             this.saveDraft();
         },

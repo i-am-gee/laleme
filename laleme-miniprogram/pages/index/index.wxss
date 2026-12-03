@@ -918,9 +918,9 @@
     background: var(--bg-card);
     /* 自定义 tabBar 是原生层，始终盖在页面之上，所以给它让出高度 */
     padding-bottom: calc(env(safe-area-inset-bottom) + 108rpx);
-    /* 表单变高后内容会撑破容器：固定高度 + 内部滚动，抽屉顶部才不会被顶出屏幕 */
-    height: 92vh;
-    max-height: 92vh;
+    /* 抽屉固定占屏幕 2/3，其余内容在内部滚动查看 */
+    height: 66vh;
+    max-height: 66vh;
     overflow-y: auto;
     box-sizing: border-box;
 }
