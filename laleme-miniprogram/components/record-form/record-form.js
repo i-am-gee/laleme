@@ -111,6 +111,25 @@ function labelOf(options, key) {
 
 const MOOD_ORDER = ['good', 'normal', 'hard'];
 
+// 拖拽刻度的图标：0 档是「还没选」，所以用问号占位
+const METER_BLANK_EMOJI = '🤔';
+
+function meterIndexOf(options, key) {
+    for (let i = 0; i < options.length; i += 1) {
+        if (options[i].key === key) {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+function meterEmoji(options, index) {
+    if (!index) {
+        return METER_BLANK_EMOJI;
+    }
+    return options[index - 1].emoji;
+}
+
 function moodOptions(selected) {
     return [
         { key: 'good', text: '通畅', icon: MOOD_ICONS.good, sel: selected === 'good' },
@@ -187,6 +206,12 @@ Component({
         timeValue: '',
         dateText: '',
         openPanel: '',
+        amountIndex: 0,
+        smellIndex: 0,
+        amountEmoji: METER_BLANK_EMOJI,
+        smellEmoji: METER_BLANK_EMOJI,
+        amountTicks: AMOUNT_OPTIONS,
+        smellTicks: SMELL_OPTIONS,
         formReady: false,
         colorOpen: false,
         hue: 30,
@@ -293,8 +318,10 @@ Component({
                     moodIndex: moodIndexOf(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
-                    amountOptions: amountOptions(this.selAmount),
-                    smellOptions: smellOptions(this.selSmell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
+                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, this.selAmount)),
+                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, this.selSmell)),
                 });
                 this.updateReady();
                 return;
@@ -321,8 +348,10 @@ Component({
                     moodIndex: moodIndexOf(that.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, that.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, that.selSmell),
-                    amountOptions: amountOptions(that.selAmount),
-                    smellOptions: smellOptions(that.selSmell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, that.selAmount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, that.selSmell),
+                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, that.selAmount)),
+                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, that.selSmell)),
                 });
                 that.updateReady();
             });
@@ -347,6 +376,10 @@ Component({
                 timeText: timeValueOf(now),
                 amountText: '',
                 smellText: '',
+                amountIndex: 0,
+                smellIndex: 0,
+                amountEmoji: METER_BLANK_EMOJI,
+                smellEmoji: METER_BLANK_EMOJI,
                 bristolOptions: bristolOptions(null, false),
                 bristolHint: '',
                 colorOptions: colorOptions(null),
@@ -355,6 +388,10 @@ Component({
                     moodIndex: moodIndexOf(null),
                 amountText: '',
                 smellText: '',
+                amountIndex: 0,
+                smellIndex: 0,
+                amountEmoji: METER_BLANK_EMOJI,
+                smellEmoji: METER_BLANK_EMOJI,
                 durOpen: false,
             });
             this.updateDurationLabel();
@@ -390,8 +427,10 @@ Component({
                     timeText: timeValueOf(rec.timestamp),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
-                    amountOptions: amountOptions(rec.amount),
-                    smellOptions: smellOptions(rec.smell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
+                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, rec.amount)),
+                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, rec.smell)),
                     bristolOptions: bristolOptions(rec.bristol, true),
                     bristolHint: rec.bristol ? BRISTOL[rec.bristol - 1].hint : '',
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
@@ -400,8 +439,10 @@ Component({
                     moodIndex: moodIndexOf(rec.mood),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
-                    amountOptions: amountOptions(rec.amount),
-                    smellOptions: smellOptions(rec.smell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
+                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, rec.amount)),
+                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, rec.smell)),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -608,31 +649,54 @@ Component({
             this.saveDraft();
         },
 
-        /* 分量 / 气味：手风琴，一次只展开一个，选完自动收起 */
-        togglePanel(event) {
-            const panel = event.currentTarget.dataset.panel;
-            haptics.light();
-            this.setData({ openPanel: this.data.openPanel === panel ? '' : panel });
+        /* 分量 / 气味：拖拽刻度，0 档 = 未填写 */
+        onAmountSliding(event) {
+            this.applyAmount(Number(event.detail.value), true);
         },
 
-        pickPanelOpt(event) {
-            const key = event.currentTarget.dataset.key;
-            const panel = event.currentTarget.dataset.panel;
+        onAmountSlide(event) {
+            this.applyAmount(Number(event.detail.value), false);
             haptics.tap();
-            if (panel === 'amount') {
-                this.selAmount = this.selAmount === key ? null : key;
-                this.setData({
-                    amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
-                    amountOptions: amountOptions(this.selAmount),
-                    openPanel: '',
-                });
-            } else {
-                this.selSmell = this.selSmell === key ? null : key;
-                this.setData({
-                    smellText: labelOf(SMELL_OPTIONS, this.selSmell),
-                    smellOptions: smellOptions(this.selSmell),
-                    openPanel: '',
-                });
+        },
+
+        onSmellSliding(event) {
+            this.applySmell(Number(event.detail.value), true);
+        },
+
+        onSmellSlide(event) {
+            this.applySmell(Number(event.detail.value), false);
+            haptics.tap();
+        },
+
+        applyAmount(index, silent) {
+            const option = index > 0 ? AMOUNT_OPTIONS[index - 1] : null;
+            this.selAmount = option ? option.key : null;
+            if (silent && index === this.data.amountIndex) {
+                return;
+            }
+            this.setData({
+                amountIndex: index,
+                amountEmoji: meterEmoji(AMOUNT_OPTIONS, index),
+                amountText: option ? option.text : '',
+            });
+            if (silent) {
+                haptics.light();
+            }
+        },
+
+        applySmell(index, silent) {
+            const option = index > 0 ? SMELL_OPTIONS[index - 1] : null;
+            this.selSmell = option ? option.key : null;
+            if (silent && index === this.data.smellIndex) {
+                return;
+            }
+            this.setData({
+                smellIndex: index,
+                smellEmoji: meterEmoji(SMELL_OPTIONS, index),
+                smellText: option ? option.text : '',
+            });
+            if (silent) {
+                haptics.light();
             }
         },
 
