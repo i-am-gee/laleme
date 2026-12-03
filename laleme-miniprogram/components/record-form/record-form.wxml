@@ -1,101 +1,114 @@
 <view class="form">
-    <!-- 时长：不再计时，默认 5 分钟，点一下用滚轮改 -->
-    <view class="dur-line" hover-class="dur-line-hover" hover-stay-time="60" bindtap="openDuration">
-        <text class="dur-line-label">时长</text>
-        <text class="dur-line-value">{{durationLabel}}</text>
-        <view class="chevron"></view>
-    </view>
+    <view class="sec-head">01 核心记录</view>
 
-    <!-- 形状：图形选择，一眼对得上 -->
-    <view class="sec-label {{bristolWarn ? 'warn' : ''}}">形状<text class="req">*</text></view>
-    <view class="bs-grid">
-        <view
-            class="bs-item {{item.sel ? 'sel' : ''}} {{item.ideal ? 'ideal' : ''}}"
-            wx:for="{{bristolOptions}}"
-            wx:key="t"
-            data-t="{{item.t}}"
-            bindtap="pickBristol"
-        >
-            <image class="bs-icon" wx:if="{{item.icon}}" src="{{item.icon}}" mode="aspectFit" />
-            <view class="bs-unknown" wx:else>?</view>
-            <view class="bs-name">{{item.name}}</view>
+    <view class="panel">
+        <view class="panel-label {{bristolWarn ? 'warn' : ''}}">形状</view>
+        <view class="bs-grid">
+            <view
+                class="bs-item {{item.sel ? 'sel' : ''}} {{item.ideal ? 'ideal' : ''}}"
+                wx:for="{{bristolOptions}}"
+                wx:key="t"
+                data-t="{{item.t}}"
+                bindtap="pickBristol"
+            >
+                <image class="bs-icon" wx:if="{{item.icon}}" src="{{item.icon}}" mode="aspectFit" />
+                <view class="bs-unknown" wx:else>?</view>
+                <view class="bs-name">{{item.name}}</view>
+            </view>
         </view>
-    </view>
-    <view class="bs-hint" wx:if="{{bristolHint}}">{{bristolHint}}</view>
+        <view class="bs-hint" wx:if="{{bristolHint}}">{{bristolHint}}</view>
 
-    <!-- 颜色 -->
-    <view class="sec-label {{colorWarn ? 'warn' : ''}}">颜色<text class="req">*</text></view>
-    <view class="cl-row">
-        <view
-            class="cl-item {{item.sel ? 'sel' : ''}}"
-            wx:for="{{colorOptions}}"
-            wx:key="key"
-            data-color="{{item.key}}"
-            bindtap="pickColor"
-        >
-            <view class="cl-dot" style="background: {{item.hex}};"></view>
-            <view class="cl-name">{{item.name}}</view>
+        <view class="panel-line"></view>
+
+        <view class="panel-label {{colorWarn ? 'warn' : ''}}">颜色</view>
+        <view class="cl-row">
+            <view
+                class="cl-item {{item.sel ? 'sel' : ''}}"
+                wx:for="{{colorOptions}}"
+                wx:key="key"
+                data-color="{{item.key}}"
+                bindtap="pickColor"
+            >
+                <view class="cl-dot" style="background: {{item.hex}};"></view>
+                <text class="cl-name">{{item.name}}</text>
+            </view>
         </view>
-    </view>
-    <view class="bs-hint warn" wx:if="{{colorHint}}">{{colorHint}}</view>
+        <view class="bs-hint warn" wx:if="{{colorHint}}">{{colorHint}}</view>
 
-    <!-- 感受 -->
-    <view class="sec-label {{moodWarn ? 'warn' : ''}}">感受<text class="req">*</text></view>
-    <view class="mood-row">
-        <view
-            class="mood-item {{item.sel ? 'sel' : ''}}"
-            wx:for="{{moodOptions}}"
-            wx:key="key"
-            data-mood="{{item.key}}"
-            bindtap="pickMood"
-        >
-            <image class="mood-icon" src="{{item.icon}}" mode="aspectFit" />
-            <text class="mood-text">{{item.text}}</text>
+        <view class="panel-line"></view>
+
+        <view class="panel-label {{moodWarn ? 'warn' : ''}}">感受</view>
+        <view class="mood-row">
+            <view
+                class="mood-item {{item.sel ? 'sel' : ''}}"
+                wx:for="{{moodOptions}}"
+                wx:key="key"
+                data-mood="{{item.key}}"
+                bindtap="pickMood"
+            >
+                <text class="mood-text">{{item.text}}</text>
+            </view>
         </view>
-    </view>
 
-    <!-- 量（选填）：用「份量」隐喻，不确定也可以不填 -->
-    <view class="sec-label">量<text class="opt">选填</text></view>
-    <view class="tag-grid">
-        <view
-            class="tag-item {{item.sel ? 'sel' : ''}}"
-            wx:for="{{amountOptions}}"
-            wx:key="key"
-            data-amount="{{item.key}}"
-            bindtap="pickAmount"
-        >
-            <text class="tag-emoji">{{item.emoji}}</text>
-            <text class="tag-text">{{item.text}}</text>
+        <view class="panel-line"></view>
+
+        <view class="field-row" hover-class="field-hover" hover-stay-time="60" bindtap="openDuration">
+            <text class="field-label">时长</text>
+            <text class="field-value">{{durationLabel}}</text>
+            <view class="chevron"></view>
         </view>
     </view>
 
-    <!-- 气味（选填） -->
-    <view class="sec-label">气味<text class="opt">选填</text></view>
-    <view class="tag-grid">
-        <view
-            class="tag-item {{item.sel ? 'sel' : ''}}"
-            wx:for="{{smellOptions}}"
-            wx:key="key"
-            data-smell="{{item.key}}"
-            bindtap="pickSmell"
-        >
-            <text class="tag-emoji">{{item.emoji}}</text>
-            <text class="tag-text">{{item.text}}</text>
+    <view class="sec-head">02 更多特征<text class="sec-opt">（选填）</text></view>
+
+    <view class="panel">
+        <view class="field-row" hover-class="field-hover" hover-stay-time="60" bindtap="openAmountSheet">
+            <text class="field-label">分量</text>
+            <text class="field-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
+            <view class="chevron"></view>
+        </view>
+        <view class="field-line"></view>
+        <view class="field-row" hover-class="field-hover" hover-stay-time="60" bindtap="openSmellSheet">
+            <text class="field-label">气味</text>
+            <text class="field-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
+            <view class="chevron"></view>
         </view>
     </view>
 
-    <!-- 时间 -->
-    <view class="dt-row">
-        <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="picker-half">
-            <view class="picker-value">{{dateValue}}</view>
+    <view class="sec-head">03 记录时间</view>
+
+    <view class="time-grid">
+        <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-cell">
+            <view class="time-label">日期</view>
+            <view class="time-value">{{dateText}}</view>
         </picker>
-        <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="picker-half">
-            <view class="picker-value">{{timeValue}}</view>
+        <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="time-cell">
+            <view class="time-label">时间</view>
+            <view class="time-value">{{timeText}}</view>
         </picker>
     </view>
 
     <button class="primary-btn" hover-class="primary-hover" bindtap="submit">{{isEdit ? '保存修改' : '完成记录'}}</button>
     <view class="danger-link" wx:if="{{isEdit}}" bindtap="removeThis">删除这条记录</view>
+</view>
+
+<!-- 分量 / 气味的选项浮层：与时长面板同一套底部面板 -->
+<view class="opt-mask" wx:if="{{optOpen}}" catchtap="closeOptSheet" catchtouchmove="stopTouch">
+    <view class="opt-panel" catchtap="stopTouch">
+        <view class="opt-head">
+            <text class="opt-title">{{optTitle}}</text>
+            <text class="opt-close" bindtap="closeOptSheet">取消</text>
+        </view>
+        <view
+            class="opt-item {{(optKind === 'amount' ? selAmount : selSmell) === item.key ? 'sel' : ''}}"
+            wx:for="{{optItems}}"
+            wx:key="key"
+            data-key="{{item.key}}"
+            bindtap="pickOpt"
+        >{{item.text}}</view>
+        <view class="opt-cancel" bindtap="closeOptSheet">清除</view>
+    </view>
+</view>
 
 <!-- 时长拉霸：默认停在 5 分钟，逐分钟可选 -->
 <view class="dur-mask" wx:if="{{durOpen}}" catchtap="closeDuration" catchtouchmove="stopTouch">
@@ -133,5 +146,3 @@
         <view class="dur-foot">蹲久了伤膝盖 · 最近的你还好吗</view>
     </view>
 </view>
-</view>
-
