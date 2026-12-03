@@ -3,4 +3,5 @@
     record-id="{{recordId}}"
     bind:saved="onSaved"
     bind:deleted="onDeleted"
+    fixed-footer="{{true}}"
 />

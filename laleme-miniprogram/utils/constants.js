@@ -21,12 +21,13 @@ const MOOD_ICONS = {
 // 颜色：只留肉眼能稳定分辨的几档。
 // 发黑与带红不做诊断，只给一句就医提示——这是产品该守的边界
 const POOP_COLORS = [
-    { key: 'brown', name: '棕褐', hex: '#8b5e3c', hint: '' },
-    { key: 'dark', name: '深棕', hex: '#5a3b24', hint: '' },
-    { key: 'tan', name: '黄褐', hex: '#b98b4e', hint: '' },
-    { key: 'green', name: '黄绿', hex: '#8a9440', hint: '偏绿多与饮食有关，持续留意' },
-    { key: 'black', name: '发黑', hex: '#3a3633', hint: '持续发黑建议就医' },
-    { key: 'red', name: '带红', hex: '#a23b2e', hint: '带血建议就医' },
+    // 色值按需求文档 3.3 的固定色，不随主题变化
+    { key: 'brown', name: '棕褐', hex: '#966B48', hint: '' },
+    { key: 'dark', name: '深棕', hex: '#593A27', hint: '' },
+    { key: 'tan', name: '黄褐', hex: '#C49A52', hint: '' },
+    { key: 'green', name: '黄绿', hex: '#849747', hint: '偏绿多与饮食有关，持续留意' },
+    { key: 'black', name: '发黑', hex: '#383633', hint: '持续发黑建议就医' },
+    { key: 'red', name: '带红', hex: '#A83D35', hint: '带血建议就医' },
 ];
 
 const COLOR_TEXT = {};

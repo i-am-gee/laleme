@@ -62,6 +62,18 @@ function colorOptions(selected) {
     });
 }
 
+function amountOptions(selected) {
+    return AMOUNT_OPTIONS.map(function (o) {
+        return { key: o.key, text: o.text, sel: selected === o.key };
+    });
+}
+
+function smellOptions(selected) {
+    return SMELL_OPTIONS.map(function (o) {
+        return { key: o.key, text: o.text, sel: selected === o.key };
+    });
+}
+
 function labelOf(options, key) {
     const hit = options.filter(function (o) { return o.key === key; })[0];
     return hit ? hit.text : '';
@@ -128,6 +140,8 @@ Component({
         recordId: { type: String, value: '' },
         // 首页浮层底下压着自定义 tabBar，时长面板要给人家让出位置
         tabbarSpace: { type: Boolean, value: false },
+        // 独立页面时把保存按钮固定在底部；放进抽屉时跟随表单流
+        fixedFooter: { type: Boolean, value: false },
     },
 
     data: {
@@ -135,10 +149,10 @@ Component({
         dateValue: '',
         timeValue: '',
         dateText: '',
-        optOpen: false,
-        optKind: '',
-        optTitle: '',
-        optItems: [],
+        openPanel: '',
+        formReady: false,
+        amountOptions: amountOptions(null),
+        smellOptions: smellOptions(null),
         timeText: '',
         amountText: '',
         smellText: '',
@@ -170,6 +184,7 @@ Component({
             this.selAmount = null;
             this.selSmell = null;
             this.bristolPicked = false;
+            this._saving = false;
         },
     },
 
@@ -234,7 +249,10 @@ Component({
                     moodOptions: moodOptions(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                    amountOptions: amountOptions(this.selAmount),
+                    smellOptions: smellOptions(this.selSmell),
                 });
+                this.updateReady();
                 return;
             }
             store.list().then(function (res) {
@@ -258,7 +276,10 @@ Component({
                     moodOptions: moodOptions(that.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, that.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, that.selSmell),
+                    amountOptions: amountOptions(that.selAmount),
+                    smellOptions: smellOptions(that.selSmell),
                 });
+                that.updateReady();
             });
         },
 
@@ -271,6 +292,7 @@ Component({
             this.selAmount = null;
             this.selSmell = null;
             this.bristolPicked = false;
+            this._saving = false;
             this.setData({
                 isEdit: false,
                 manualMin: String(DURATION_DEFAULT),
@@ -290,6 +312,7 @@ Component({
                 durOpen: false,
             });
             this.updateDurationLabel();
+            this.updateReady();
 
             // 草稿优先，其次沿用上一次的性状与感受
             this.restoreSelection();
@@ -321,6 +344,8 @@ Component({
                     timeText: timeValueOf(rec.timestamp),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
+                    amountOptions: amountOptions(rec.amount),
+                    smellOptions: smellOptions(rec.smell),
                     bristolOptions: bristolOptions(rec.bristol, true),
                     bristolHint: rec.bristol ? BRISTOL[rec.bristol - 1].hint : '',
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
@@ -328,6 +353,8 @@ Component({
                     moodOptions: moodOptions(rec.mood),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
+                    amountOptions: amountOptions(rec.amount),
+                    smellOptions: smellOptions(rec.smell),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -336,6 +363,16 @@ Component({
 
         /* ---------- 交互 ---------- */
         /* ---------- 时长拉霸 ---------- */
+        // 三个必选项齐全才让保存按钮变亮
+        updateReady() {
+            const ready = !!this.bristolPicked
+                && this.selColor !== null && this.selColor !== undefined
+                && !!this.selMood;
+            if (ready !== this.data.formReady) {
+                this.setData({ formReady: ready });
+            }
+        },
+
         updateDurationLabel() {
             const min = parseInt(this.data.manualMin, 10);
             const has = !isNaN(min) && min > 0;
@@ -488,49 +525,36 @@ Component({
                 colorHint: colorHintOf(this.selColor),
                 colorWarn: false,
             });
+            this.updateReady();
             this.saveDraft();
         },
 
-        /* 分量 / 气味：表单里只留一行，点开用自绘浮层选（与时长面板同一套观感） */
-        openAmountSheet() {
+        /* 分量 / 气味：手风琴，一次只展开一个，选完自动收起 */
+        togglePanel(event) {
+            const panel = event.currentTarget.dataset.panel;
             haptics.light();
-            this.setData({
-                optOpen: true,
-                optKind: 'amount',
-                optTitle: '分量',
-                optItems: AMOUNT_OPTIONS.map(function (o) {
-                    return { key: o.key, text: o.emoji + '  ' + o.text };
-                }),
-            });
+            this.setData({ openPanel: this.data.openPanel === panel ? '' : panel });
         },
 
-        openSmellSheet() {
-            haptics.light();
-            this.setData({
-                optOpen: true,
-                optKind: 'smell',
-                optTitle: '气味',
-                optItems: SMELL_OPTIONS.map(function (o) {
-                    return { key: o.key, text: o.emoji + '  ' + o.text };
-                }),
-            });
-        },
-
-        pickOpt(event) {
+        pickPanelOpt(event) {
             const key = event.currentTarget.dataset.key;
+            const panel = event.currentTarget.dataset.panel;
             haptics.tap();
-            if (this.data.optKind === 'amount') {
+            if (panel === 'amount') {
                 this.selAmount = this.selAmount === key ? null : key;
-                this.setData({ amountText: labelOf(AMOUNT_OPTIONS, this.selAmount) });
+                this.setData({
+                    amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
+                    amountOptions: amountOptions(this.selAmount),
+                    openPanel: '',
+                });
             } else {
                 this.selSmell = this.selSmell === key ? null : key;
-                this.setData({ smellText: labelOf(SMELL_OPTIONS, this.selSmell) });
+                this.setData({
+                    smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                    smellOptions: smellOptions(this.selSmell),
+                    openPanel: '',
+                });
             }
-            this.closeOptSheet();
-        },
-
-        closeOptSheet() {
-            this.setData({ optOpen: false });
         },
 
         pickMood(event) {
@@ -538,10 +562,15 @@ Component({
             const key = event.currentTarget.dataset.mood;
             this.selMood = key;
             this.setData({ moodOptions: moodOptions(key), moodWarn: false });
+            this.updateReady();
             this.saveDraft();
         },
 
         submit() {
+            // 防重复提交：保存过程中再点直接忽略
+            if (this._saving) {
+                return;
+            }
             haptics.tap();
             // 形状 / 颜色 / 感受都是必填：缺哪个就把哪个标红并提示
             const missing = [];
@@ -595,8 +624,10 @@ Component({
             };
 
             const that = this;
+            this._saving = true;
             if (this.data.isEdit && this.editId) {
                 store.update(this.editId, payload).then(function (res) {
+                    that._saving = false;
                     if (res.error) {
                         wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
                         return;
@@ -609,6 +640,7 @@ Component({
             }
 
             store.create(payload).then(function (res) {
+                that._saving = false;
                 if (res.error) {
                     wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });
                     return;
