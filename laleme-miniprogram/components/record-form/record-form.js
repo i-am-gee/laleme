@@ -18,6 +18,14 @@ function dateValueOf(ms) {
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 }
 
+function monthDayOf(iso) {
+    const parts = String(iso).split('-');
+    if (parts.length < 3) {
+        return iso;
+    }
+    return Number(parts[1]) + '月' + parts[2] + '日';
+}
+
 function timeValueOf(ms) {
     const d = new Date(ms);
     return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
@@ -54,16 +62,9 @@ function colorOptions(selected) {
     });
 }
 
-function amountOptions(selected) {
-    return AMOUNT_OPTIONS.map(function (o) {
-        return { key: o.key, text: o.text, emoji: o.emoji, sel: selected === o.key };
-    });
-}
-
-function smellOptions(selected) {
-    return SMELL_OPTIONS.map(function (o) {
-        return { key: o.key, text: o.text, emoji: o.emoji, sel: selected === o.key };
-    });
+function labelOf(options, key) {
+    const hit = options.filter(function (o) { return o.key === key; })[0];
+    return hit ? hit.text : '';
 }
 
 function moodOptions(selected) {
@@ -133,6 +134,14 @@ Component({
         isEdit: false,
         dateValue: '',
         timeValue: '',
+        dateText: '',
+        optOpen: false,
+        optKind: '',
+        optTitle: '',
+        optItems: [],
+        timeText: '',
+        amountText: '',
+        smellText: '',
         manualMin: '',
         durationLabel: '5 分钟',
         durationHint: '点一下手动指定时长',
@@ -149,8 +158,8 @@ Component({
         colorOptions: colorOptions(null),
         colorHint: '',
         moodOptions: moodOptions(null),
-        amountOptions: amountOptions(null),
-        smellOptions: smellOptions(null),
+        amountText: '',
+        smellText: '',
     },
 
     lifetimes: {
@@ -223,8 +232,8 @@ Component({
                     colorOptions: colorOptions(this.selColor),
                     colorHint: colorHintOf(this.selColor),
                     moodOptions: moodOptions(this.selMood),
-                    amountOptions: amountOptions(this.selAmount),
-                    smellOptions: smellOptions(this.selSmell),
+                    amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
+                    smellText: labelOf(SMELL_OPTIONS, this.selSmell),
                 });
                 return;
             }
@@ -247,8 +256,8 @@ Component({
                     colorOptions: colorOptions(that.selColor),
                     colorHint: colorHintOf(that.selColor),
                     moodOptions: moodOptions(that.selMood),
-                    amountOptions: amountOptions(that.selAmount),
-                    smellOptions: smellOptions(that.selSmell),
+                    amountText: labelOf(AMOUNT_OPTIONS, that.selAmount),
+                    smellText: labelOf(SMELL_OPTIONS, that.selSmell),
                 });
             });
         },
@@ -267,13 +276,17 @@ Component({
                 manualMin: String(DURATION_DEFAULT),
                 dateValue: dateValueOf(now),
                 timeValue: timeValueOf(now),
+                dateText: monthDayOf(dateValueOf(now)),
+                timeText: timeValueOf(now),
+                amountText: '',
+                smellText: '',
                 bristolOptions: bristolOptions(null, false),
                 bristolHint: '',
                 colorOptions: colorOptions(null),
                 colorHint: '',
                 moodOptions: moodOptions(null),
-                amountOptions: amountOptions(null),
-                smellOptions: smellOptions(null),
+                amountText: '',
+                smellText: '',
                 durOpen: false,
             });
             this.updateDurationLabel();
@@ -304,13 +317,17 @@ Component({
                     manualMin: String(rec.durationMin),
                     dateValue: dateValueOf(rec.timestamp),
                     timeValue: timeValueOf(rec.timestamp),
+                    dateText: monthDayOf(dateValueOf(rec.timestamp)),
+                    timeText: timeValueOf(rec.timestamp),
+                    amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
+                    smellText: labelOf(SMELL_OPTIONS, rec.smell),
                     bristolOptions: bristolOptions(rec.bristol, true),
                     bristolHint: rec.bristol ? BRISTOL[rec.bristol - 1].hint : '',
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
                     colorHint: colorHintOf(rec.color),
                     moodOptions: moodOptions(rec.mood),
-                    amountOptions: amountOptions(rec.amount === undefined ? null : rec.amount),
-                    smellOptions: smellOptions(rec.smell === undefined ? null : rec.smell),
+                    amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
+                    smellText: labelOf(SMELL_OPTIONS, rec.smell),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -438,12 +455,14 @@ Component({
 
         onDateChange(event) {
             haptics.light();
-            this.setData({ dateValue: event.detail.value });
+            const value = event.detail.value;
+            this.setData({ dateValue: value, dateText: monthDayOf(value) });
         },
 
         onTimeChange(event) {
             haptics.light();
-            this.setData({ timeValue: event.detail.value });
+            const value = event.detail.value;
+            this.setData({ timeValue: value, timeText: value });
         },
 
         pickBristol(event) {
@@ -472,18 +491,46 @@ Component({
             this.saveDraft();
         },
 
-        pickAmount(event) {
-            const key = event.currentTarget.dataset.amount;
-            this.selAmount = this.selAmount === key ? null : key;
-            haptics.tap();
-            this.setData({ amountOptions: amountOptions(this.selAmount) });
+        /* 分量 / 气味：表单里只留一行，点开用自绘浮层选（与时长面板同一套观感） */
+        openAmountSheet() {
+            haptics.light();
+            this.setData({
+                optOpen: true,
+                optKind: 'amount',
+                optTitle: '分量',
+                optItems: AMOUNT_OPTIONS.map(function (o) {
+                    return { key: o.key, text: o.emoji + '  ' + o.text };
+                }),
+            });
         },
 
-        pickSmell(event) {
-            const key = event.currentTarget.dataset.smell;
-            this.selSmell = this.selSmell === key ? null : key;
+        openSmellSheet() {
+            haptics.light();
+            this.setData({
+                optOpen: true,
+                optKind: 'smell',
+                optTitle: '气味',
+                optItems: SMELL_OPTIONS.map(function (o) {
+                    return { key: o.key, text: o.emoji + '  ' + o.text };
+                }),
+            });
+        },
+
+        pickOpt(event) {
+            const key = event.currentTarget.dataset.key;
             haptics.tap();
-            this.setData({ smellOptions: smellOptions(this.selSmell) });
+            if (this.data.optKind === 'amount') {
+                this.selAmount = this.selAmount === key ? null : key;
+                this.setData({ amountText: labelOf(AMOUNT_OPTIONS, this.selAmount) });
+            } else {
+                this.selSmell = this.selSmell === key ? null : key;
+                this.setData({ smellText: labelOf(SMELL_OPTIONS, this.selSmell) });
+            }
+            this.closeOptSheet();
+        },
+
+        closeOptSheet() {
+            this.setData({ optOpen: false });
         },
 
         pickMood(event) {

@@ -4,8 +4,7 @@
 
 .form {
     position: relative;
-    width: 66.67%;
-    margin: 0 auto;
+
     /* 组件兜底令牌，避免继承不到 page 上的变量 */
     --bg-card: #ffffff;
     --fill-1: rgba(120, 104, 88, 0.07);
@@ -662,4 +661,296 @@
 
 .cl-item.sel .cl-name {
     color: var(--tint);
+}
+
+/* ================= 参考 iOS 表单重排 =================
+   结构：编号小标题 + 浅色卡片；卡片内是白色选项块，
+   选填项收成单行（点开用系统选择器），时间用两个大方块。
+*/
+
+.form {
+    padding: 0 var(--sp-4) var(--sp-5);
+    --panel: #f8f6f2;
+    --chip-line: rgba(60, 45, 30, 0.08);
+}
+
+.sec-head {
+    margin: 28rpx 0 12rpx;
+    font-size: 32rpx;
+    font-weight: 700;
+    letter-spacing: -0.2rpx;
+    color: var(--label);
+}
+
+.sec-opt {
+    font-weight: 400;
+    font-size: 26rpx;
+    color: var(--label-3);
+}
+
+.panel {
+    background: var(--panel);
+    border-radius: 24rpx;
+    padding: 24rpx;
+}
+
+.panel-label {
+    margin: 0 0 14rpx;
+    font-size: 30rpx;
+    font-weight: 600;
+    color: var(--label);
+}
+
+.panel-label.warn {
+    color: var(--red);
+}
+
+.panel-line {
+    height: 1rpx;
+    margin: 22rpx 0 20rpx;
+    background: rgba(60, 45, 30, 0.07);
+}
+
+/* 形状：四列白色块 */
+.bs-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12rpx;
+}
+
+.bs-item {
+    background: #ffffff;
+    border-radius: 14rpx;
+    padding: 14rpx 4rpx 12rpx;
+    box-shadow: 0 0 0 1rpx var(--chip-line) inset;
+}
+
+.bs-item.sel {
+    background: #f0e3d6;
+    box-shadow: 0 0 0 2rpx var(--tint) inset;
+}
+
+.bs-icon {
+    width: 52rpx;
+    height: 52rpx;
+}
+
+.bs-unknown {
+    width: 52rpx;
+    height: 52rpx;
+    line-height: 52rpx;
+    font-size: var(--t-footnote);
+}
+
+.bs-name {
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    color: var(--label-2);
+}
+
+.bs-item.sel .bs-name {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+/* 颜色：一行六个，只有圆点和文字，不再套块 */
+.cl-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8rpx 18rpx;
+}
+
+.cl-item {
+    height: auto;
+    padding: 6rpx 0;
+    background: transparent;
+    box-shadow: none;
+    gap: 8rpx;
+}
+
+.cl-item.sel {
+    background: transparent;
+    box-shadow: none;
+}
+
+.cl-dot {
+    width: 24rpx;
+    height: 24rpx;
+}
+
+.cl-name {
+    font-size: 22rpx;
+    color: var(--label-2);
+}
+
+.cl-item.sel .cl-name {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+/* 感受：三段式 */
+.mood-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12rpx;
+}
+
+.mood-item {
+    height: 72rpx;
+    border-radius: 14rpx;
+    background: #ffffff;
+    box-shadow: 0 0 0 1rpx var(--chip-line) inset;
+}
+
+.mood-item.sel {
+    background: #f0e3d6;
+    box-shadow: 0 0 0 2rpx var(--tint) inset;
+}
+
+.mood-text {
+    font-size: 26rpx;
+    color: var(--label-2);
+}
+
+.mood-item.sel .mood-text {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+/* 选填项：整行显示当前值 */
+.field-row {
+    display: flex;
+    align-items: center;
+    height: 92rpx;
+    padding: 0;
+}
+
+.field-hover {
+    opacity: 0.6;
+}
+
+.field-label {
+    font-size: 30rpx;
+    color: var(--label);
+}
+
+.field-value {
+    margin-left: auto;
+    font-size: 28rpx;
+    color: var(--label-3);
+}
+
+.field-value.filled {
+    color: var(--tint);
+    font-weight: 600;
+}
+
+.field-row .chevron {
+    width: 14rpx;
+    height: 14rpx;
+    margin-left: 10rpx;
+    border-right: 3rpx solid var(--label-3);
+    border-bottom: 3rpx solid var(--label-3);
+    transform: rotate(-45deg);
+    flex-shrink: 0;
+}
+
+.field-line {
+    height: 1rpx;
+    background: rgba(60, 45, 30, 0.07);
+}
+
+/* 时间：两个大方块 */
+.time-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16rpx;
+}
+
+.time-cell {
+    background: var(--panel);
+    border-radius: 20rpx;
+    padding: 18rpx 24rpx 20rpx;
+}
+
+.time-label {
+    font-size: 22rpx;
+    color: var(--label-3);
+}
+
+.time-value {
+    margin-top: 6rpx;
+    font-size: 34rpx;
+    font-weight: 600;
+    color: var(--label);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 主按钮：与卡片同宽的圆角实心 */
+.primary-btn {
+    margin-top: 28rpx;
+    width: 100%;
+}
+
+/* ---- 分量 / 气味 选项浮层 ---- */
+.opt-mask {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 90;
+    display: flex;
+    align-items: flex-end;
+    background: rgba(0, 0, 0, 0.32);
+}
+
+.opt-panel {
+    width: 100%;
+    padding: 20rpx var(--sp-4) calc(env(safe-area-inset-bottom) + 20rpx);
+    background: var(--bg-card);
+    border-radius: 32rpx 32rpx 0 0;
+}
+
+.opt-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8rpx 4rpx 16rpx;
+}
+
+.opt-title {
+    font-size: var(--t-body);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.opt-close {
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+.opt-item {
+    display: flex;
+    align-items: center;
+    height: 96rpx;
+    padding: 0 20rpx;
+    border-radius: 16rpx;
+    font-size: 30rpx;
+    color: var(--label);
+}
+
+.opt-item.sel {
+    background: #f0e3d6;
+    color: var(--tint);
+    font-weight: 600;
+}
+
+.opt-cancel {
+    margin-top: 12rpx;
+    text-align: center;
+    height: 88rpx;
+    line-height: 88rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
 }
