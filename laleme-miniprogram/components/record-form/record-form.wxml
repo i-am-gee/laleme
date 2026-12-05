@@ -1,4 +1,14 @@
 <view class="form {{fixedFooter ? 'has-fixed' : ''}}">
+    <!-- 上次记录摘要 + 主动沿用 -->
+    <view class="hint-row" wx:if="{{showLast}}">
+        <text class="hint-text">上次记录：{{lastSummary}}</text>
+        <view class="hint-action" bindtap="applyLast">沿用 ›</view>
+    </view>
+    <view class="hint-row" wx:if="{{draftTip}}">
+        <text class="hint-text">已恢复上次没保存完的草稿</text>
+        <view class="hint-action" bindtap="dismissTips">知道了</view>
+    </view>
+
     <view class="panel">
         <!-- 形状 -->
         <view class="panel-label {{bristolWarn ? 'warn' : ''}}">形状</view>
@@ -20,11 +30,11 @@
 
         <view class="panel-line"></view>
 
-        <!-- 颜色 -->
+        <!-- 颜色：六个标准色 -->
         <view class="panel-label {{colorWarn ? 'warn' : ''}}">颜色</view>
         <view class="color-grid">
             <view
-                class="color-card {{item.sel ? 'sel' : ''}} {{item.key === 'custom' ? 'custom' : ''}}"
+                class="color-card {{item.sel ? 'sel' : ''}}"
                 wx:for="{{colorOptions}}"
                 wx:key="key"
                 data-color="{{item.key}}"
@@ -36,6 +46,10 @@
             </view>
         </view>
         <view class="bs-hint warn" wx:if="{{colorHint}}">{{colorHint}}</view>
+        <view class="link-row" bindtap="openColorPicker">
+            <text class="link-text">找不到接近的颜色？</text>
+            <text class="link-action">自定义 ›</text>
+        </view>
 
         <view class="panel-line"></view>
 
@@ -57,104 +71,72 @@
 
         <view class="panel-line"></view>
 
-        <!-- 分量：拖拽刻度，拖到哪算哪 -->
-        <view class="meter">
-            <view class="meter-head">
-                <text class="meter-label">分量<text class="acc-opt">选填</text></text>
-                <text class="meter-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
-            </view>
-            <view class="meter-stage">
-                <text
-                    class="meter-emoji {{amountIndex ? 'on' : ''}}"
-                    style="left: calc(64rpx + (100% - 128rpx) * {{amountIndex * 0.25}});"
-                >{{amountEmoji}}</text>
-            </view>
-            <slider
-                class="meter-slider"
-                min="0"
-                max="4"
-                step="1"
-                value="{{amountIndex}}"
-                activeColor="#8b5e3c"
-                backgroundColor="rgba(120, 104, 88, 0.16)"
-                block-size="24"
-                block-color="#FFFFFF"
-                bindchanging="onAmountSliding"
-                bindchange="onAmountSlide"
-            />
-            <view class="meter-ticks">
-                <text
-                    class="meter-tick {{amountIndex === index + 1 ? 'on' : ''}}"
-                    wx:for="{{amountTicks}}"
+        <!-- 分量 -->
+        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="amount" bindtap="togglePanel">
+            <text class="acc-label">分量<text class="acc-opt">选填</text></text>
+            <text class="acc-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
+            <view class="acc-arrow {{openPanel === 'amount' ? 'up' : ''}}"></view>
+        </view>
+        <view class="acc-body" wx:if="{{openPanel === 'amount'}}">
+            <view class="opt-grid">
+                <view
+                    class="opt-chip {{item.sel ? 'sel' : ''}}"
+                    wx:for="{{amountOptions}}"
                     wx:key="key"
-                    style="left: calc(64rpx + (100% - 128rpx) * {{(index + 1) * 0.25}});"
-                >{{item.text}}</text>
+                    data-key="{{item.key}}"
+                    data-panel="amount"
+                    bindtap="pickPanelOpt"
+                >{{item.text}}</view>
             </view>
+            <view class="acc-clear" wx:if="{{amountText}}" data-panel="amount" bindtap="clearPanel">清除</view>
+        </view>
+
+        <view class="acc-line"></view>
+
+        <!-- 气味 -->
+        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" data-panel="smell" bindtap="togglePanel">
+            <text class="acc-label">气味<text class="acc-opt">选填</text></text>
+            <text class="acc-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
+            <view class="acc-arrow {{openPanel === 'smell' ? 'up' : ''}}"></view>
+        </view>
+        <view class="acc-body" wx:if="{{openPanel === 'smell'}}">
+            <view class="opt-grid">
+                <view
+                    class="opt-chip {{item.sel ? 'sel' : ''}}"
+                    wx:for="{{smellOptions}}"
+                    wx:key="key"
+                    data-key="{{item.key}}"
+                    data-panel="smell"
+                    bindtap="pickPanelOpt"
+                >{{item.text}}</view>
+            </view>
+            <view class="acc-clear" wx:if="{{smellText}}" data-panel="smell" bindtap="clearPanel">清除</view>
         </view>
 
         <view class="panel-line"></view>
 
-        <!-- 气味：同一套刻度手感 -->
-        <view class="meter">
-            <view class="meter-head">
-                <text class="meter-label">气味<text class="acc-opt">选填</text></text>
-                <text class="meter-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
+        <!-- 记录时间：一行，左右各半天 -->
+        <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-half">
+            <view class="acc-row">
+                <text class="acc-label">记录时间</text>
+                <text class="acc-value filled">{{dateText}} {{timeText}}</text>
+                <view class="acc-arrow next"></view>
             </view>
-            <view class="meter-stage">
-                <text
-                    class="meter-emoji {{smellIndex ? 'on' : ''}}"
-                    style="left: calc(64rpx + (100% - 128rpx) * {{smellIndex * 0.25}});"
-                >{{smellEmoji}}</text>
-            </view>
-            <slider
-                class="meter-slider"
-                min="0"
-                max="4"
-                step="1"
-                value="{{smellIndex}}"
-                activeColor="#8b5e3c"
-                backgroundColor="rgba(120, 104, 88, 0.16)"
-                block-size="24"
-                block-color="#FFFFFF"
-                bindchanging="onSmellSliding"
-                bindchange="onSmellSlide"
-            />
-            <view class="meter-ticks">
-                <text
-                    class="meter-tick {{smellIndex === index + 1 ? 'on' : ''}}"
-                    wx:for="{{smellTicks}}"
-                    wx:key="key"
-                    style="left: calc(64rpx + (100% - 128rpx) * {{(index + 1) * 0.25}});"
-                >{{item.text}}</text>
-            </view>
-        </view>
-
-                <view class="panel-line"></view>
-
-        <!-- 日期 / 时间 -->
-        <view class="time-grid">
-            <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-cell">
-                <view class="time-label">日期</view>
-                <view class="time-value">{{dateText}}</view>
-            </picker>
-            <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="time-cell">
-                <view class="time-label">时间</view>
-                <view class="time-value">{{timeText}}</view>
-            </picker>
-        </view>
+        </picker>
 
         <view class="panel-line"></view>
 
-        <!-- 时长放最下方 -->
+        <!-- 时长 -->
         <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" bindtap="openDuration">
-            <text class="acc-label">时长</text>
+            <text class="acc-label">持续时长</text>
             <text class="acc-value filled">{{durationLabel}}</text>
             <view class="acc-arrow next"></view>
         </view>
     </view>
 
     <view class="footer {{fixedFooter ? 'footer-fixed' : ''}}">
-        <button class="save-btn" hover-class="save-press" bindtap="submit">{{isEdit ? '保存修改' : '保存记录'}}</button>
+        <text class="footer-hint" wx:if="{{!formReady}}">{{missingText}}</text>
+        <button class="save-btn {{formReady ? '' : 'off'}}" hover-class="save-press" bindtap="submit">{{isEdit ? '保存修改' : '保存记录'}}</button>
     </view>
 
     <view class="danger-link" wx:if="{{isEdit}}" bindtap="removeThis">删除这条记录</view>
@@ -171,7 +153,7 @@
 
         <view class="cp-preview-wrap">
             <view class="cp-preview" style="background: {{customHex}};"></view>
-            <text class="cp-hex">{{customHex}}</text>
+            <text class="cp-name">{{colorOptions.length ? '自定义颜色' : '自定义颜色'}}</text>
         </view>
 
         <view class="cp-slider-row">
@@ -187,6 +169,22 @@
                 block-color="#805638"
                 bindchanging="onHueChange"
                 bindchange="onHueChange"
+            />
+        </view>
+
+        <view class="cp-slider-row">
+            <text class="cp-label">饱和度</text>
+            <slider
+                class="cp-slider sat"
+                min="8"
+                max="100"
+                value="{{sat}}"
+                activeColor="#805638"
+                backgroundColor="rgba(60,45,30,0.12)"
+                block-size="24"
+                block-color="#805638"
+                bindchanging="onSatChange"
+                bindchange="onSatChange"
             />
         </view>
 

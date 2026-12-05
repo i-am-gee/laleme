@@ -2,7 +2,7 @@
 // 记录表单：形状/颜色/感受必填，量/气味选填
 const {
     BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS,
-    AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor,
+    AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor, COLOR_TEXT, MOOD_TEXT,
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
@@ -56,28 +56,19 @@ function colorHintOf(key) {
     return hit ? hit.hint : '';
 }
 
-// 常用三色平铺，第四格留给取色器；历史数据里的其它三色仍能正常显示
-const COMMON_COLOR_KEYS = ['brown', 'dark', 'tan'];
-
-function colorOptions(selected, customHex) {
+// V1.22：六个标准色全部平铺；自定义色通过下方独立入口进入，选中时补一张卡片
+function colorOptions(selected) {
     const custom = isHexColor(selected);
-    const list = POOP_COLORS
-        .filter(function (c) { return COMMON_COLOR_KEYS.indexOf(c.key) !== -1; })
-        .map(function (c) {
-            return { key: c.key, name: c.name, hex: c.hex, sel: !custom && selected === c.key };
-        });
-    // 未选时用一圈渐变色表示「这里可以取任意颜色」，选了就显示选中的那个
-    const pickerSwatch = 'conic-gradient(#E05C5C, #E0B85C, #8FBF6A, #5CB8E0, #9068C8, #E05C5C)';
-    list.push({
-        key: 'custom',
-        name: custom ? '自定义' : '自己选',
-        hex: custom ? String(selected) : pickerSwatch,
-        sel: custom,
+    const list = POOP_COLORS.map(function (c) {
+        return { key: c.key, name: c.name, hex: c.hex, sel: !custom && selected === c.key };
     });
+    if (custom) {
+        list.push({ key: 'custom', name: '自定义', hex: String(selected), sel: true });
+    }
     return list;
 }
 
-// HSL → HEX，取色器只调色相与明度，避免三个滑块把面板撑太高
+// HSL → HEX：色相、饱和度、明度三档，支持低饱和与近黑
 function hslToHex(h, s, l) {
     const sat = s / 100;
     const lig = l / 100;
@@ -113,6 +104,24 @@ const MOOD_ORDER = ['good', 'normal', 'hard'];
 
 // 拖拽刻度的图标：0 档是「还没选」，所以用问号占位
 const METER_BLANK_EMOJI = '🤔';
+
+// 「上次记录：理想 · 棕褐 · 通畅」
+function summaryOf(record) {
+    const parts = [];
+    if (record.bristol) {
+        const b = BRISTOL.filter(function (x) { return x.t === record.bristol; })[0];
+        if (b) {
+            parts.push(b.name);
+        }
+    }
+    if (record.color) {
+        parts.push(record.color.charAt(0) === '#' ? '自定义' : (COLOR_TEXT[record.color] || record.color));
+    }
+    if (record.mood) {
+        parts.push(MOOD_TEXT[record.mood] || record.mood);
+    }
+    return parts.join(' · ');
+}
 
 function meterIndexOf(options, key) {
     for (let i = 0; i < options.length; i += 1) {
@@ -206,18 +215,18 @@ Component({
         timeValue: '',
         dateText: '',
         openPanel: '',
-        amountIndex: 0,
-        smellIndex: 0,
-        amountEmoji: METER_BLANK_EMOJI,
-        smellEmoji: METER_BLANK_EMOJI,
-        amountTicks: AMOUNT_OPTIONS,
-        smellTicks: SMELL_OPTIONS,
+        showLast: false,
+        draftTip: false,
+        lastSummary: '',
+        missingText: '',
         formReady: false,
         colorOpen: false,
         hue: 30,
+        sat: 62,
         light: 55,
         customHex: '#C8A27A',
         moodIndex: -1,
+        openPanel: '',
         amountOptions: amountOptions(null),
         smellOptions: smellOptions(null),
         timeText: '',
@@ -298,7 +307,7 @@ Component({
             wx.removeStorageSync(DRAFT_KEY);
         },
 
-        // 优先用草稿，其次沿用上一条记录；时长默认 5 分钟，可随时改
+        /* V1.22：不再自动复制上一条记录。草稿恢复 → 提示；否则只给「上次记录」摘要，用户点沿用才复制 */
         restoreSelection() {
             const that = this;
             const draft = this.readDraft();
@@ -318,47 +327,55 @@ Component({
                     moodIndex: moodIndexOf(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
-                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
-                    smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
-                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, this.selAmount)),
-                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, this.selSmell)),
+                    draftTip: true,
                 });
                 this.updateReady();
                 return;
             }
+
             store.list().then(function (res) {
                 const list = res.data || [];
-                // readRecords 按时间倒序返回，第一条才是最近一次
                 const last = list.length ? list[0] : null;
                 if (!last) {
                     return;
                 }
-                that.selBristol = last.bristol === undefined ? null : last.bristol;
-                that.selMood = last.mood === undefined ? null : last.mood;
-                that.selColor = last.color === undefined ? null : last.color;
-                that.selAmount = last.amount === undefined ? null : last.amount;
-                that.selSmell = last.smell === undefined ? null : last.smell;
-                that.bristolPicked = last.bristol !== undefined;
+                that._lastRecord = last;
                 that.setData({
-                    bristolOptions: bristolOptions(that.selBristol, that.bristolPicked),
-                    bristolHint: that.selBristol ? BRISTOL[that.selBristol - 1].hint : '',
-                    colorOptions: colorOptions(that.selColor),
-                    colorHint: colorHintOf(that.selColor),
-                    moodOptions: moodOptions(that.selMood),
-                    moodIndex: moodIndexOf(that.selMood),
-                    amountText: labelOf(AMOUNT_OPTIONS, that.selAmount),
-                    smellText: labelOf(SMELL_OPTIONS, that.selSmell),
-                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, that.selAmount),
-                    smellIndex: meterIndexOf(SMELL_OPTIONS, that.selSmell),
-                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, that.selAmount)),
-                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, that.selSmell)),
+                    lastSummary: summaryOf(last),
+                    showLast: true,
                 });
-                that.updateReady();
             });
         },
 
+        // 主动沿用：只复制形状/颜色/感受，其余保持空白
+        applyLast() {
+            const last = this._lastRecord;
+            if (!last) {
+                return;
+            }
+            haptics.tap();
+            this.selBristol = last.bristol === undefined ? null : last.bristol;
+            this.selMood = last.mood === undefined ? null : last.mood;
+            this.selColor = last.color === undefined ? null : last.color;
+            this.bristolPicked = last.bristol !== undefined;
+            this.setData({
+                showLast: false,
+                bristolOptions: bristolOptions(this.selBristol, this.bristolPicked),
+                bristolHint: this.selBristol ? BRISTOL[this.selBristol - 1].hint : '',
+                colorOptions: colorOptions(this.selColor),
+                colorHint: colorHintOf(this.selColor),
+                moodOptions: moodOptions(this.selMood),
+                moodIndex: moodIndexOf(this.selMood),
+            });
+            this.updateReady();
+            this.saveDraft();
+        },
+
+        dismissTips() {
+            this.setData({ showLast: false, draftTip: false });
+        },
+
         open() {
-            const that = this;
             const now = Date.now();
             this.selBristol = null;
             this.selMood = null;
@@ -367,6 +384,7 @@ Component({
             this.selSmell = null;
             this.bristolPicked = false;
             this._saving = false;
+            this._lastRecord = null;
             this.setData({
                 isEdit: false,
                 manualMin: String(DURATION_DEFAULT),
@@ -374,32 +392,27 @@ Component({
                 timeValue: timeValueOf(now),
                 dateText: monthDayOf(dateValueOf(now)),
                 timeText: timeValueOf(now),
-                amountText: '',
-                smellText: '',
-                amountIndex: 0,
-                smellIndex: 0,
-                amountEmoji: METER_BLANK_EMOJI,
-                smellEmoji: METER_BLANK_EMOJI,
                 bristolOptions: bristolOptions(null, false),
                 bristolHint: '',
                 colorOptions: colorOptions(null),
                 colorHint: '',
                 moodOptions: moodOptions(null),
-                    moodIndex: moodIndexOf(null),
+                moodIndex: moodIndexOf(null),
                 amountText: '',
                 smellText: '',
-                amountIndex: 0,
-                smellIndex: 0,
-                amountEmoji: METER_BLANK_EMOJI,
-                smellEmoji: METER_BLANK_EMOJI,
+                amountOptions: amountOptions(null),
+                smellOptions: smellOptions(null),
+                openPanel: '',
+                showLast: false,
+                draftTip: false,
+                lastSummary: '',
                 durOpen: false,
             });
             this.updateDurationLabel();
             this.updateReady();
 
-            // 草稿优先，其次沿用上一次的性状与感受
+            // 新建设置为空；草稿恢复或「上次记录」摘要由这里决定
             this.restoreSelection();
-
         },
 
         close() {},
@@ -425,12 +438,6 @@ Component({
                     timeValue: timeValueOf(rec.timestamp),
                     dateText: monthDayOf(dateValueOf(rec.timestamp)),
                     timeText: timeValueOf(rec.timestamp),
-                    amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
-                    smellText: labelOf(SMELL_OPTIONS, rec.smell),
-                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
-                    smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
-                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, rec.amount)),
-                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, rec.smell)),
                     bristolOptions: bristolOptions(rec.bristol, true),
                     bristolHint: rec.bristol ? BRISTOL[rec.bristol - 1].hint : '',
                     colorOptions: colorOptions(rec.color === undefined ? null : rec.color),
@@ -439,13 +446,12 @@ Component({
                     moodIndex: moodIndexOf(rec.mood),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
-                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
-                    smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
-                    amountEmoji: meterEmoji(AMOUNT_OPTIONS, meterIndexOf(AMOUNT_OPTIONS, rec.amount)),
-                    smellEmoji: meterEmoji(SMELL_OPTIONS, meterIndexOf(SMELL_OPTIONS, rec.smell)),
+                    amountOptions: amountOptions(rec.amount),
+                    smellOptions: smellOptions(rec.smell),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
+                that.updateReady();
             });
         },
 
@@ -453,11 +459,20 @@ Component({
         /* ---------- 时长拉霸 ---------- */
         // 三个必选项齐全才让保存按钮变亮
         updateReady() {
-            const ready = !!this.bristolPicked
-                && this.selColor !== null && this.selColor !== undefined
-                && !!this.selMood;
-            if (ready !== this.data.formReady) {
-                this.setData({ formReady: ready });
+            const miss = [];
+            if (!this.bristolPicked) {
+                miss.push('形状');
+            }
+            if (this.selColor === null || this.selColor === undefined) {
+                miss.push('颜色');
+            }
+            if (!this.selMood) {
+                miss.push('感受');
+            }
+            const ready = miss.length === 0;
+            const missingText = ready ? '' : '还需选择：' + miss.join('、');
+            if (ready !== this.data.formReady || missingText !== this.data.missingText) {
+                this.setData({ formReady: ready, missingText: missingText });
             }
         },
 
@@ -603,18 +618,22 @@ Component({
             this.saveDraft();
         },
 
+        openColorPicker() {
+            haptics.light();
+            this.setData({ colorOpen: true, customHex: hslToHex(this.data.hue, this.data.sat, this.data.light) });
+        },
+
         pickColor(event) {
             const key = event.currentTarget.dataset.color;
             if (key === 'custom') {
-                haptics.light();
-                this.setData({ colorOpen: true, customHex: hslToHex(this.data.hue, 62, this.data.light) });
+                this.openColorPicker();
                 return;
             }
             haptics.light();
             // 颜色是必填项，再点同一档不再取消，只做选中
             this.selColor = key;
             this.setData({
-                colorOptions: colorOptions(this.selColor, this.data.customHex),
+                colorOptions: colorOptions(this.selColor),
                 colorHint: colorHintOf(this.selColor),
                 colorWarn: false,
             });
@@ -624,12 +643,17 @@ Component({
 
         onHueChange(event) {
             const hue = Number(event.detail.value);
-            this.setData({ hue: hue, customHex: hslToHex(hue, 62, this.data.light) });
+            this.setData({ hue: hue, customHex: hslToHex(hue, this.data.sat, this.data.light) });
+        },
+
+        onSatChange(event) {
+            const sat = Number(event.detail.value);
+            this.setData({ sat: sat, customHex: hslToHex(this.data.hue, sat, this.data.light) });
         },
 
         onLightChange(event) {
             const light = Number(event.detail.value);
-            this.setData({ light: light, customHex: hslToHex(this.data.hue, 62, light) });
+            this.setData({ light: light, customHex: hslToHex(this.data.hue, this.data.sat, light) });
         },
 
         closeColorPicker() {
@@ -641,7 +665,7 @@ Component({
             this.selColor = this.data.customHex;
             this.setData({
                 colorOpen: false,
-                colorOptions: colorOptions(this.selColor, this.data.customHex),
+                colorOptions: colorOptions(this.selColor),
                 colorHint: '',
                 colorWarn: false,
             });
@@ -649,55 +673,46 @@ Component({
             this.saveDraft();
         },
 
-        /* 分量 / 气味：拖拽刻度，0 档 = 未填写 */
-        onAmountSliding(event) {
-            this.applyAmount(Number(event.detail.value), true);
+        /* 分量 / 气味：折叠面板，四档直接点，选完自动收起 */
+        togglePanel(event) {
+            const panel = event.currentTarget.dataset.panel;
+            haptics.light();
+            this.setData({ openPanel: this.data.openPanel === panel ? '' : panel });
         },
 
-        onAmountSlide(event) {
-            this.applyAmount(Number(event.detail.value), false);
+        pickPanelOpt(event) {
+            const key = event.currentTarget.dataset.key;
+            const panel = event.currentTarget.dataset.panel;
             haptics.tap();
+            if (panel === 'amount') {
+                this.selAmount = this.selAmount === key ? null : key;
+                this.setData({
+                    amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
+                    amountOptions: amountOptions(this.selAmount),
+                    openPanel: '',
+                });
+            } else {
+                this.selSmell = this.selSmell === key ? null : key;
+                this.setData({
+                    smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                    smellOptions: smellOptions(this.selSmell),
+                    openPanel: '',
+                });
+            }
+            this.saveDraft();
         },
 
-        onSmellSliding(event) {
-            this.applySmell(Number(event.detail.value), true);
-        },
-
-        onSmellSlide(event) {
-            this.applySmell(Number(event.detail.value), false);
+        clearPanel(event) {
+            const panel = event.currentTarget.dataset.panel;
             haptics.tap();
-        },
-
-        applyAmount(index, silent) {
-            const option = index > 0 ? AMOUNT_OPTIONS[index - 1] : null;
-            this.selAmount = option ? option.key : null;
-            if (silent && index === this.data.amountIndex) {
-                return;
+            if (panel === 'amount') {
+                this.selAmount = null;
+                this.setData({ amountText: '', amountOptions: amountOptions(null) });
+            } else {
+                this.selSmell = null;
+                this.setData({ smellText: '', smellOptions: smellOptions(null) });
             }
-            this.setData({
-                amountIndex: index,
-                amountEmoji: meterEmoji(AMOUNT_OPTIONS, index),
-                amountText: option ? option.text : '',
-            });
-            if (silent) {
-                haptics.light();
-            }
-        },
-
-        applySmell(index, silent) {
-            const option = index > 0 ? SMELL_OPTIONS[index - 1] : null;
-            this.selSmell = option ? option.key : null;
-            if (silent && index === this.data.smellIndex) {
-                return;
-            }
-            this.setData({
-                smellIndex: index,
-                smellEmoji: meterEmoji(SMELL_OPTIONS, index),
-                smellText: option ? option.text : '',
-            });
-            if (silent) {
-                haptics.light();
-            }
+            this.saveDraft();
         },
 
         pickMood(event) {
@@ -795,7 +810,7 @@ Component({
                 }
                 const cheer = CHEERS[Math.floor(Math.random() * CHEERS.length)];
                 const hint = that.selBristol ? BRISTOL[that.selBristol - 1].hint : '';
-                wx.setStorageSync('laleme_celebrate_flag', Date.now());
+                // V1.22：日常保存只给轻量 toast，不再每次触发全屏庆祝；晋级庆祝仍由首页段位结算触发
                 wx.showToast({ title: cheer, icon: 'success' });
                 if (hint) {
                     setTimeout(function () {

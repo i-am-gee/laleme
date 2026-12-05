@@ -918,9 +918,9 @@
     background: var(--bg-card);
     /* 自定义 tabBar 是原生层，始终盖在页面之上，所以给它让出高度 */
     padding-bottom: calc(env(safe-area-inset-bottom) + 108rpx);
-    /* 抽屉固定占屏幕 2/3，其余内容在内部滚动查看 */
-    height: 66vh;
-    max-height: 66vh;
+    /* V1.22：抽屉默认占 88% 窗口，保存吸底，仅中间内容滚动 */
+    height: 88vh;
+    max-height: 88vh;
     overflow-y: auto;
     box-sizing: border-box;
 }
