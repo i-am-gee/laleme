@@ -39,7 +39,8 @@
                 data-color="{{item.key}}"
                 bindtap="pickColor"
             >
-                <view class="color-swatch" style="background: {{item.hex}};"></view>
+                <view class="color-swatch" wx:if="{{item.key !== 'custom' || item.sel}}" style="background: {{item.hex}};"></view>
+                <view class="color-plus" wx:else>+</view>
                 <view class="color-name">{{item.name}}</view>
                 <view class="color-tick" wx:if="{{item.sel}}"></view>
             </view>
@@ -87,12 +88,13 @@
                     data-key="{{item.key}}"
                     bindtap="onPickAmount"
                 >
-                    <view class="level-bars">
-                        <view class="level-bar h1 {{item.bars >= 1 ? 'on' : ''}}"></view>
-                        <view class="level-bar h2 {{item.bars >= 2 ? 'on' : ''}}"></view>
-                        <view class="level-bar h3 {{item.bars >= 3 ? 'on' : ''}}"></view>
-                        <view class="level-bar h4 {{item.bars >= 4 ? 'on' : ''}}"></view>
+                    <view class="ico dots">
+                        <view class="unit {{item.bars >= 1 ? 'on' : ''}}"></view>
+                        <view class="unit {{item.bars >= 2 ? 'on' : ''}}"></view>
+                        <view class="unit {{item.bars >= 3 ? 'on' : ''}}"></view>
+                        <view class="unit {{item.bars >= 4 ? 'on' : ''}}"></view>
                     </view>
+                    <text class="ico-cap">{{item.text}}</text>
                 </view>
             </view>
 
@@ -109,12 +111,13 @@
                     data-key="{{item.key}}"
                     bindtap="onPickSmell"
                 >
-                    <view class="level-bars">
-                        <view class="level-bar h1 {{item.bars >= 1 ? 'on' : ''}}"></view>
-                        <view class="level-bar h2 {{item.bars >= 2 ? 'on' : ''}}"></view>
-                        <view class="level-bar h3 {{item.bars >= 3 ? 'on' : ''}}"></view>
-                        <view class="level-bar h4 {{item.bars >= 4 ? 'on' : ''}}"></view>
+                    <view class="ico waves">
+                        <view class="unit w1 {{item.bars >= 1 ? 'on' : ''}}"></view>
+                        <view class="unit w2 {{item.bars >= 2 ? 'on' : ''}}"></view>
+                        <view class="unit w3 {{item.bars >= 3 ? 'on' : ''}}"></view>
+                        <view class="unit w4 {{item.bars >= 4 ? 'on' : ''}}"></view>
                     </view>
+                    <text class="ico-cap">{{item.text}}</text>
                 </view>
             </view>
         </view>
@@ -132,8 +135,8 @@
 
         <view class="panel-line"></view>
 
-        <!-- 时长 -->
-        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" bindtap="openDuration">
+        <!-- 时长：最后一行，直接贴卡片底边 -->
+        <view class="acc-row last" hover-class="acc-hover" hover-stay-time="60" bindtap="openDuration">
             <text class="acc-label">持续时长</text>
             <text class="acc-value filled">{{durationLabel}}</text>
             <view class="acc-arrow next"></view>
