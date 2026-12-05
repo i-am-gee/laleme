@@ -26,7 +26,7 @@
 .panel {
     background: var(--card);
     border-radius: 24rpx;
-    padding: 24rpx;
+    padding: 24rpx 24rpx 10rpx;
     box-shadow: 0 0 0 1rpx var(--line);
 }
 
@@ -695,75 +695,17 @@
     padding: 2rpx 0 6rpx;
 }
 
-.meter-head {
-    display: flex;
-    align-items: center;
-    margin-bottom: 2rpx;
-}
 
-.meter-label {
-    font-size: 30rpx;
-    color: var(--label);
-}
 
-.meter-value {
-    margin-left: auto;
-    font-size: 26rpx;
-    color: var(--muted);
-}
 
-.meter-value.filled {
-    color: var(--deep);
-    font-weight: 600;
-}
 
-.meter-stage {
-    position: relative;
-    height: 88rpx;
-}
 
-.meter-emoji {
-    position: absolute;
-    top: 50%;
-    font-size: 56rpx;
-    line-height: 1;
-    opacity: 0.32;
-    transform: translate(-50%, -50%) scale(0.88);
-    transition: left 0.18s ease, transform 0.22s var(--ease-spring, ease), opacity 0.22s ease;
-}
 
-.meter-emoji.on {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-}
 
-.meter-slider {
-    margin: 0 16rpx;
-}
 
-.meter-ticks {
-    position: relative;
-    height: 28rpx;
-}
 
-.meter-tick {
-    position: absolute;
-    top: 0;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    font-size: 20rpx;
-    color: var(--muted);
-    transition: color 0.18s ease;
-}
 
-.meter-tick:last-child {
-    transform: translateX(-100%);
-}
 
-.meter-tick.on {
-    color: var(--tint);
-    font-weight: 600;
-}
 
 /* ---------- 上次记录与草稿提示 ---------- */
 .hint-row {
@@ -841,22 +783,7 @@
     color: var(--label-2);
 }
 
-/* ---------- 分量 / 气味：滑块与等级柱 ---------- */
-.meter {
-    padding: 6rpx 0 2rpx;
-}
-
-.meter-head {
-    display: flex;
-    align-items: center;
-    height: 56rpx;
-}
-
-.meter-label {
-    font-size: 30rpx;
-    color: var(--label);
-}
-
+/* ---------- 等级柱（分段图标复用） ---------- */
 .level-bars {
     display: flex;
     align-items: flex-end;
@@ -881,17 +808,47 @@
     background: var(--tint);
 }
 
-.meter-value {
-    margin-left: auto;
-    font-size: 26rpx;
+
+
+
+/* ---------- 更多特征：折叠区与四段控件 ---------- */
+.more-body {
+    padding: 4rpx 0 16rpx;
+}
+
+.more-label {
+    margin: 16rpx 0 10rpx;
+    font-size: 24rpx;
     color: var(--muted);
 }
 
-.meter-value.filled {
-    color: var(--deep);
-    font-weight: 600;
+.seg4 {
+    grid-template-columns: repeat(4, 1fr);
 }
 
-.meter-slider {
-    margin: 0 16rpx;
+.seg4 .seg-indicator {
+    width: calc((100% - 20rpx) / 4);
+}
+
+.seg-icon {
+    height: 84rpx;
+}
+
+.seg-icon .level-bars {
+    margin: 0;
+    height: 34rpx;
+    align-items: flex-end;
+}
+
+.seg-icon .level-bar {
+    width: 6rpx;
+    background: rgba(120, 104, 88, 0.22);
+}
+
+.seg-icon .level-bar.on {
+    background: var(--tint);
+}
+
+.seg-icon.sel .level-bar.on {
+    background: var(--deep);
 }
