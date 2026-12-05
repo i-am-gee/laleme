@@ -26,7 +26,7 @@
 .panel {
     background: var(--card);
     border-radius: 24rpx;
-    padding: 24rpx 24rpx 10rpx;
+    padding: 24rpx 24rpx 0;
     box-shadow: 0 0 0 1rpx var(--line);
 }
 
@@ -150,6 +150,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 10rpx;
     height: 156rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
@@ -162,15 +163,35 @@
 }
 
 .color-card.sel {
-    background: var(--sel-bg);
+    background: #FFFFFF;
     box-shadow: 0 0 0 2rpx var(--tint);
 }
 
 .color-swatch {
-    width: 64rpx;
-    height: 64rpx;
+    width: 72rpx;
+    height: 72rpx;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1rpx rgba(60, 40, 20, 0.12);
+    box-shadow: inset 0 0 0 1rpx rgba(60, 40, 20, 0.10);
+}
+
+/* 选中：色块外圈留白 + 品牌棕细环，色块本身不变色 */
+.color-card.sel .color-swatch {
+    box-shadow: 0 0 0 3rpx #FFFFFF, 0 0 0 5rpx var(--tint), inset 0 0 0 1rpx rgba(60, 40, 20, 0.10);
+}
+
+/* 自定义：虚线圆 + 加号，未选时不出现彩色，避免干扰配色 */
+.color-plus {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72rpx;
+    height: 72rpx;
+    border-radius: 50%;
+    border: 2rpx dashed rgba(60, 45, 30, 0.28);
+    font-size: 32rpx;
+    line-height: 1;
+    color: var(--muted);
+    box-sizing: border-box;
 }
 
 /* 第四格自己取色：虚线描边，和已选色区分开 */
@@ -184,9 +205,9 @@
 }
 
 .color-name {
-    margin-top: 8rpx;
     font-size: 22rpx;
     color: var(--label-2);
+    line-height: 1;
 }
 
 .color-card.sel .color-name {
@@ -255,6 +276,11 @@
     display: flex;
     align-items: center;
     height: 96rpx;
+}
+
+/* 卡片最后一行：矮一点，和底边贴合，不留上拉空白 */
+.acc-row.last {
+    height: 88rpx;
 }
 
 .acc-hover {
@@ -831,7 +857,62 @@
 }
 
 .seg-icon {
-    height: 84rpx;
+    flex-direction: column;
+    gap: 8rpx;
+    height: 104rpx;
+    padding: 10rpx 0 8rpx;
+}
+
+.ico {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 5rpx;
+    height: 26rpx;
+}
+
+.ico .unit {
+    background: rgba(120, 104, 88, 0.22);
+    transition: background-color 0.16s ease;
+}
+
+/* 分量：一排圆点，数量表示份量 */
+.ico.dots .unit {
+    width: 9rpx;
+    height: 9rpx;
+    border-radius: 50%;
+    align-self: center;
+}
+
+/* 气味：一排高低起伏的竖条，表示浓度 */
+.ico.waves .unit {
+    width: 6rpx;
+    border-radius: 3rpx;
+}
+
+.ico.waves .w1 { height: 10rpx; }
+.ico.waves .w2 { height: 16rpx; }
+.ico.waves .w3 { height: 22rpx; }
+.ico.waves .w4 { height: 26rpx; }
+
+.ico .unit.on {
+    background: var(--tint);
+}
+
+.seg-icon.sel .unit.on {
+    background: var(--deep);
+}
+
+.ico-cap {
+    font-size: 18rpx;
+    line-height: 1.1;
+    color: var(--label-2);
+    white-space: nowrap;
+}
+
+.seg-icon.sel .ico-cap {
+    color: var(--deep);
+    font-weight: 600;
 }
 
 .seg-icon .level-bars {
