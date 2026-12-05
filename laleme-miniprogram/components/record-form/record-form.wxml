@@ -66,59 +66,60 @@
 
         <view class="panel-line"></view>
 
-        <!-- 分量：滑块 + 等级柱 -->
-        <view class="meter">
-            <view class="meter-head">
-                <text class="meter-label">分量<text class="acc-opt">选填</text></text>
-                <view class="level-bars">
-                    <view class="level-bar h1 {{amountIndex >= 1 ? 'on' : ''}}"></view>
-                    <view class="level-bar h2 {{amountIndex >= 2 ? 'on' : ''}}"></view>
-                    <view class="level-bar h3 {{amountIndex >= 3 ? 'on' : ''}}"></view>
-                    <view class="level-bar h4 {{amountIndex >= 4 ? 'on' : ''}}"></view>
+        <!-- 更多特征：默认折叠，展开后分量/气味各四段 -->
+        <view class="acc-row" hover-class="acc-hover" hover-stay-time="60" bindtap="toggleMore">
+            <text class="acc-label">更多特征<text class="acc-opt">选填</text></text>
+            <text class="acc-value {{extraSummary ? 'filled' : ''}}">{{extraSummary ? extraSummary : '未填写'}}</text>
+            <view class="acc-arrow {{moreOpen ? 'up' : ''}}"></view>
+        </view>
+
+        <view class="more-body" wx:if="{{moreOpen}}">
+            <view class="more-label">分量</view>
+            <view class="seg seg4">
+                <view
+                    class="seg-indicator"
+                    style="transform: translateX(calc({{amountIndex > 0 ? amountIndex - 1 : 0}} * (100% + 4rpx))); opacity: {{amountIndex > 0 ? 1 : 0}};"
+                ></view>
+                <view
+                    class="seg-item seg-icon {{item.sel ? 'sel' : ''}}"
+                    wx:for="{{amountOptions}}"
+                    wx:key="key"
+                    data-key="{{item.key}}"
+                    bindtap="onPickAmount"
+                >
+                    <view class="level-bars">
+                        <view class="level-bar h1 {{item.bars >= 1 ? 'on' : ''}}"></view>
+                        <view class="level-bar h2 {{item.bars >= 2 ? 'on' : ''}}"></view>
+                        <view class="level-bar h3 {{item.bars >= 3 ? 'on' : ''}}"></view>
+                        <view class="level-bar h4 {{item.bars >= 4 ? 'on' : ''}}"></view>
+                    </view>
                 </view>
-                <text class="meter-value {{amountText ? 'filled' : ''}}">{{amountText ? amountText : '未填写'}}</text>
             </view>
-            <slider
-                class="meter-slider"
-                min="0"
-                max="4"
-                step="1"
-                value="{{amountIndex}}"
-                activeColor="#8b5e3c"
-                backgroundColor="rgba(120, 104, 88, 0.16)"
-                block-size="24"
-                block-color="#FFFFFF"
-                bindchange="onAmountSlide"
-            />
+
+            <view class="more-label">气味</view>
+            <view class="seg seg4">
+                <view
+                    class="seg-indicator"
+                    style="transform: translateX(calc({{smellIndex > 0 ? smellIndex - 1 : 0}} * (100% + 4rpx))); opacity: {{smellIndex > 0 ? 1 : 0}};"
+                ></view>
+                <view
+                    class="seg-item seg-icon {{item.sel ? 'sel' : ''}}"
+                    wx:for="{{smellOptions}}"
+                    wx:key="key"
+                    data-key="{{item.key}}"
+                    bindtap="onPickSmell"
+                >
+                    <view class="level-bars">
+                        <view class="level-bar h1 {{item.bars >= 1 ? 'on' : ''}}"></view>
+                        <view class="level-bar h2 {{item.bars >= 2 ? 'on' : ''}}"></view>
+                        <view class="level-bar h3 {{item.bars >= 3 ? 'on' : ''}}"></view>
+                        <view class="level-bar h4 {{item.bars >= 4 ? 'on' : ''}}"></view>
+                    </view>
+                </view>
+            </view>
         </view>
 
         <view class="panel-line"></view>
-
-        <!-- 气味：同一套滑块 + 等级柱 -->
-        <view class="meter">
-            <view class="meter-head">
-                <text class="meter-label">气味<text class="acc-opt">选填</text></text>
-                <view class="level-bars">
-                    <view class="level-bar h1 {{smellIndex >= 1 ? 'on' : ''}}"></view>
-                    <view class="level-bar h2 {{smellIndex >= 2 ? 'on' : ''}}"></view>
-                    <view class="level-bar h3 {{smellIndex >= 3 ? 'on' : ''}}"></view>
-                    <view class="level-bar h4 {{smellIndex >= 4 ? 'on' : ''}}"></view>
-                </view>
-                <text class="meter-value {{smellText ? 'filled' : ''}}">{{smellText ? smellText : '未填写'}}</text>
-            </view>
-            <slider
-                class="meter-slider"
-                min="0"
-                max="4"
-                step="1"
-                value="{{smellIndex}}"
-                activeColor="#8b5e3c"
-                backgroundColor="rgba(120, 104, 88, 0.16)"
-                block-size="24"
-                block-color="#FFFFFF"
-                bindchange="onSmellSlide"
-            />
-        </view>
 
         <!-- 记录时间：一行，左右各半天 -->
         <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-half">
@@ -177,37 +178,7 @@
             />
         </view>
 
-        <view class="cp-slider-row">
-            <text class="cp-label">饱和度</text>
-            <slider
-                class="cp-slider sat"
-                min="8"
-                max="100"
-                value="{{sat}}"
-                activeColor="#805638"
-                backgroundColor="rgba(60,45,30,0.12)"
-                block-size="24"
-                block-color="#805638"
-                bindchanging="onSatChange"
-                bindchange="onSatChange"
-            />
-        </view>
 
-        <view class="cp-slider-row">
-            <text class="cp-label">明度</text>
-            <slider
-                class="cp-slider light"
-                min="18"
-                max="86"
-                value="{{light}}"
-                activeColor="#805638"
-                backgroundColor="rgba(60,45,30,0.12)"
-                block-size="24"
-                block-color="#805638"
-                bindchanging="onLightChange"
-                bindchange="onLightChange"
-            />
-        </view>
 
         <view class="cp-tip">拖动滑块挑一个接近的颜色就行，不用完全一致</view>
     </view>

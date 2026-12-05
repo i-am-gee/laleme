@@ -100,14 +100,14 @@ function hslToHex(h, s, l) {
 }
 
 function amountOptions(selected) {
-    return AMOUNT_OPTIONS.map(function (o) {
-        return { key: o.key, text: o.text, sel: selected === o.key };
+    return AMOUNT_OPTIONS.map(function (o, i) {
+        return { key: o.key, text: o.text, bars: i + 1, sel: selected === o.key };
     });
 }
 
 function smellOptions(selected) {
-    return SMELL_OPTIONS.map(function (o) {
-        return { key: o.key, text: o.text, sel: selected === o.key };
+    return SMELL_OPTIONS.map(function (o, i) {
+        return { key: o.key, text: o.text, bars: i + 1, sel: selected === o.key };
     });
 }
 
@@ -232,6 +232,8 @@ Component({
         dateText: '',
         amountIndex: 0,
         smellIndex: 0,
+        moreOpen: false,
+        extraSummary: '',
         showLast: false,
         draftTip: false,
         lastSummary: '',
@@ -345,6 +347,10 @@ Component({
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
                     amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
                     smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
+                    amountOptions: amountOptions(this.selAmount),
+                    smellOptions: smellOptions(this.selSmell),
+                    extraSummary: (this.selAmount ? labelOf(AMOUNT_OPTIONS, this.selAmount) : '')
+                        + (this.selSmell ? (this.selAmount ? ' · ' : '') + labelOf(SMELL_OPTIONS, this.selSmell) : ''),
                     draftTip: true,
                 });
                 this.updateReady();
@@ -479,6 +485,8 @@ Component({
                     smellOptions: smellOptions(rec.smell),
                     amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
                     smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
+                    extraSummary: (rec.amount ? labelOf(AMOUNT_OPTIONS, rec.amount) : '')
+                        + (rec.smell ? (rec.amount ? ' · ' : '') + labelOf(SMELL_OPTIONS, rec.smell) : ''),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -704,35 +712,47 @@ Component({
             this.saveDraft();
         },
 
-        /* 分量 / 气味：滑块 + 等级图标，0 档 = 未填写 */
-        onAmountSlide(event) {
-            this.applyAmount(Number(event.detail.value));
-            haptics.tap();
+        /* 更多特征：默认折叠，展开后分量/气味各四段，交互与感受一致 */
+        toggleMore() {
+            haptics.light();
+            this.setData({ moreOpen: !this.data.moreOpen });
         },
 
-        onSmellSlide(event) {
-            this.applySmell(Number(event.detail.value));
+        onPickAmount(event) {
+            const key = event.currentTarget.dataset.key;
             haptics.tap();
-        },
-
-        applyAmount(index) {
-            const option = index > 0 ? AMOUNT_OPTIONS[index - 1] : null;
-            this.selAmount = option ? option.key : null;
+            this.selAmount = this.selAmount === key ? null : key;
             this.setData({
-                amountIndex: index,
-                amountText: option ? option.text : '',
+                amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
+                amountOptions: amountOptions(this.selAmount),
+                amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
+                extraSummary: this.extraSummary(),
             });
             this.saveDraft();
         },
 
-        applySmell(index) {
-            const option = index > 0 ? SMELL_OPTIONS[index - 1] : null;
-            this.selSmell = option ? option.key : null;
+        onPickSmell(event) {
+            const key = event.currentTarget.dataset.key;
+            haptics.tap();
+            this.selSmell = this.selSmell === key ? null : key;
             this.setData({
-                smellIndex: index,
-                smellText: option ? option.text : '',
+                smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                smellOptions: smellOptions(this.selSmell),
+                smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
+                extraSummary: this.extraSummary(),
             });
             this.saveDraft();
+        },
+
+        extraSummary() {
+            const parts = [];
+            if (this.selAmount) {
+                parts.push(labelOf(AMOUNT_OPTIONS, this.selAmount));
+            }
+            if (this.selSmell) {
+                parts.push(labelOf(SMELL_OPTIONS, this.selSmell));
+            }
+            return parts.join(' · ');
         },
 
         pickMood(event) {
