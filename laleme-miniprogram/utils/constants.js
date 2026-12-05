@@ -26,8 +26,9 @@ const POOP_COLORS = [
     { key: 'dark', name: '深棕', hex: '#593A27', hint: '' },
     { key: 'tan', name: '黄褐', hex: '#C49A52', hint: '' },
     { key: 'green', name: '黄绿', hex: '#849747', hint: '偏绿多与饮食有关，持续留意' },
-    { key: 'black', name: '发黑', hex: '#383633', hint: '持续发黑建议就医' },
-    { key: 'red', name: '带红', hex: '#A83D35', hint: '带血建议就医' },
+    // 发黑 / 带红：只做就医提示，不做诊断
+    { key: 'black', name: '发黑', hex: '#383633', hint: '食物、药物等可能影响颜色；若出现柏油样黑便，请及时就医评估' },
+    { key: 'red', name: '带红', hex: '#A83D35', hint: '食物、药物等可能影响颜色；若出现明显便血，请及时就医评估' },
 ];
 
 // 用户自己取的颜色直接存 #RRGGBB：色板只给三个常用色，其余交给取色器

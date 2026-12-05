@@ -103,6 +103,9 @@ Page({
     },
 
     onShow() {
+        if (!this.data.sheetShow) {
+            this.setTabBarHidden(false);
+        }
         syncTabBar(this, 0);
         // 从分享面板回来：分享动作已经完成，把晋级庆祝收掉
         if (this._closeAfterShare) {
@@ -667,9 +670,21 @@ Page({
     // 打开记录浮层（首页主按钮与浮条都走这里）
     openRecordSheet() {
         const that = this;
+        // 原生 tabBar 会盖住抽屉底部：打开时隐藏，关闭路径上统一恢复
+        this.setTabBarHidden(true);
         this.setData({ sheetShow: true }, function () {
             that.openSheetForm();
         });
+    },
+
+    setTabBarHidden(hidden) {
+        if (typeof this.getTabBar !== 'function') {
+            return;
+        }
+        const bar = this.getTabBar();
+        if (bar && typeof bar.setData === 'function' && bar.data.hidden !== hidden) {
+            bar.setData({ hidden: hidden });
+        }
     },
 
     openSheetForm() {
@@ -700,6 +715,7 @@ Page({
         if (this.data.sheetShow) {
             this.setData({ sheetShow: false });
         }
+        this.setTabBarHidden(false);
     },
 
     onSheetOverlay() {
@@ -708,6 +724,7 @@ Page({
 
     onSheetSaved() {
         this.setData({ sheetShow: false });
+        this.setTabBarHidden(false);
         const that = this;
         setTimeout(function () {
             // refresh 内部会结算段位并挑一场庆祝，这里不再重复调 maybeCelebrate

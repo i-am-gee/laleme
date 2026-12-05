@@ -60,7 +60,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 156rpx;
+    height: 160rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
     box-shadow: 0 0 0 1rpx var(--line);
@@ -137,10 +137,10 @@
     color: #C0392B;
 }
 
-/* ---------- 颜色：四列，与形状同一套排版 ---------- */
+/* ---------- 颜色：三列两行，六个标准色 ---------- */
 .color-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 16rpx;
 }
 
@@ -150,7 +150,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 156rpx;
+    height: 160rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
     box-shadow: 0 0 0 1rpx var(--line);
@@ -657,7 +657,8 @@
 }
 
 .cp-label {
-    width: 64rpx;
+    width: 92rpx;
+    white-space: nowrap;
     font-size: 26rpx;
     color: var(--label-2);
 }
@@ -753,4 +754,80 @@
 .meter-tick.on {
     color: var(--tint);
     font-weight: 600;
+}
+
+/* ---------- 上次记录与草稿提示 ---------- */
+.hint-row {
+    display: flex;
+    align-items: center;
+    margin: 0 0 12rpx;
+    padding: 16rpx 20rpx;
+    border-radius: 16rpx;
+    background: rgba(239, 227, 214, 0.55);
+}
+
+.hint-text {
+    flex: 1;
+    font-size: 24rpx;
+    color: var(--deep);
+}
+
+.hint-action {
+    margin-left: 12rpx;
+    font-size: 24rpx;
+    font-weight: 600;
+    color: var(--tint);
+}
+
+/* ---------- 自定义取色入口 ---------- */
+.link-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 14rpx;
+    padding: 6rpx 2rpx;
+}
+
+.link-text {
+    font-size: 24rpx;
+    color: var(--muted);
+}
+
+.link-action {
+    font-size: 24rpx;
+    font-weight: 600;
+    color: var(--tint);
+}
+
+/* ---------- 选填面板的清除 ---------- */
+.acc-clear {
+    margin-top: 10rpx;
+    text-align: right;
+    font-size: 24rpx;
+    color: var(--muted);
+}
+
+/* ---------- 记录时间整行 ---------- */
+.time-half {
+    display: block;
+}
+
+/* ---------- 底部缺项说明与禁用态 ---------- */
+.footer-hint {
+    display: block;
+    margin-bottom: 10rpx;
+    text-align: center;
+    font-size: 22rpx;
+    color: var(--muted);
+}
+
+.save-btn.off {
+    background: #D8CFC5;
+    color: #FFFFFF;
+}
+
+/* ---------- 取色器：名称替代 HEX ---------- */
+.cp-name {
+    font-size: 26rpx;
+    color: var(--label-2);
 }

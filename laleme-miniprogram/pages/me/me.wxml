@@ -38,7 +38,7 @@
     <button class="ghost-btn" hover-class="ghost-hover" bindtap="goDataPage" bindtouchstart="onShareTouch">数据备份与恢复</button>
 
     <view class="card about">
-        <view class="about-text">「拉了么」v1.19.0 · 记录默认同步到云端（可随时关闭），仅用于你本人的数据恢复；不加入 PK 榜时，没有任何人能看到你的数据。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
+        <view class="about-text">「拉了么」v1.22.0 · 记录默认同步到云端（可随时关闭），仅用于你本人的数据恢复；不加入 PK 榜时，没有任何人能看到你的数据。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
 
         <view class="about-divider"></view>
 
