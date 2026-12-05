@@ -56,15 +56,31 @@ function colorHintOf(key) {
     return hit ? hit.hint : '';
 }
 
-// V1.22：六个标准色全部平铺；自定义色通过下方独立入口进入，选中时补一张卡片
+// 只保留色差最大的三个常用色，第四格固定为自定义取色入口
+const COMMON_COLOR_KEYS = ['brown', 'dark', 'tan'];
+
 function colorOptions(selected) {
     const custom = isHexColor(selected);
-    const list = POOP_COLORS.map(function (c) {
-        return { key: c.key, name: c.name, hex: c.hex, sel: !custom && selected === c.key };
-    });
-    if (custom) {
-        list.push({ key: 'custom', name: '自定义', hex: String(selected), sel: true });
+    const list = POOP_COLORS
+        .filter(function (c) { return COMMON_COLOR_KEYS.indexOf(c.key) !== -1; })
+        .map(function (c) {
+            return { key: c.key, name: c.name, hex: c.hex, sel: !custom && selected === c.key };
+        });
+    // 历史数据里的黄绿 / 发黑 / 带红：编辑时补一张卡，避免"选中了却看不见"
+    const legacy = POOP_COLORS.filter(function (c) {
+        return COMMON_COLOR_KEYS.indexOf(c.key) === -1 && c.key === selected;
+    })[0];
+    if (legacy) {
+        list.push({ key: legacy.key, name: legacy.name, hex: legacy.hex, sel: true });
     }
+
+    const pickerSwatch = 'conic-gradient(#E05C5C, #E0B85C, #8FBF6A, #5CB8E0, #9068C8, #E05C5C)';
+    list.push({
+        key: 'custom',
+        name: custom ? '自定义' : '自己选',
+        hex: custom ? String(selected) : pickerSwatch,
+        sel: custom,
+    });
     return list;
 }
 
@@ -214,7 +230,8 @@ Component({
         dateValue: '',
         timeValue: '',
         dateText: '',
-        openPanel: '',
+        amountIndex: 0,
+        smellIndex: 0,
         showLast: false,
         draftTip: false,
         lastSummary: '',
@@ -226,7 +243,6 @@ Component({
         light: 55,
         customHex: '#C8A27A',
         moodIndex: -1,
-        openPanel: '',
         amountOptions: amountOptions(null),
         smellOptions: smellOptions(null),
         timeText: '',
@@ -327,6 +343,8 @@ Component({
                     moodIndex: moodIndexOf(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
                     draftTip: true,
                 });
                 this.updateReady();
@@ -339,11 +357,23 @@ Component({
                 if (!last) {
                     return;
                 }
+                // V1.22 修订：默认沿用上一次的三项核心选择，用户可直接保存
                 that._lastRecord = last;
+                that.selBristol = last.bristol === undefined ? null : last.bristol;
+                that.selMood = last.mood === undefined ? null : last.mood;
+                that.selColor = last.color === undefined ? null : last.color;
+                that.bristolPicked = last.bristol !== undefined;
                 that.setData({
                     lastSummary: summaryOf(last),
                     showLast: true,
+                    bristolOptions: bristolOptions(that.selBristol, that.bristolPicked),
+                    bristolHint: that.selBristol ? BRISTOL[that.selBristol - 1].hint : '',
+                    colorOptions: colorOptions(that.selColor),
+                    colorHint: colorHintOf(that.selColor),
+                    moodOptions: moodOptions(that.selMood),
+                    moodIndex: moodIndexOf(that.selMood),
                 });
+                that.updateReady();
             });
         },
 
@@ -402,7 +432,6 @@ Component({
                 smellText: '',
                 amountOptions: amountOptions(null),
                 smellOptions: smellOptions(null),
-                openPanel: '',
                 showLast: false,
                 draftTip: false,
                 lastSummary: '',
@@ -448,6 +477,8 @@ Component({
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
                     amountOptions: amountOptions(rec.amount),
                     smellOptions: smellOptions(rec.smell),
+                    amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
+                    smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -673,45 +704,34 @@ Component({
             this.saveDraft();
         },
 
-        /* 分量 / 气味：折叠面板，四档直接点，选完自动收起 */
-        togglePanel(event) {
-            const panel = event.currentTarget.dataset.panel;
-            haptics.light();
-            this.setData({ openPanel: this.data.openPanel === panel ? '' : panel });
+        /* 分量 / 气味：滑块 + 等级图标，0 档 = 未填写 */
+        onAmountSlide(event) {
+            this.applyAmount(Number(event.detail.value));
+            haptics.tap();
         },
 
-        pickPanelOpt(event) {
-            const key = event.currentTarget.dataset.key;
-            const panel = event.currentTarget.dataset.panel;
+        onSmellSlide(event) {
+            this.applySmell(Number(event.detail.value));
             haptics.tap();
-            if (panel === 'amount') {
-                this.selAmount = this.selAmount === key ? null : key;
-                this.setData({
-                    amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
-                    amountOptions: amountOptions(this.selAmount),
-                    openPanel: '',
-                });
-            } else {
-                this.selSmell = this.selSmell === key ? null : key;
-                this.setData({
-                    smellText: labelOf(SMELL_OPTIONS, this.selSmell),
-                    smellOptions: smellOptions(this.selSmell),
-                    openPanel: '',
-                });
-            }
+        },
+
+        applyAmount(index) {
+            const option = index > 0 ? AMOUNT_OPTIONS[index - 1] : null;
+            this.selAmount = option ? option.key : null;
+            this.setData({
+                amountIndex: index,
+                amountText: option ? option.text : '',
+            });
             this.saveDraft();
         },
 
-        clearPanel(event) {
-            const panel = event.currentTarget.dataset.panel;
-            haptics.tap();
-            if (panel === 'amount') {
-                this.selAmount = null;
-                this.setData({ amountText: '', amountOptions: amountOptions(null) });
-            } else {
-                this.selSmell = null;
-                this.setData({ smellText: '', smellOptions: smellOptions(null) });
-            }
+        applySmell(index) {
+            const option = index > 0 ? SMELL_OPTIONS[index - 1] : null;
+            this.selSmell = option ? option.key : null;
+            this.setData({
+                smellIndex: index,
+                smellText: option ? option.text : '',
+            });
             this.saveDraft();
         },
 

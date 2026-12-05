@@ -60,7 +60,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 160rpx;
+    height: 156rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
     box-shadow: 0 0 0 1rpx var(--line);
@@ -137,10 +137,10 @@
     color: #C0392B;
 }
 
-/* ---------- 颜色：三列两行，六个标准色 ---------- */
+/* ---------- 颜色：四列，三常用色 + 自定义 ---------- */
 .color-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 16rpx;
 }
 
@@ -150,7 +150,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    height: 160rpx;
+    height: 156rpx;
     border-radius: 16rpx;
     background: #FFFFFF;
     box-shadow: 0 0 0 1rpx var(--line);
@@ -192,6 +192,15 @@
 .color-card.sel .color-name {
     color: var(--deep);
     font-weight: 600;
+}
+
+/* 第四格自定义：虚线描边 + 渐变色块 */
+.color-card.custom {
+    border: 2rpx dashed rgba(60, 45, 30, 0.22);
+}
+
+.color-card.custom.sel {
+    border-color: var(--tint);
 }
 
 /* ---------- 感受：分段选择器 ---------- */
@@ -366,7 +375,7 @@
     bottom: 0;
     z-index: 20;
     margin: 0;
-    padding: 16rpx var(--sp-4) calc(env(safe-area-inset-bottom) + 16rpx);
+    padding: 16rpx 24rpx calc(env(safe-area-inset-bottom) + 16rpx);
     background: rgba(247, 246, 243, 0.96);
     backdrop-filter: blur(12px);
 }
@@ -830,4 +839,59 @@
 .cp-name {
     font-size: 26rpx;
     color: var(--label-2);
+}
+
+/* ---------- 分量 / 气味：滑块与等级柱 ---------- */
+.meter {
+    padding: 6rpx 0 2rpx;
+}
+
+.meter-head {
+    display: flex;
+    align-items: center;
+    height: 56rpx;
+}
+
+.meter-label {
+    font-size: 30rpx;
+    color: var(--label);
+}
+
+.level-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6rpx;
+    margin-left: 18rpx;
+    height: 34rpx;
+}
+
+.level-bar {
+    width: 8rpx;
+    border-radius: 4rpx;
+    background: rgba(120, 104, 88, 0.18);
+    transition: background-color 0.16s ease;
+}
+
+.level-bar.h1 { height: 10rpx; }
+.level-bar.h2 { height: 16rpx; }
+.level-bar.h3 { height: 22rpx; }
+.level-bar.h4 { height: 30rpx; }
+
+.level-bar.on {
+    background: var(--tint);
+}
+
+.meter-value {
+    margin-left: auto;
+    font-size: 26rpx;
+    color: var(--muted);
+}
+
+.meter-value.filled {
+    color: var(--deep);
+    font-weight: 600;
+}
+
+.meter-slider {
+    margin: 0 16rpx;
 }
