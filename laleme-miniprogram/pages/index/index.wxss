@@ -1077,3 +1077,92 @@
 .celeb-btn-hover {
     opacity: 0.82;
 }
+
+/* ============================================================
+   圣诞「圣诞顺顺」· 首页
+   帽子与飘落物是本期唯一的两个新增视觉元素，
+   其余全部由 .xmas 的令牌覆盖完成。
+   ============================================================ */
+
+.page.xmas .fab {
+    box-shadow: 0 16rpx 40rpx rgba(40, 85, 72, 0.30);
+}
+
+.page.xmas .fab-hover {
+    box-shadow: 0 8rpx 24rpx rgba(40, 85, 72, 0.26);
+}
+
+.page.xmas .fab-halo {
+    background: rgba(40, 85, 72, 0.10);
+}
+
+/* 帽子：压在便便图标头顶偏右，不遮「记一次」文字 */
+.xmas-hat {
+    position: absolute;
+    top: 0rpx;
+    right: 66rpx;
+    width: 130rpx;
+    height: 143rpx;
+    transform: rotate(6deg);
+    transform-origin: 50% 100%;
+    transition: transform 0.22s var(--ease-spring);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.xmas-hat.pressed {
+    transform: rotate(6deg) scale(0.94);
+}
+
+/* 雪花与星光：慢速下落、横向轻摆，落出屏幕后淡出 */
+.snow-piece {
+    position: absolute;
+    top: -60rpx;
+    animation-name: snow-drift;
+    animation-timing-function: linear;
+    animation-iteration-count: 1;
+    animation-fill-mode: backwards;
+}
+
+@keyframes snow-drift {
+    0% {
+        transform: translate3d(0, -60rpx, 0) rotate(0deg);
+    }
+    50% {
+        transform: translate3d(22rpx, 620rpx, 0) rotate(130deg);
+    }
+    100% {
+        transform: translate3d(-10rpx, 1400rpx, 0) rotate(260deg);
+        opacity: 0;
+    }
+}
+
+.celebrate-mask.hold .snow-piece {
+    animation-iteration-count: infinite;
+}
+
+/* 庆祝层与致谢层在 .page 之外，只能自己挂 class */
+.celebrate-mask.xmas {
+    background: #0c1814;
+}
+
+/* 圣诞下不要彩色烟花环，飘落物已经够了 */
+.celebrate-mask.xmas .fw {
+    display: none;
+}
+
+.thanks-mask.xmas {
+    background: rgba(8, 20, 16, 0.94);
+}
+
+/* 庆祝层：便便图标右上戴帽，比例跟着 240rpx 图标放大 */
+.celebrate-hat {
+    position: absolute;
+    top: -30rpx;
+    left: 50%;
+    margin-left: -34rpx;
+    width: 150rpx;
+    height: 165rpx;
+    transform: rotate(-12deg);
+    transform-origin: 50% 100%;
+}

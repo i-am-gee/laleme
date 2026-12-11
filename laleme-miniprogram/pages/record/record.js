@@ -1,6 +1,9 @@
 // 编辑记录页：表单本身在 components/record-form，与首页底部抽屉共用
+const theme = require('../../utils/theme.js');
+
 Page({
     data: {
+        xmas: false,
         recordId: '',
     },
 
@@ -27,6 +30,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         const form = this.selectComponent('#recordForm');
         if (form) {
             form.resume();

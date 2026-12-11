@@ -4,6 +4,7 @@ const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
 const rank = require('../../utils/rank.js');
 const { getNavTop } = require('../../utils/nav.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
@@ -27,6 +28,7 @@ function dateToMs(dateStr, endOfDay) {
 
 Page({
     data: {
+        xmas: false,
         period: 'week', // week | month | custom
         rangeStart: '',
         rangeEnd: '',
@@ -64,6 +66,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         syncTabBar(this, 1);
         const that = this;
         store.list().then(function (res) {

@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{xmas ? 'xmas' : ''}}">
     <!-- iOS Large Title -->
     <view class="nav-bar {{statusClass}}" style="padding-top: {{navTop}}px;">
         <view class="nav-main">
@@ -31,6 +31,13 @@
                 <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
+            <!-- 圣诞帽：戴在便便图标头顶，按下时跟着按钮一起缩 -->
+            <image
+                wx:if="{{xmas}}"
+                class="xmas-hat {{fabPressed ? 'pressed' : ''}}"
+                src="/assets/xmas/hat.png"
+                mode="aspectFit"
+            />
         </view>
 
         <!-- iOS 分组统计：数字拉霸滚动 -->
@@ -107,7 +114,7 @@
 </view>
 
 <!-- 分享致谢：彩带 + 烟花，热闹但只有 3 秒 -->
-<view class="thanks-mask" wx:if="{{showThanks}}" bindtap="hideThanks">
+<view class="thanks-mask {{xmas ? 'xmas' : ''}}" wx:if="{{showThanks}}" bindtap="hideThanks">
     <view
         class="confetti-piece {{item.round ? 'round' : ''}}"
         wx:for="{{thanksConfetti}}"
@@ -128,15 +135,23 @@
 </view>
 
 <!-- 成就庆祝动画：打卡成功 / 获得称号 -->
-<view class="celebrate-mask {{celebrateGrand ? 'grand' : ''}} {{celebrateHold ? 'hold' : ''}}" wx:if="{{showCelebrate}}" bindtap="onCelebrateMaskTap">
+<view class="celebrate-mask {{celebrateGrand ? 'grand' : ''}} {{celebrateHold ? 'hold' : ''}} {{xmas ? 'xmas' : ''}}" wx:if="{{showCelebrate}}" bindtap="onCelebrateMaskTap">
     <!-- 晋级庆祝常驻，右上角留一个关闭；点了按钮不会误关 -->
     <view class="celeb-close" wx:if="{{celebrateActions}}" catchtap="hideCelebrate">✕</view>
-    <view
-        class="confetti-piece {{item.round ? 'round' : ''}}"
-        wx:for="{{confetti}}"
-        wx:key="index"
-        style="left: {{item.left}}%; width: {{item.size}}rpx; height: {{item.round ? item.size : item.size * 2}}rpx; background: {{item.color}}; animation-delay: {{item.delay}}s; animation-duration: {{item.duration}}s;"
-    ></view>
+    <block wx:for="{{confetti}}" wx:key="index">
+        <image
+            wx:if="{{item.snow}}"
+            class="snow-piece"
+            src="{{item.star ? '/assets/xmas/star.png' : '/assets/xmas/snow.png'}}"
+            mode="aspectFit"
+            style="left: {{item.left}}%; width: {{item.size}}rpx; height: {{item.size}}rpx; opacity: {{item.opacity}}; animation-delay: {{item.delay}}s; animation-duration: {{item.duration}}s;"
+        />
+        <view
+            wx:else
+            class="confetti-piece {{item.round ? 'round' : ''}}"
+            style="left: {{item.left}}%; width: {{item.size}}rpx; height: {{item.round ? item.size : item.size * 2}}rpx; background: {{item.color}}; animation-delay: {{item.delay}}s; animation-duration: {{item.duration}}s;"
+        ></view>
+    </block>
     <view class="fw fw1"></view>
     <view class="fw fw2"></view>
     <view class="fw fw3"></view>
@@ -144,6 +159,7 @@
         <view class="celebrate-vis" wx:if="{{celebrateIcon}}">
             <view class="celebrate-crown" wx:if="{{celebrateGrand}}">👑</view>
             <image class="celebrate-icon" src="{{celebrateIcon}}" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="celebrate-hat" src="/assets/xmas/hat.png" mode="aspectFit" />
         </view>
         <block wx:else>
             <view class="star-man">{{celebrateGrand ? '👑' : '🌟'}}</view>

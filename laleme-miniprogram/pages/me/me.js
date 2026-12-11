@@ -14,11 +14,13 @@ const share = require('../../utils/share.js');
 const { getNavTop } = require('../../utils/nav.js');
 const cloud = require('../../utils/cloud.js');
 const sync = require('../../utils/sync.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
 Page({
     data: {
+        xmas: false,
         countText: '0 条',
         firstText: '-',
         streakText: '未开始',
@@ -35,6 +37,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         syncTabBar(this, 3);
         this.refresh();
         this.refreshCloudStatus();

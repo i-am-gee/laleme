@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{xmas ? 'xmas' : ''}}">
     <!-- iOS Large Title -->
     <view class="nav-bar" style="padding-top: {{navTop}}px;">
         <view class="nav-title">我的</view>
@@ -19,7 +19,7 @@
                 <text class="label">云同步</text>
                 <text class="label-sub">{{cloudOn ? cloudStatus : '开启后换手机、清缓存都能找回'}}</text>
             </view>
-            <switch class="cloud-switch" checked="{{cloudOn}}" color="#8b5e3c" bindchange="onCloudToggle" />
+            <switch class="cloud-switch" checked="{{cloudOn}}" color="{{xmas ? '#285548' : '#8b5e3c'}}" bindchange="onCloudToggle" />
         </view>
         <view class="info-row remind-row" bindtap="onAskRemind">
             <view class="label-wrap">
