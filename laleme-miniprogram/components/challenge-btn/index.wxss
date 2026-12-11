@@ -150,3 +150,9 @@
 .cb.is-badge .cb-icon {
     filter: brightness(0) opacity(0.78);
 }
+
+/* 圣诞：本地兜底的令牌要跟着换，否则组件永远是棕色 */
+.cb-wrap.xmas {
+    --tint: #285548;
+    --tint-strong: #1c3f35;
+}

@@ -1,7 +1,9 @@
-<record-form
-    id="recordForm"
-    record-id="{{recordId}}"
-    bind:saved="onSaved"
-    bind:deleted="onDeleted"
-    fixed-footer="{{true}}"
-/>
+<view class="rec-page {{xmas ? 'xmas' : ''}}">
+    <record-form
+        id="recordForm"
+        record-id="{{recordId}}"
+        bind:saved="onSaved"
+        bind:deleted="onDeleted"
+        fixed-footer="{{true}}"
+    />
+</view>

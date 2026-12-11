@@ -1,1 +1,7 @@
 /* 记录页只有一个组件，样式都在 components/record-form 内，此处保持为空 */
+
+/* 记录页只有一个组件：page 元素拿不到 .xmas，背景由容器承担 */
+.rec-page {
+    min-height: 100vh;
+    background: var(--bg);
+}

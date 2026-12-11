@@ -4,11 +4,13 @@ const { buildCsv, parseCsv } = require('../../utils/csv.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
 const rank = require('../../utils/rank.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
 Page({
     data: {
+        xmas: false,
         cloudOn: false,
         total: 0,
         pasteText: '',
@@ -23,6 +25,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         this.refresh();
         const cfg = require('../../utils/cloud.js').readConfig();
         this.setData({ cloudOn: !!(cfg.enabled && cfg.token) });

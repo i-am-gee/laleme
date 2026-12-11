@@ -6,6 +6,7 @@ const {
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
@@ -226,6 +227,7 @@ Component({
     },
 
     data: {
+        xmas: false,
         isEdit: false,
         dateValue: '',
         timeValue: '',
@@ -280,6 +282,10 @@ Component({
             this.selSmell = null;
             this.bristolPicked = false;
             this._saving = false;
+        },
+        attached() {
+            // 组件本地兜底了令牌，继承不到页面的 .xmas，自己判一次
+            this.setData({ xmas: theme.enabled() });
         },
     },
 

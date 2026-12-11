@@ -4,6 +4,7 @@ const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
 const { getNavTop } = require('../../utils/nav.js');
 const rank = require('../../utils/rank.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
@@ -49,9 +50,27 @@ function buildConfetti() {
     return pieces;
 }
 
+// 圣诞：雪花与星光混着落，比彩带慢，靠透明度做层次
+function buildSnow() {
+    const pieces = [];
+    for (let i = 0; i < 24; i += 1) {
+        pieces.push({
+            snow: true,
+            star: i % 5 === 0,
+            left: Math.round(2 + Math.random() * 94),
+            delay: (Math.random() * 1.8).toFixed(2),
+            duration: (2.8 + Math.random() * 2.2).toFixed(2),
+            size: 18 + Math.round(Math.random() * 20),
+            opacity: (0.42 + Math.random() * 0.46).toFixed(2),
+        });
+    }
+    return pieces;
+}
+
 Page({
     data: {
         statusClass: 'notyet',
+        xmas: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -103,6 +122,8 @@ Page({
     },
 
     onShow() {
+        // 主题在 onShow 结算：跨天后从后台回来能立刻切换
+        this.setData({ xmas: theme.enabled() });
         if (!this.data.sheetShow) {
             this.setTabBarHidden(false);
         }
@@ -486,12 +507,12 @@ Page({
         this.setData({
             showCelebrate: true,
             celebrateTitle: title,
-            celebrateText: text,
+            celebrateText: this.data.xmas && title === '打卡成功！' ? '圣诞快乐，万事顺顺' : text,
             celebrateGrand: !!grand,
-            celebrateIcon: (opts && opts.icon) || '',
+            celebrateIcon: (opts && opts.icon) || (this.data.xmas ? this.data.rankIcon : ''),
             celebrateActions: hold,
             celebrateHold: hold,
-            confetti: buildConfetti(),
+            confetti: this.data.xmas ? buildSnow() : buildConfetti(),
         });
         if (hold) {
             return;

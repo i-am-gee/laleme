@@ -1,4 +1,4 @@
-<view class="cb-wrap">
+<view class="cb-wrap {{xmas ? 'xmas' : ''}}">
     <button
         class="cb {{gold ? 'is-badge' : ''}}"
         hover-class="cb-hover"

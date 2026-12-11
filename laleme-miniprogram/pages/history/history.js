@@ -4,6 +4,7 @@ const {
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
+const theme = require('../../utils/theme.js');
 
 const store = createRecordStore();
 
@@ -40,6 +41,7 @@ const OPEN_X = -ACTION_W * 2;
 
 Page({
     data: {
+        xmas: false,
         groups: [],
         empty: false,
         hintDim: false,
@@ -50,6 +52,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         // 每次进入都重播「逐条飞入」：animKey 带上递增值，节点重建才会重跑动画
         this._animSeq = (this._animSeq || 0) + 1;
         const app = getApp();

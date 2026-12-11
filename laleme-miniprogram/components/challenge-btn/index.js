@@ -2,12 +2,14 @@
 // 分享次数、称号与金色开关都在 utils/share.js，这里只负责展示与交互
 const share = require('../../utils/share.js');
 const haptics = require('../../utils/haptics.js');
+const theme = require('../../utils/theme.js');
 
 const BADGE_TEXT = '已解锁「黄金大屎官」，让更多人闪闪发光';
 const OFF_TEXT = '已切回普通身份 · 点一下换回金色';
 
 Component({
     data: {
+        xmas: false,
         count: 0,
         left: share.SHARE_BADGE_TARGET,
         badge: false,
@@ -17,6 +19,7 @@ Component({
 
     lifetimes: {
         attached() {
+            this.setData({ xmas: theme.enabled() });
             this.sync();
         },
     },

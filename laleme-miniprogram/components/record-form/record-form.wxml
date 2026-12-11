@@ -1,4 +1,4 @@
-<view class="form {{fixedFooter ? 'has-fixed' : ''}}">
+<view class="form {{fixedFooter ? 'has-fixed' : ''}} {{xmas ? 'xmas' : ''}}">
     <!-- 上次记录摘要 + 主动沿用 -->
     <view class="hint-row" wx:if="{{showLast}}">
         <text class="hint-text">已沿用上次选择：{{lastSummary}}</text>

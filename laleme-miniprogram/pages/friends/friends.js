@@ -2,6 +2,7 @@ const cloud = require('../../utils/cloud.js');
 const subscribe = require('../../utils/subscribe.js');
 const haptics = require('../../utils/haptics.js');
 const { getNavTop } = require('../../utils/nav.js');
+const theme = require('../../utils/theme.js');
 
 const TIER_ICON_BY_LEVEL = [
     '/assets/rank/bronze.png',
@@ -15,6 +16,7 @@ const TIER_ICON_BY_LEVEL = [
 
 Page({
     data: {
+        xmas: false,
         navTop: 72,
         ready: false,
         joined: false,
@@ -39,6 +41,7 @@ Page({
     },
 
     onShow() {
+        this.setData({ xmas: theme.enabled() });
         syncTabBar(this, 2);
         subscribe.preload();
         // 首页挑战横幅用 switchTab 进来（tab 不能带参数），
