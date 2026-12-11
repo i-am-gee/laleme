@@ -1,4 +1,4 @@
-<view class="tabbar {{dim ? 'dim' : ''}} {{xmas ? 'xmas' : ''}}" wx:if="{{!hidden}}">
+<view class="tabbar {{dim ? 'dim' : ''}}" wx:if="{{!hidden}}">
     <view
         class="tab {{selected === index ? 'active' : ''}} {{pressed === index ? 'pressed' : ''}}"
         wx:for="{{list}}"

@@ -18,13 +18,6 @@
     padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* 圣诞：独立节点继承不到页面令牌，这里单独换选中色与底色 */
-.tabbar.xmas {
-    --tint: #285548;
-    --sep: rgba(40, 60, 52, 0.12);
-    background: #faf8f2;
-}
-
 .tab {
     flex: 1;
     height: 118rpx;
