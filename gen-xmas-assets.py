@@ -89,6 +89,33 @@ def snow():
     return os.path.getsize(out)
 
 
+def snow_soft():
+    # 页面装饰用：暖白底上白雪花看不见，改淡棕才显得出来
+    S = 4
+    N = 96
+    arm = Image.new("RGBA", (N * S, N * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(arm)
+    soft = (205, 187, 164, 255)
+
+    def s(v):
+        return v * S
+
+    cx = N * S // 2
+    d.line([cx, cx, cx, s(7)], fill=soft, width=s(3))
+    for tip, branch in [(s(30), s(12)), (s(17), s(8))]:
+        d.line([cx, tip, cx - branch, tip - branch], fill=soft, width=s(2))
+        d.line([cx, tip, cx + branch, tip - branch], fill=soft, width=s(2))
+    d.ellipse([cx - s(4), cx - s(4), cx + s(4), cx + s(4)], fill=soft)
+
+    full = Image.new("RGBA", (N * S, N * S), (0, 0, 0, 0))
+    for i in range(6):
+        full.alpha_composite(arm.rotate(i * 60, resample=Image.BICUBIC, center=(cx, cx)))
+
+    out = os.path.join(XMAS, "snow-soft.png")
+    full.resize((N, N), Image.LANCZOS).save(out)
+    return os.path.getsize(out)
+
+
 def star():
     S = 4
     N = 64
@@ -124,6 +151,7 @@ def recolor(src, dst, color):
 
 print("hat.png", hat(), "bytes")
 print("snow.png", snow(), "bytes")
+print("snow-soft.png", snow_soft(), "bytes")
 print("star.png", star(), "bytes")
 
 for name in ["home", "rank", "pk", "me"]:

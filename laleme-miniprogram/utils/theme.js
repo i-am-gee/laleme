@@ -8,6 +8,8 @@
 const START = '2026-12-12';   // 生效首日（含）：发版当天即生效
 const END = '2026-12-26';     // 生效末日（含），过后自动回退
 
+const WELCOME_KEY = 'laleme_xmas_welcome'; // 开机弹屏是否已看过
+
 function dayKey(date) {
     const d = date || new Date();
     const m = d.getMonth() + 1;
@@ -26,10 +28,33 @@ function enabled(now) {
     return inWindow(now);
 }
 
+function readFlag(key) {
+    try {
+        return wx.getStorageSync(key) === 1;
+    } catch (err) {
+        return false;
+    }
+}
+
+// 开机弹屏：主题生效期间只弹一次，看过就记下来
+function welcomePending(now) {
+    return enabled(now) && !readFlag(WELCOME_KEY);
+}
+
+function markWelcomeSeen() {
+    try {
+        wx.setStorageSync(WELCOME_KEY, 1);
+    } catch (err) {
+        // 写不进去只会下次再弹一次，不影响主流程
+    }
+}
+
 module.exports = {
     START: START,
     END: END,
     dayKey: dayKey,
     inWindow: inWindow,
     enabled: enabled,
+    welcomePending: welcomePending,
+    markWelcomeSeen: markWelcomeSeen,
 };

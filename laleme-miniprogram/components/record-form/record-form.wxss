@@ -22,17 +22,6 @@
     padding-bottom: 220rpx;
 }
 
-/* 圣诞：只换组件自持的暖棕填充，--tint 由页面继承墨绿 */
-.form.xmas {
-    --sel-bg: #E4EDE8;
-    --deep: #1c3f35;
-    --line: rgba(40, 60, 52, 0.08);
-}
-
-.form.xmas .dur-band {
-    background: rgba(40, 85, 72, 0.06);
-}
-
 /* ---------- 卡片 ---------- */
 .panel {
     background: var(--card);

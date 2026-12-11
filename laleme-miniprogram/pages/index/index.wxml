@@ -31,6 +31,15 @@
                 <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
+            <!-- 圣诞装饰：按钮周围三颗星光 + 一组射线，都是静态点缀 -->
+            <image wx:if="{{xmas}}" class="xmas-spark spark-a" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="xmas-spark spark-b" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="xmas-spark spark-c" src="/assets/xmas/star.png" mode="aspectFit" />
+            <view wx:if="{{xmas}}" class="xmas-rays">
+                <view class="ray ray-1"></view>
+                <view class="ray ray-2"></view>
+                <view class="ray ray-3"></view>
+            </view>
             <!-- 圣诞帽：戴在便便图标头顶，按下时跟着按钮一起缩 -->
             <image
                 wx:if="{{xmas}}"
@@ -74,7 +83,7 @@
                     <view class="cal-arrow right"></view>
                 </view>
             </view>
-            <text class="cal-count">已打 {{calendar.activeDays}} 天</text>
+            <text class="cal-count">已打卡 {{calendar.activeDays}} 天</text>
         </view>
         <view class="cal-week">
             <text class="cal-wd">一</text><text class="cal-wd">二</text><text class="cal-wd">三</text><text class="cal-wd">四</text><text class="cal-wd">五</text><text class="cal-wd">六</text><text class="cal-wd">日</text>
@@ -174,6 +183,31 @@
                 <text class="celeb-btn-text">邀请好友挑战</text>
             </button>
         </view>
+    </view>
+</view>
+
+<!-- 圣诞开机弹屏：主题期内首次进入弹一次，说明主题与寓意 -->
+<view class="xw-mask {{xmas ? 'xmas' : ''}}" wx:if="{{showXmasWelcome}}" bindtap="closeXmasWelcome">
+    <view class="xw-card" catchtap="closeXmasWelcome">
+        <view class="xw-hero">
+            <image class="xw-flake f1" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+            <image class="xw-flake f2" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+            <image class="xw-spark s1" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image class="xw-spark s2" src="/assets/xmas/star.png" mode="aspectFit" />
+            <view class="xw-poop">
+                <image class="xw-poop-img" src="{{rankIcon}}" mode="aspectFit" />
+                <image class="xw-poop-hat" src="/assets/xmas/hat.png" mode="aspectFit" />
+            </view>
+        </view>
+
+        <view class="xw-title">圣诞顺顺</view>
+        <view class="xw-en">CHRISTMAS EDITION</view>
+        <view class="xw-rule"></view>
+        <view class="xw-body">圣诞的「顺」，也是顺畅的「顺」。
+愿你这个冬天，事事顺顺，也天天顺畅。</view>
+
+        <view class="xw-btn" hover-class="xw-btn-hover" catchtap="onWelcomeStart">记一次</view>
+        <view class="xw-later" catchtap="closeXmasWelcome">以后再说</view>
     </view>
 </view>
 

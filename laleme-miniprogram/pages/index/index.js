@@ -71,6 +71,7 @@ Page({
     data: {
         statusClass: 'notyet',
         xmas: false,
+        showXmasWelcome: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -124,6 +125,15 @@ Page({
     onShow() {
         // 主题在 onShow 结算：跨天后从后台回来能立刻切换
         this.setData({ xmas: theme.enabled() });
+        // 开机弹屏：主题期内首次进入告知一次，看过就不再打扰
+        if (theme.welcomePending()) {
+            theme.markWelcomeSeen();
+            this.setData({ showXmasWelcome: true });
+            const that = this;
+            setTimeout(function () {
+                that.setTabBarDim(true);
+            }, 80);
+        }
         if (!this.data.sheetShow) {
             this.setTabBarHidden(false);
         }
@@ -532,6 +542,18 @@ Page({
         if (tab && tab.data && tab.data.dim !== dim) {
             tab.setData({ dim: dim });
         }
+    },
+
+    closeXmasWelcome() {
+        this.setData({ showXmasWelcome: false });
+        this.setTabBarDim(false);
+    },
+
+    // 弹屏上的「记一次」：先收卡片，再走正常的开抽屉流程
+    onWelcomeStart() {
+        this.setData({ showXmasWelcome: false });
+        this.setTabBarDim(false);
+        this.onFabTap();
     },
 
     hideCelebrate() {

@@ -94,6 +94,7 @@
 
 /* ---------- 主视觉：居中大圆按钮 ---------- */
 .hero {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1085,6 +1086,7 @@
    ============================================================ */
 
 .page.xmas .fab {
+    background: #285548;
     box-shadow: 0 16rpx 40rpx rgba(40, 85, 72, 0.30);
 }
 
@@ -1093,7 +1095,7 @@
 }
 
 .page.xmas .fab-halo {
-    background: rgba(40, 85, 72, 0.10);
+    background: rgba(232, 200, 122, 0.16);
 }
 
 /* 帽子：压在便便图标头顶偏右，不遮「记一次」文字 */
@@ -1165,4 +1167,280 @@
     height: 165rpx;
     transform: rotate(-12deg);
     transform-origin: 50% 100%;
+}
+
+/* ---------- 圣诞静态点缀：星光、射线、页面上零星的雪花 ---------- */
+.xmas-spark {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0.9;
+}
+
+.spark-a {
+    width: 34rpx;
+    height: 34rpx;
+    top: 22rpx;
+    left: 18rpx;
+}
+
+.spark-b {
+    width: 22rpx;
+    height: 22rpx;
+    top: 96rpx;
+    right: 8rpx;
+    opacity: 0.75;
+}
+
+.spark-c {
+    width: 18rpx;
+    height: 18rpx;
+    bottom: 34rpx;
+    left: 44rpx;
+    opacity: 0.6;
+}
+
+/* 射线：三根短斜线，表示便便在「发光」 */
+.xmas-rays {
+    position: absolute;
+    top: 78rpx;
+    right: 22rpx;
+    width: 40rpx;
+    height: 40rpx;
+    pointer-events: none;
+}
+
+.ray {
+    position: absolute;
+    width: 3rpx;
+    height: 20rpx;
+    border-radius: 2rpx;
+    background: var(--xmas-gold);
+    opacity: 0.85;
+}
+
+.ray-1 {
+    right: 0;
+    top: 2rpx;
+    transform: rotate(28deg);
+}
+
+.ray-2 {
+    right: 12rpx;
+    top: 14rpx;
+    transform: rotate(52deg);
+}
+
+.ray-3 {
+    right: 26rpx;
+    top: 26rpx;
+    transform: rotate(76deg);
+}
+
+/* 页面上零星的雪花：静态、很淡，只在节日里出现 */
+.xmas-flake {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0.45;
+}
+
+.flake-a {
+    width: 40rpx;
+    height: 40rpx;
+    top: 4rpx;
+    right: 26rpx;
+    opacity: 0.55;
+}
+
+.flake-b {
+    width: 28rpx;
+    height: 28rpx;
+    top: 176rpx;
+    left: 12rpx;
+    opacity: 0.45;
+}
+
+.flake-c {
+    width: 22rpx;
+    height: 22rpx;
+    top: 232rpx;
+    right: 6rpx;
+    opacity: 0.4;
+}
+
+.flake-d {
+    width: 32rpx;
+    height: 32rpx;
+    bottom: 6rpx;
+    left: 30rpx;
+    opacity: 0.35;
+}
+
+/* ============================================================
+   圣诞开机弹屏
+   主题期内首次进入弹一次，说明「圣诞顺顺」是什么、为什么叫这个名。
+   只在 xmas 为真时出现，看过一次即写入标记，不再打扰。
+   ============================================================ */
+
+.xw-mask {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(12, 24, 20, 0.74);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 950;
+    animation: thanksFade 0.24s ease both;
+}
+
+.xw-card {
+    position: relative;
+    width: 560rpx;
+    background: #fffdf8;
+    border-radius: 40rpx;
+    padding: 0 44rpx 36rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    box-shadow: 0 30rpx 80rpx rgba(16, 30, 24, 0.28);
+    overflow: hidden;
+}
+
+/* 顶部区域：浅暖底，放便便与零星雪花 */
+.xw-hero {
+    position: relative;
+    width: 100%;
+    height: 300rpx;
+    margin: 0 -44rpx 8rpx;
+    padding: 0 44rpx;
+    background: linear-gradient(180deg, #f7f2e6 0%, #fffdf8 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.xw-poop {
+    position: relative;
+    width: 200rpx;
+    height: 200rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.xw-poop-img {
+    width: 168rpx;
+    height: 168rpx;
+}
+
+.xw-poop-hat {
+    position: absolute;
+    top: -46rpx;
+    left: 50%;
+    margin-left: -44rpx;
+    width: 142rpx;
+    height: 156rpx;
+    transform: rotate(-10deg);
+    transform-origin: 50% 100%;
+}
+
+.xw-flake {
+    position: absolute;
+    opacity: 0.5;
+}
+
+.xw-flake.f1 {
+    width: 34rpx;
+    height: 34rpx;
+    top: 34rpx;
+    left: 26rpx;
+}
+
+.xw-flake.f2 {
+    width: 24rpx;
+    height: 24rpx;
+    bottom: 30rpx;
+    right: 34rpx;
+    opacity: 0.38;
+}
+
+.xw-spark {
+    position: absolute;
+    opacity: 0.85;
+}
+
+.xw-spark.s1 {
+    width: 30rpx;
+    height: 30rpx;
+    top: 44rpx;
+    right: 40rpx;
+}
+
+.xw-spark.s2 {
+    width: 18rpx;
+    height: 18rpx;
+    bottom: 54rpx;
+    left: 44rpx;
+    opacity: 0.6;
+}
+
+.xw-title {
+    font-size: 46rpx;
+    font-weight: 700;
+    letter-spacing: 6rpx;
+    color: var(--xmas-green);
+    margin-top: 4rpx;
+}
+
+.xw-en {
+    font-size: 20rpx;
+    letter-spacing: 5rpx;
+    color: rgba(139, 94, 60, 0.5);
+    margin-top: 10rpx;
+}
+
+/* 金色细分割：只在标题与正文之间出现一次 */
+.xw-rule {
+    width: 64rpx;
+    height: 3rpx;
+    border-radius: 2rpx;
+    background: var(--xmas-gold);
+    margin: 22rpx 0 24rpx;
+}
+
+.xw-body {
+    font-size: 28rpx;
+    line-height: 1.75;
+    color: rgba(40, 36, 32, 0.72);
+    text-align: center;
+    white-space: pre-line;
+}
+
+.xw-btn {
+    width: 100%;
+    height: 92rpx;
+    margin-top: 34rpx;
+    border-radius: var(--r-full);
+    background: var(--xmas-green);
+    color: #ffffff;
+    font-size: 32rpx;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.18s var(--ease-spring), opacity 0.18s ease;
+}
+
+.xw-btn-hover {
+    transform: scale(0.97);
+    opacity: 0.92;
+}
+
+.xw-later {
+    margin-top: 18rpx;
+    padding: 10rpx 20rpx;
+    font-size: 26rpx;
+    color: rgba(60, 58, 55, 0.4);
 }
