@@ -1561,16 +1561,7 @@
     opacity: 0.28;
 }
 
-/* 背景里一棵很淡的圣诞树：只烘托气氛，不参与视觉重心 */
-.xmas-tree {
-    position: absolute;
-    width: 128rpx;
-    height: 166rpx;
-    top: 108rpx;
-    left: 6rpx;
-    opacity: 0.14;
-    pointer-events: none;
-}
+
 
 .flake-g {
     width: 48rpx;
