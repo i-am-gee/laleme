@@ -8,7 +8,7 @@
 const START = '2026-12-12';   // 生效首日（含）：发版当天即生效
 const END = '2026-12-26';     // 生效末日（含），过后自动回退
 
-const WELCOME_KEY = 'laleme_xmas_welcome_day'; // 记录「最后一次弹屏的日期」，跨天就会再弹
+const WELCOME_KEY = 'laleme_xmas_welcome_day_v2'; // 记录「最后一次弹屏的日期」，跨天就会再弹
 
 function dayKey(date) {
     const d = date || new Date();
