@@ -1270,35 +1270,35 @@
 }
 
 .flake-a {
-    width: 40rpx;
-    height: 40rpx;
-    top: 4rpx;
-    right: 26rpx;
-    opacity: 0.55;
+    width: 66rpx;
+    height: 66rpx;
+    top: 2rpx;
+    right: 22rpx;
+    opacity: 0.36;
 }
 
 .flake-b {
-    width: 28rpx;
-    height: 28rpx;
-    top: 176rpx;
-    left: 12rpx;
-    opacity: 0.45;
+    width: 54rpx;
+    height: 54rpx;
+    top: 170rpx;
+    left: 8rpx;
+    opacity: 0.33;
 }
 
 .flake-c {
-    width: 22rpx;
-    height: 22rpx;
-    top: 232rpx;
-    right: 6rpx;
-    opacity: 0.4;
+    width: 44rpx;
+    height: 44rpx;
+    top: 236rpx;
+    right: 2rpx;
+    opacity: 0.3;
 }
 
 .flake-d {
-    width: 32rpx;
-    height: 32rpx;
-    top: 248rpx;
-    left: 34rpx;
-    opacity: 0.35;
+    width: 58rpx;
+    height: 58rpx;
+    top: 222rpx;
+    left: 30rpx;
+    opacity: 0.28;
 }
 
 /* ============================================================
@@ -1546,19 +1546,19 @@
 
 /* 按钮左右两侧再补两片雪花与两枝小冬青，把大片留白填出节日气 */
 .flake-e {
-    width: 34rpx;
-    height: 34rpx;
-    top: 104rpx;
-    left: 104rpx;
-    opacity: 0.42;
+    width: 62rpx;
+    height: 62rpx;
+    top: 96rpx;
+    left: 96rpx;
+    opacity: 0.31;
 }
 
 .flake-f {
-    width: 30rpx;
-    height: 30rpx;
-    top: 214rpx;
-    right: 96rpx;
-    opacity: 0.38;
+    width: 52rpx;
+    height: 52rpx;
+    top: 210rpx;
+    right: 90rpx;
+    opacity: 0.28;
 }
 
 .hero-holly {
@@ -1582,4 +1582,20 @@
     right: 26rpx;
     transform: rotate(24deg);
     opacity: 0.62;
+}
+
+.flake-g {
+    width: 48rpx;
+    height: 48rpx;
+    top: 56rpx;
+    left: 40rpx;
+    opacity: 0.26;
+}
+
+.flake-h {
+    width: 42rpx;
+    height: 42rpx;
+    top: 148rpx;
+    right: 44rpx;
+    opacity: 0.25;
 }

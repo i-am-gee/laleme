@@ -33,6 +33,8 @@
         <image wx:if="{{xmas}}" class="xmas-flake flake-f" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="hero-holly holly-l" src="/assets/xmas/holly.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="hero-holly holly-r" src="/assets/xmas/holly.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-g" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-h" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <view class="fab-wrap">
             <view class="fab-halo"></view>
             <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
