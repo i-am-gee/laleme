@@ -857,11 +857,16 @@ Component({
                 const cheer = CHEERS[Math.floor(Math.random() * CHEERS.length)];
                 const hint = that.selBristol ? BRISTOL[that.selBristol - 1].hint : '';
                 // V1.22：日常保存只给轻量 toast，不再每次触发全屏庆祝；晋级庆祝仍由首页段位结算触发
-                wx.showToast({ title: cheer, icon: 'success' });
-                if (hint) {
-                    setTimeout(function () {
-                        wx.showToast({ title: hint, icon: 'none', duration: 2500 });
-                    }, 1200);
+                // 节日期间例外：写一次待播标记，回到首页由 maybeCelebrate 放全屏庆祝
+                if (theme.enabled()) {
+                    wx.setStorageSync('laleme_celebrate_flag', Date.now());
+                } else {
+                    wx.showToast({ title: cheer, icon: 'success' });
+                    if (hint) {
+                        setTimeout(function () {
+                            wx.showToast({ title: hint, icon: 'none', duration: 2500 });
+                        }, 1200);
+                    }
                 }
                 that.clearDraft();
                 that.triggerEvent('saved', { mode: 'create' });
