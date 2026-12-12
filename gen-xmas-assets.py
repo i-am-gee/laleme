@@ -149,7 +149,7 @@ def recolor(src, dst, color):
     return os.path.getsize(dst)
 
 
-print("hat.png", hat(), "bytes")
+# hat.png 改为从设计稿抠图（assets/xmas/poop-hat.png），脚本不再生成
 print("snow.png", snow(), "bytes")
 print("snow-soft.png", snow_soft(), "bytes")
 print("star.png", star(), "bytes")
