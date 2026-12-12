@@ -148,7 +148,7 @@
         open-type="share"
     >
         <image class="celebrate-share-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
-        <text>分享给在乎的人</text>
+        <text>分享给你在乎的人</text>
     </button>
     <block wx:for="{{confetti}}" wx:key="index">
         <image
