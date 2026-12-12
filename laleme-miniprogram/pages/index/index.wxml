@@ -31,8 +31,8 @@
         <image wx:if="{{xmas}}" class="xmas-flake flake-d" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="xmas-flake flake-e" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="xmas-flake flake-f" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
-        <image wx:if="{{xmas}}" class="hero-holly holly-l" src="/assets/xmas/holly.png" mode="aspectFit" />
-        <image wx:if="{{xmas}}" class="hero-holly holly-r" src="/assets/xmas/holly.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-i" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-tree" src="/assets/xmas/tree.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="xmas-flake flake-g" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="xmas-flake flake-h" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <view class="fab-wrap">

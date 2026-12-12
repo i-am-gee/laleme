@@ -1561,27 +1561,15 @@
     opacity: 0.28;
 }
 
-.hero-holly {
+/* 背景里一棵很淡的圣诞树：只烘托气氛，不参与视觉重心 */
+.xmas-tree {
     position: absolute;
+    width: 128rpx;
+    height: 166rpx;
+    top: 108rpx;
+    left: 6rpx;
+    opacity: 0.14;
     pointer-events: none;
-}
-
-.holly-l {
-    width: 48rpx;
-    height: 48rpx;
-    top: 186rpx;
-    left: 30rpx;
-    transform: rotate(-18deg);
-    opacity: 0.66;
-}
-
-.holly-r {
-    width: 44rpx;
-    height: 44rpx;
-    top: 42rpx;
-    right: 26rpx;
-    transform: rotate(24deg);
-    opacity: 0.62;
 }
 
 .flake-g {
@@ -1598,4 +1586,12 @@
     top: 148rpx;
     right: 44rpx;
     opacity: 0.25;
+}
+
+.flake-i {
+    width: 72rpx;
+    height: 72rpx;
+    top: 92rpx;
+    right: 12rpx;
+    opacity: 0.3;
 }
