@@ -1100,8 +1100,8 @@
 
 /* 节日里主按钮直接用设计稿的「便便戴帽」整图，与段位图标同高不撑版 */
 .fab-img.xmas-fab-img {
-    width: 168rpx;
-    height: 175rpx;
+    width: 164rpx;
+    height: 170rpx;
 }
 
 /* 雪花与星光：慢速下落、横向轻摆，落出屏幕后淡出 */
@@ -1147,8 +1147,8 @@
 
 /* 庆祝层：便便图标右上戴帽，比例跟着 240rpx 图标放大 */
 .celebrate-icon.xmas {
-    width: 258rpx;
-    height: 268rpx;
+    width: 252rpx;
+    height: 262rpx;
 }
 
 /* 圣诞庆祝层的分享入口：落在遮罩底部，tabBar 上方 */
@@ -1213,41 +1213,14 @@
     opacity: 0.6;
 }
 
-/* 射线：三根短斜线，表示便便在「发光」 */
+/* 射线：设计提供的素材，放在按钮右上外侧 */
 .xmas-rays {
     position: absolute;
-    top: 78rpx;
-    right: 22rpx;
-    width: 40rpx;
-    height: 40rpx;
+    top: 24rpx;
+    right: -2rpx;
+    width: 72rpx;
+    height: 72rpx;
     pointer-events: none;
-}
-
-.ray {
-    position: absolute;
-    width: 3rpx;
-    height: 20rpx;
-    border-radius: 2rpx;
-    background: var(--xmas-gold);
-    opacity: 0.85;
-}
-
-.ray-1 {
-    right: 0;
-    top: 2rpx;
-    transform: rotate(28deg);
-}
-
-.ray-2 {
-    right: 12rpx;
-    top: 14rpx;
-    transform: rotate(52deg);
-}
-
-.ray-3 {
-    right: 26rpx;
-    top: 26rpx;
-    transform: rotate(76deg);
 }
 
 /* 页面上零星的雪花：静态、很淡，只在节日里出现 */
