@@ -1100,8 +1100,8 @@
 
 /* 节日里主按钮直接用设计稿的「便便戴帽」整图，与段位图标同高不撑版 */
 .fab-img.xmas-fab-img {
-    width: 152rpx;
-    height: 158rpx;
+    width: 168rpx;
+    height: 175rpx;
 }
 
 /* 雪花与星光：慢速下落、横向轻摆，落出屏幕后淡出 */
@@ -1147,8 +1147,8 @@
 
 /* 庆祝层：便便图标右上戴帽，比例跟着 240rpx 图标放大 */
 .celebrate-icon.xmas {
-    width: 224rpx;
-    height: 270rpx;
+    width: 258rpx;
+    height: 268rpx;
 }
 
 /* 圣诞庆祝层的分享入口：落在遮罩底部，tabBar 上方 */
@@ -1345,8 +1345,8 @@
 }
 
 .xw-poop-img {
-    width: 176rpx;
-    height: 212rpx;
+    width: 196rpx;
+    height: 204rpx;
 }
 
 .xw-poop-hat {
@@ -1457,4 +1457,27 @@
     padding: 10rpx 20rpx;
     font-size: 26rpx;
     color: rgba(60, 58, 55, 0.4);
+}
+
+/* 弹屏角落的冬青：两枝对向摆放，压在卡片边缘 */
+.xw-holly {
+    position: absolute;
+    pointer-events: none;
+}
+
+.holly-a {
+    width: 104rpx;
+    height: 104rpx;
+    top: -12rpx;
+    left: -10rpx;
+    transform: rotate(-16deg);
+}
+
+.holly-b {
+    width: 86rpx;
+    height: 86rpx;
+    top: 4rpx;
+    right: -6rpx;
+    transform: rotate(24deg);
+    opacity: 0.92;
 }
