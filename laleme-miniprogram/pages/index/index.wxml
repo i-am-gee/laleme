@@ -27,7 +27,7 @@
         <view class="fab-wrap">
             <view class="fab-halo"></view>
             <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
-                <image class="fab-img" src="{{rankIcon}}" mode="aspectFit" />
+                <image class="fab-img {{xmas ? 'xmas-fab-img' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat.png' : rankIcon}}" mode="aspectFit" />
                 <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
@@ -40,13 +40,6 @@
                 <view class="ray ray-2"></view>
                 <view class="ray ray-3"></view>
             </view>
-            <!-- 圣诞帽：戴在便便图标头顶，按下时跟着按钮一起缩 -->
-            <image
-                wx:if="{{xmas}}"
-                class="xmas-hat {{fabPressed ? 'pressed' : ''}}"
-                src="/assets/xmas/hat.png"
-                mode="aspectFit"
-            />
         </view>
 
         <!-- iOS 分组统计：数字拉霸滚动 -->
@@ -178,8 +171,7 @@
     <view class="celebrate-center">
         <view class="celebrate-vis" wx:if="{{celebrateIcon}}">
             <view class="celebrate-crown" wx:if="{{celebrateGrand}}">👑</view>
-            <image class="celebrate-icon" src="{{celebrateIcon}}" mode="aspectFit" />
-            <image wx:if="{{xmas}}" class="celebrate-hat" src="/assets/xmas/hat.png" mode="aspectFit" />
+            <image class="celebrate-icon {{xmas ? 'xmas' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat.png' : celebrateIcon}}" mode="aspectFit" />
         </view>
         <block wx:else>
             <view class="star-man">{{celebrateGrand ? '👑' : '🌟'}}</view>
@@ -206,8 +198,7 @@
             <image class="xw-spark s1" src="/assets/xmas/star.png" mode="aspectFit" />
             <image class="xw-spark s2" src="/assets/xmas/star.png" mode="aspectFit" />
             <view class="xw-poop">
-                <image class="xw-poop-img" src="{{rankIcon}}" mode="aspectFit" />
-                <image class="xw-poop-hat" src="/assets/xmas/hat.png" mode="aspectFit" />
+                <image class="xw-poop-img" src="/assets/xmas/poop-hat.png" mode="aspectFit" />
             </view>
         </view>
 

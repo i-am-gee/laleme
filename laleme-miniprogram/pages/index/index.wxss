@@ -1098,22 +1098,10 @@
     background: rgba(232, 200, 122, 0.16);
 }
 
-/* 帽子：压在便便图标头顶偏右，不遮「记一次」文字 */
-.xmas-hat {
-    position: absolute;
-    top: 0rpx;
-    right: 66rpx;
-    width: 130rpx;
-    height: 143rpx;
-    transform: rotate(6deg);
-    transform-origin: 50% 100%;
-    transition: transform 0.22s var(--ease-spring);
-    pointer-events: none;
-    z-index: 2;
-}
-
-.xmas-hat.pressed {
-    transform: rotate(6deg) scale(0.94);
+/* 节日里主按钮直接用设计稿的「便便戴帽」整图，与段位图标同高不撑版 */
+.fab-img.xmas-fab-img {
+    width: 152rpx;
+    height: 158rpx;
 }
 
 /* 雪花与星光：慢速下落、横向轻摆，落出屏幕后淡出 */
@@ -1158,15 +1146,9 @@
 }
 
 /* 庆祝层：便便图标右上戴帽，比例跟着 240rpx 图标放大 */
-.celebrate-hat {
-    position: absolute;
-    top: -46rpx;
-    left: 50%;
-    margin-left: -52rpx;
-    width: 178rpx;
-    height: 196rpx;
-    transform: rotate(-10deg);
-    transform-origin: 50% 100%;
+.celebrate-icon.xmas {
+    width: 224rpx;
+    height: 270rpx;
 }
 
 /* 圣诞庆祝层的分享入口：落在遮罩底部，tabBar 上方 */
@@ -1355,16 +1337,16 @@
 
 .xw-poop {
     position: relative;
-    width: 200rpx;
-    height: 200rpx;
+    width: 220rpx;
+    height: 212rpx;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 
 .xw-poop-img {
-    width: 168rpx;
-    height: 168rpx;
+    width: 176rpx;
+    height: 212rpx;
 }
 
 .xw-poop-hat {
