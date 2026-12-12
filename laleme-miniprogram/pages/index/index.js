@@ -37,7 +37,7 @@ function buildThanksConfetti() {
 // 彩屑：数量与时长比早些的版本更足，让庆祝有持续感
 function buildConfetti() {
     const pieces = [];
-    for (let i = 0; i < 24; i += 1) {
+    for (let i = 0; i < 16; i += 1) {
         pieces.push({
             left: Math.round(3 + Math.random() * 94),
             color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
@@ -53,15 +53,15 @@ function buildConfetti() {
 // 圣诞：雪花与星光混着落，比彩带慢，靠透明度做层次
 function buildSnow() {
     const pieces = [];
-    for (let i = 0; i < 24; i += 1) {
+    for (let i = 0; i < 16; i += 1) {
         pieces.push({
             snow: true,
             star: i % 5 === 0,
             left: Math.round(2 + Math.random() * 94),
             delay: (Math.random() * 1.8).toFixed(2),
             duration: (2.8 + Math.random() * 2.2).toFixed(2),
-            size: 18 + Math.round(Math.random() * 20),
-            opacity: (0.55 + Math.random() * 0.40).toFixed(2),
+            size: 56 + Math.round(Math.random() * 38),
+            opacity: (0.86 + Math.random() * 0.14).toFixed(2),
         });
     }
     return pieces;
