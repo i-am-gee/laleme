@@ -1160,13 +1160,45 @@
 /* 庆祝层：便便图标右上戴帽，比例跟着 240rpx 图标放大 */
 .celebrate-hat {
     position: absolute;
-    top: -30rpx;
+    top: -46rpx;
     left: 50%;
-    margin-left: -34rpx;
-    width: 150rpx;
-    height: 165rpx;
-    transform: rotate(-12deg);
+    margin-left: -52rpx;
+    width: 178rpx;
+    height: 196rpx;
+    transform: rotate(-10deg);
     transform-origin: 50% 100%;
+}
+
+/* 圣诞庆祝层的分享入口：落在遮罩底部，tabBar 上方 */
+.celebrate-share {
+    position: absolute;
+    left: 72rpx;
+    right: 72rpx;
+    bottom: calc(env(safe-area-inset-bottom) + 168rpx);
+    height: 92rpx;
+    border-radius: var(--r-full);
+    background: rgba(139, 94, 60, 0.94);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12rpx;
+    transition: transform 0.18s var(--ease-spring), opacity 0.18s ease;
+}
+
+.celebrate-share-hover {
+    transform: scale(0.97);
+    opacity: 0.92;
+}
+
+.celebrate-share-icon {
+    width: 34rpx;
+    height: 34rpx;
+}
+
+.celebrate-share text {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #ffffff;
 }
 
 /* ---------- 圣诞静态点缀：星光、射线、页面上零星的雪花 ---------- */

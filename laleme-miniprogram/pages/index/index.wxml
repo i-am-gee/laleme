@@ -147,6 +147,17 @@
 <view class="celebrate-mask {{celebrateGrand ? 'grand' : ''}} {{celebrateHold ? 'hold' : ''}} {{xmas ? 'xmas' : ''}}" wx:if="{{showCelebrate}}" bindtap="onCelebrateMaskTap">
     <!-- 晋级庆祝常驻，右上角留一个关闭；点了按钮不会误关 -->
     <view class="celeb-close" wx:if="{{celebrateActions}}" catchtap="hideCelebrate">✕</view>
+
+    <!-- 圣诞庆祝层底部：与设计稿一致的分享入口 -->
+    <button
+        wx:if="{{xmas && !celebrateActions}}"
+        class="celebrate-share"
+        hover-class="celebrate-share-hover"
+        open-type="share"
+    >
+        <image class="celebrate-share-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
+        <text>分享给在乎的人</text>
+    </button>
     <block wx:for="{{confetti}}" wx:key="index">
         <image
             wx:if="{{item.snow}}"
