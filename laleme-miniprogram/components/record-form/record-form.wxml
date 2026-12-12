@@ -120,6 +120,24 @@
                     <text class="ico-cap">{{item.text}}</text>
                 </view>
             </view>
+            <view class="more-label">辅助工具</view>
+            <view class="seg seg4">
+                <view
+                    class="seg-indicator"
+                    style="transform: translateX(calc({{auxIndex > 0 ? auxIndex - 1 : 0}} * (100% + 4rpx))); opacity: {{auxIndex > 0 ? 1 : 0}};"
+                ></view>
+                <view
+                    class="seg-item seg-icon {{item.sel ? 'sel' : ''}}"
+                    wx:for="{{auxOptions}}"
+                    wx:key="key"
+                    data-key="{{item.key}}"
+                    bindtap="onPickAux"
+                >
+                    <image class="ico-img" src="{{item.icon}}" mode="aspectFit" />
+                    <text class="ico-cap">{{item.text}}</text>
+                </view>
+            </view>
+
         </view>
 
         <view class="panel-line"></view>

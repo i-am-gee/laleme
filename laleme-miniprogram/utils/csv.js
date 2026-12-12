@@ -1,8 +1,8 @@
 // CSV 导出/导入：备份恢复页与「我的」页共用
-const { MOOD_TEXT, COLOR_TEXT, AMOUNT_TEXT, SMELL_TEXT, bristolLabel } = require('./constants.js');
+const { MOOD_TEXT, COLOR_TEXT, AMOUNT_TEXT, SMELL_TEXT, AUX_TEXT, bristolLabel } = require('./constants.js');
 
 // 颜色是后来加的列，放在最后：老文件只有 4 列，导入时按缺省处理
-const HEADER = ['时间', '时长(分钟)', '布里斯托类型', '感觉', '颜色', '量', '气味'];
+const HEADER = ['时间', '时长(分钟)', '布里斯托类型', '感觉', '颜色', '量', '气味', '辅助工具'];
 
 // 与文本对应的满意度 key（导入用）
 const MOOD_KEYS = {};
@@ -39,6 +39,7 @@ function buildCsv(records, meta) {
             r.color ? (COLOR_TEXT[r.color] || String(r.color)) : '未记',
             r.amount ? AMOUNT_TEXT[r.amount] : '未记',
             r.smell ? SMELL_TEXT[r.smell] : '未记',
+            r.aux ? AUX_TEXT[r.aux] : '未记',
         ]);
     });
     const body = rows.map(function (row) {
@@ -115,6 +116,12 @@ function parseCsv(text) {
         if (smellText && SMELL_KEYS[smellText]) {
             smell = SMELL_KEYS[smellText];
         }
+        // 第 8 列：辅助工具，老文件没有
+        let aux = null;
+        const auxText = String(cells[7] || '').trim();
+        if (auxText && AUX_KEYS[auxText]) {
+            aux = AUX_KEYS[auxText];
+        }
         out.push({
             timestamp: ts,
             durationMin: Math.min(dur, 720),
@@ -123,6 +130,7 @@ function parseCsv(text) {
             color: color,
             amount: amount,
             smell: smell,
+            aux: aux,
         });
     });
     return { rows: out, meta: meta };

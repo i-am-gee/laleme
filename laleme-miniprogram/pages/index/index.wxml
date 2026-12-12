@@ -24,6 +24,15 @@
 
     <!-- 主视觉：居中的大圆按钮 -->
     <view class="hero {{statusClass}} {{goldMode ? 'is-badge' : ''}}">
+        <!-- 圣诞点缀：雪花与冬青散布在按钮四周的留白里 -->
+        <image wx:if="{{xmas}}" class="xmas-flake flake-a" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-b" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-c" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-d" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-e" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="xmas-flake flake-f" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="hero-holly holly-l" src="/assets/xmas/holly.png" mode="aspectFit" />
+        <image wx:if="{{xmas}}" class="hero-holly holly-r" src="/assets/xmas/holly.png" mode="aspectFit" />
         <view class="fab-wrap">
             <view class="fab-halo"></view>
             <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">

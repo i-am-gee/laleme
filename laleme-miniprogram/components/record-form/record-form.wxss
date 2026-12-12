@@ -933,3 +933,10 @@
 .seg-icon.sel .level-bar.on {
     background: var(--deep);
 }
+
+/* 辅助工具：四档 PNG 图标，与形状图标同源风格 */
+.seg-icon .ico-img {
+    width: 38rpx;
+    height: 38rpx;
+    margin-top: -6rpx;
+}

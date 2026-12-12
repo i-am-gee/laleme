@@ -1296,8 +1296,8 @@
 .flake-d {
     width: 32rpx;
     height: 32rpx;
-    bottom: 6rpx;
-    left: 30rpx;
+    top: 248rpx;
+    left: 34rpx;
     opacity: 0.35;
 }
 
@@ -1542,4 +1542,44 @@
     bottom: 26rpx;
     right: 66rpx;
     opacity: 0.56;
+}
+
+/* 按钮左右两侧再补两片雪花与两枝小冬青，把大片留白填出节日气 */
+.flake-e {
+    width: 34rpx;
+    height: 34rpx;
+    top: 104rpx;
+    left: 104rpx;
+    opacity: 0.42;
+}
+
+.flake-f {
+    width: 30rpx;
+    height: 30rpx;
+    top: 214rpx;
+    right: 96rpx;
+    opacity: 0.38;
+}
+
+.hero-holly {
+    position: absolute;
+    pointer-events: none;
+}
+
+.holly-l {
+    width: 48rpx;
+    height: 48rpx;
+    top: 186rpx;
+    left: 30rpx;
+    transform: rotate(-18deg);
+    opacity: 0.66;
+}
+
+.holly-r {
+    width: 44rpx;
+    height: 44rpx;
+    top: 42rpx;
+    right: 26rpx;
+    transform: rotate(24deg);
+    opacity: 0.62;
 }

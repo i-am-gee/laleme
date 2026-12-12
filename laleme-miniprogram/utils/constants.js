@@ -72,10 +72,20 @@ const SMELL_OPTIONS = [
     { key: 'toxic', text: '生化武器', emoji: '☣️' },
 ];
 
+// 辅助工具：记录这次有没有借助外力，选填
+const AUX_OPTIONS = [
+    { key: 'none', text: '没用到', icon: '/assets/aux/none.png' },
+    { key: 'enema', text: '开塞露', icon: '/assets/aux/enema.png' },
+    { key: 'wipe', text: '湿巾', icon: '/assets/aux/wipe.png' },
+    { key: 'other', text: '其他', icon: '/assets/aux/other.png' },
+];
+
 const AMOUNT_TEXT = {};
 AMOUNT_OPTIONS.forEach(function (o) { AMOUNT_TEXT[o.key] = o.text; });
 const SMELL_TEXT = {};
 SMELL_OPTIONS.forEach(function (o) { SMELL_TEXT[o.key] = o.text; });
+const AUX_TEXT = {};
+AUX_OPTIONS.forEach(function (o) { AUX_TEXT[o.key] = o.text; });
 
 const CHEERS = ['顺风顺水！', '今天也畅通了！', '一身轻松！', '完美完成任务！', '肠道谢谢你！', '纪录 +1，继续加油！'];
 
@@ -270,6 +280,8 @@ module.exports = {
     SMELL_OPTIONS: SMELL_OPTIONS,
     AMOUNT_TEXT: AMOUNT_TEXT,
     SMELL_TEXT: SMELL_TEXT,
+    AUX_OPTIONS: AUX_OPTIONS,
+    AUX_TEXT: AUX_TEXT,
     CHEERS: CHEERS,
     STORAGE_KEY: STORAGE_KEY,
     BADGES: BADGES,
