@@ -1168,12 +1168,13 @@
 /* 圣诞庆祝层的分享入口：落在遮罩底部，tabBar 上方 */
 .celebrate-share {
     position: absolute;
-    left: 72rpx;
-    right: 72rpx;
+    left: 32rpx;
+    right: 32rpx;
     bottom: calc(env(safe-area-inset-bottom) + 168rpx);
-    height: 92rpx;
+    height: 96rpx;
     border-radius: var(--r-full);
-    background: rgba(139, 94, 60, 0.94);
+    background: var(--tint);
+    box-shadow: 0 10rpx 24rpx rgba(139, 94, 60, 0.22);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1187,12 +1188,12 @@
 }
 
 .celebrate-share-icon {
-    width: 34rpx;
-    height: 34rpx;
+    width: 30rpx;
+    height: 30rpx;
 }
 
 .celebrate-share text {
-    font-size: 30rpx;
+    font-size: var(--t-headline);
     font-weight: 600;
     color: #ffffff;
 }
@@ -1491,4 +1492,54 @@
     right: -6rpx;
     transform: rotate(24deg);
     opacity: 0.92;
+}
+
+/* 按钮左右两侧的空白：用一圈大小不一的星填上，最淡的不抢焦点 */
+/* 环绕主按钮的一圈星：贴着圆边散开，填掉左右两侧的空白 */
+.spark-g {
+    width: 30rpx;
+    height: 30rpx;
+    top: 26rpx;
+    left: 96rpx;
+    opacity: 0.62;
+}
+
+.spark-h {
+    width: 18rpx;
+    height: 18rpx;
+    top: 118rpx;
+    left: 152rpx;
+    opacity: 0.5;
+}
+
+.spark-i {
+    width: 24rpx;
+    height: 24rpx;
+    bottom: 30rpx;
+    left: 74rpx;
+    opacity: 0.55;
+}
+
+.spark-j {
+    width: 32rpx;
+    height: 32rpx;
+    top: 22rpx;
+    right: 92rpx;
+    opacity: 0.66;
+}
+
+.spark-k {
+    width: 18rpx;
+    height: 18rpx;
+    top: 124rpx;
+    right: 146rpx;
+    opacity: 0.46;
+}
+
+.spark-l {
+    width: 24rpx;
+    height: 24rpx;
+    bottom: 26rpx;
+    right: 66rpx;
+    opacity: 0.56;
 }
