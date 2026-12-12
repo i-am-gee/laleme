@@ -35,6 +35,9 @@
             <image wx:if="{{xmas}}" class="xmas-spark spark-a" src="/assets/xmas/star.png" mode="aspectFit" />
             <image wx:if="{{xmas}}" class="xmas-spark spark-b" src="/assets/xmas/star.png" mode="aspectFit" />
             <image wx:if="{{xmas}}" class="xmas-spark spark-c" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="xmas-spark spark-d" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="xmas-spark spark-e" src="/assets/xmas/star.png" mode="aspectFit" />
+            <image wx:if="{{xmas}}" class="xmas-spark spark-f" src="/assets/xmas/star.png" mode="aspectFit" />
             <image wx:if="{{xmas}}" class="xmas-rays" src="/assets/xmas/accent-rays.png" mode="aspectFit" />
         </view>
 

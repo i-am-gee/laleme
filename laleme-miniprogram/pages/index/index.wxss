@@ -740,6 +740,8 @@
     right: 0;
     top: 32%;
     text-align: center;
+    /* 雪花经过时不能挡住文案：文字层压在飘落物之上 */
+    z-index: 3;
     animation: star-pop 0.62s var(--ease-spring);
 }
 
@@ -1100,8 +1102,14 @@
 
 /* 节日里主按钮直接用设计稿的「便便戴帽」整图，与段位图标同高不撑版 */
 .fab-img.xmas-fab-img {
-    width: 164rpx;
-    height: 170rpx;
+    width: 132rpx;
+    height: 137rpx;
+}
+
+/* 节日里文字跟着收一号，避免与缩小后的图案挤在一起 */
+.page.xmas .fab-label {
+    font-size: 32rpx;
+    margin-top: 4rpx;
 }
 
 /* 雪花与星光：慢速下落、横向轻摆，落出屏幕后淡出 */
@@ -1114,12 +1122,18 @@
     animation-fill-mode: backwards;
 }
 
+/* 亮度保持到接近落底才淡出：整段插值会边落边暗，深色底上尤其明显 */
 @keyframes snow-drift {
     0% {
         transform: translate3d(0, -60rpx, 0) rotate(0deg);
+        opacity: 0.94;
     }
     50% {
         transform: translate3d(22rpx, 620rpx, 0) rotate(130deg);
+        opacity: 0.94;
+    }
+    82% {
+        opacity: 0.9;
     }
     100% {
         transform: translate3d(-10rpx, 1400rpx, 0) rotate(260deg);
@@ -1191,26 +1205,50 @@
 }
 
 .spark-a {
-    width: 34rpx;
-    height: 34rpx;
-    top: 22rpx;
-    left: 18rpx;
+    width: 40rpx;
+    height: 40rpx;
+    top: 4rpx;
+    left: 8rpx;
 }
 
 .spark-b {
     width: 22rpx;
     height: 22rpx;
-    top: 96rpx;
-    right: 8rpx;
-    opacity: 0.75;
+    top: 74rpx;
+    right: 4rpx;
+    opacity: 0.8;
 }
 
 .spark-c {
-    width: 18rpx;
-    height: 18rpx;
-    bottom: 34rpx;
-    left: 44rpx;
-    opacity: 0.6;
+    width: 16rpx;
+    height: 16rpx;
+    top: 150rpx;
+    right: 10rpx;
+    opacity: 0.62;
+}
+
+.spark-d {
+    width: 28rpx;
+    height: 28rpx;
+    bottom: 44rpx;
+    left: 4rpx;
+    opacity: 0.85;
+}
+
+.spark-e {
+    width: 14rpx;
+    height: 14rpx;
+    bottom: 18rpx;
+    right: 44rpx;
+    opacity: 0.5;
+}
+
+.spark-f {
+    width: 19rpx;
+    height: 19rpx;
+    top: 112rpx;
+    left: 0rpx;
+    opacity: 0.55;
 }
 
 /* 射线：设计提供的素材，放在按钮右上外侧 */
