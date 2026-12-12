@@ -2,7 +2,7 @@
 // 记录表单：形状/颜色/感受必填，量/气味选填
 const {
     BRISTOL, CHEERS, pad2, pickRecord, POOP_COLORS, MOOD_ICONS,
-    AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor, COLOR_TEXT, MOOD_TEXT,
+    AMOUNT_OPTIONS, SMELL_OPTIONS, AUX_OPTIONS, AUX_TEXT, isHexColor, COLOR_TEXT, MOOD_TEXT,
 } = require('../../utils/constants.js');
 const { createRecordStore } = require('../../utils/record-store.js');
 const haptics = require('../../utils/haptics.js');
@@ -103,6 +103,12 @@ function hslToHex(h, s, l) {
 function amountOptions(selected) {
     return AMOUNT_OPTIONS.map(function (o, i) {
         return { key: o.key, text: o.text, bars: i + 1, sel: selected === o.key };
+    });
+}
+
+function auxOptions(selected) {
+    return AUX_OPTIONS.map(function (o) {
+        return { key: o.key, text: o.text, icon: o.icon, sel: o.key === selected };
     });
 }
 
@@ -249,6 +255,8 @@ Component({
         moodIndex: -1,
         amountOptions: amountOptions(null),
         smellOptions: smellOptions(null),
+        auxOptions: auxOptions(null),
+        auxIndex: 0,
         timeText: '',
         amountText: '',
         smellText: '',
@@ -280,6 +288,7 @@ Component({
             this.selColor = null;
             this.selAmount = null;
             this.selSmell = null;
+            this.selAux = null;
             this.bristolPicked = false;
             this._saving = false;
         },
@@ -323,6 +332,7 @@ Component({
                 color: this.selColor,
                 amount: this.selAmount,
                 smell: this.selSmell,
+                aux: this.selAux,
                 savedAt: Date.now(),
             });
         },
@@ -351,12 +361,15 @@ Component({
                     moodIndex: moodIndexOf(this.selMood),
                     amountText: labelOf(AMOUNT_OPTIONS, this.selAmount),
                     smellText: labelOf(SMELL_OPTIONS, this.selSmell),
+                    auxText: this.selAux ? AUX_TEXT[this.selAux] : '',
                     amountIndex: meterIndexOf(AMOUNT_OPTIONS, this.selAmount),
                     smellIndex: meterIndexOf(SMELL_OPTIONS, this.selSmell),
+                    auxIndex: this.selAux ? AUX_OPTIONS.findIndex(function (o) { return o.key === this.selAux; }, this) + 1 : 0,
                     amountOptions: amountOptions(this.selAmount),
                     smellOptions: smellOptions(this.selSmell),
-                    extraSummary: (this.selAmount ? labelOf(AMOUNT_OPTIONS, this.selAmount) : '')
-                        + (this.selSmell ? (this.selAmount ? ' · ' : '') + labelOf(SMELL_OPTIONS, this.selSmell) : ''),
+                    auxOptions: auxOptions(this.selAux),
+                    moreOpen: !!(this.selAmount || this.selSmell || this.selAux),
+                    extraSummary: this.extraSummary(),
                     draftTip: true,
                 });
                 this.updateReady();
@@ -424,6 +437,7 @@ Component({
             this.selColor = null;
             this.selAmount = null;
             this.selSmell = null;
+            this.selAux = null;
             this.bristolPicked = false;
             this._saving = false;
             this._lastRecord = null;
@@ -487,12 +501,16 @@ Component({
                     moodIndex: moodIndexOf(rec.mood),
                     amountText: labelOf(AMOUNT_OPTIONS, rec.amount),
                     smellText: labelOf(SMELL_OPTIONS, rec.smell),
+                    auxText: rec.aux ? AUX_TEXT[rec.aux] : '',
                     amountOptions: amountOptions(rec.amount),
                     smellOptions: smellOptions(rec.smell),
+                    auxOptions: auxOptions(rec.aux),
                     amountIndex: meterIndexOf(AMOUNT_OPTIONS, rec.amount),
                     smellIndex: meterIndexOf(SMELL_OPTIONS, rec.smell),
+                    auxIndex: rec.aux ? AUX_OPTIONS.findIndex(function (o) { return o.key === rec.aux; }) + 1 : 0,
                     extraSummary: (rec.amount ? labelOf(AMOUNT_OPTIONS, rec.amount) : '')
-                        + (rec.smell ? (rec.amount ? ' · ' : '') + labelOf(SMELL_OPTIONS, rec.smell) : ''),
+                        + (rec.smell ? (rec.amount ? ' · ' : '') + labelOf(SMELL_OPTIONS, rec.smell) : '')
+                        + (rec.aux ? ((rec.amount || rec.smell) ? ' · ' : '') + labelOf(AUX_OPTIONS, rec.aux) : ''),
                     durOpen: false,
                 });
                 that.updateDurationLabel();
@@ -737,6 +755,19 @@ Component({
             this.saveDraft();
         },
 
+        onPickAux(event) {
+            const key = event.currentTarget.dataset.key;
+            haptics.light();
+            this.selAux = this.selAux === key ? null : key;
+            const idx = AUX_OPTIONS.findIndex(function (o) { return o.key === this.selAux; }, this);
+            this.setData({
+                auxOptions: auxOptions(this.selAux),
+                auxText: this.selAux ? AUX_TEXT[this.selAux] : '',
+                auxIndex: this.selAux ? idx + 1 : 0,
+                extraSummary: this.extraSummary(),
+            });
+        },
+
         onPickSmell(event) {
             const key = event.currentTarget.dataset.key;
             haptics.tap();
@@ -757,6 +788,9 @@ Component({
             }
             if (this.selSmell) {
                 parts.push(labelOf(SMELL_OPTIONS, this.selSmell));
+            }
+            if (this.selAux) {
+                parts.push(labelOf(AUX_OPTIONS, this.selAux));
             }
             return parts.join(' · ');
         },
@@ -830,6 +864,7 @@ Component({
                 color: this.selColor,
                 amount: this.selAmount,
                 smell: this.selSmell,
+                aux: this.selAux,
             };
 
             const that = this;
