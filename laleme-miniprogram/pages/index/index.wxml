@@ -155,7 +155,7 @@
         <image
             wx:if="{{item.snow}}"
             class="snow-piece"
-            src="{{item.star ? '/assets/xmas/star.png' : '/assets/xmas/snow.png'}}"
+            src="{{item.star ? '/assets/xmas/star.png' : '/assets/xmas/snow-white.png'}}"
             mode="aspectFit"
             style="left: {{item.left}}%; width: {{item.size}}rpx; height: {{item.size}}rpx; opacity: {{item.opacity}}; animation-delay: {{item.delay}}s; animation-duration: {{item.duration}}s;"
         />
@@ -193,6 +193,8 @@
 <view class="xw-mask {{xmas ? 'xmas' : ''}}" wx:if="{{showXmasWelcome}}" bindtap="closeXmasWelcome">
     <view class="xw-card" catchtap="closeXmasWelcome">
         <view class="xw-hero">
+            <image class="xw-holly holly-a" src="/assets/xmas/holly.png" mode="aspectFit" />
+            <image class="xw-holly holly-b" src="/assets/xmas/holly.png" mode="aspectFit" />
             <image class="xw-flake f1" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
             <image class="xw-flake f2" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
             <image class="xw-spark s1" src="/assets/xmas/star.png" mode="aspectFit" />

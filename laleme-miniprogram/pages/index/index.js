@@ -61,7 +61,7 @@ function buildSnow() {
             delay: (Math.random() * 1.8).toFixed(2),
             duration: (2.8 + Math.random() * 2.2).toFixed(2),
             size: 18 + Math.round(Math.random() * 20),
-            opacity: (0.42 + Math.random() * 0.46).toFixed(2),
+            opacity: (0.55 + Math.random() * 0.40).toFixed(2),
         });
     }
     return pieces;
