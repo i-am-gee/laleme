@@ -8,7 +8,7 @@
 const START = '2026-12-12';   // 生效首日（含）：发版当天即生效
 const END = '2026-12-26';     // 生效末日（含），过后自动回退
 
-const WELCOME_KEY = 'laleme_xmas_welcome'; // 开机弹屏是否已看过
+const WELCOME_KEY = 'laleme_xmas_welcome_v2'; // 开机弹屏是否已看过（带版本，换版本会再弹一次）
 
 function dayKey(date) {
     const d = date || new Date();

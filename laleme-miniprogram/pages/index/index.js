@@ -129,15 +129,6 @@ Page({
     onShow() {
         // 主题在 onShow 结算：跨天后从后台回来能立刻切换
         this.setData({ xmas: theme.enabled() });
-        // 开机弹屏：主题期内首次进入告知一次，看过就不再打扰
-        if (theme.welcomePending()) {
-            theme.markWelcomeSeen();
-            this.setData({ showXmasWelcome: true });
-            const that = this;
-            setTimeout(function () {
-                that.setTabBarDim(true);
-            }, 80);
-        }
         if (!this.data.sheetShow) {
             this.setTabBarHidden(false);
         }
@@ -152,6 +143,20 @@ Page({
         // refresh 读完记录后顺手结算段位，再决定播哪一场庆祝（顺序不能拆开）
         this.refresh();
         this.checkPrivacy();
+        // 开机弹屏：等隐私窗处理完再弹，否则会被它盖住
+        const that = this;
+        clearTimeout(this._welcomeTimer);
+        this._welcomeTimer = setTimeout(function () {
+            if (that.data.showPrivacy) {
+                return;
+            }
+            if (!theme.welcomePending()) {
+                return;
+            }
+            theme.markWelcomeSeen();
+            that.setData({ showXmasWelcome: true });
+            that.setTabBarDim(true);
+        }, 900);
         // 回到前台时把抽屉里的计时补上（切后台期间也计入）
         const form = this.selectComponent('#recordForm');
         if (form) {
