@@ -8,7 +8,7 @@
 const START = '2026-12-12';   // 生效首日（含）：发版当天即生效
 const END = '2026-12-26';     // 生效末日（含），过后自动回退
 
-const WELCOME_KEY = 'laleme_xmas_welcome_v2'; // 开机弹屏是否已看过（带版本，换版本会再弹一次）
+const WELCOME_KEY = 'laleme_xmas_welcome_day'; // 记录「最后一次弹屏的日期」，跨天就会再弹
 
 function dayKey(date) {
     const d = date || new Date();
@@ -28,24 +28,28 @@ function enabled(now) {
     return inWindow(now);
 }
 
-function readFlag(key) {
+function readDay(key) {
     try {
-        return wx.getStorageSync(key) === 1;
+        return wx.getStorageSync(key) || '';
     } catch (err) {
-        return false;
+        return '';
     }
 }
 
-// 开机弹屏：主题生效期间只弹一次，看过就记下来
+// 开机弹屏：主题生效期间，每天第一次打开都提示一次
+// 存的是「最后一次弹屏的日期」，不是布尔标记，所以跨天自然失效
 function welcomePending(now) {
-    return enabled(now) && !readFlag(WELCOME_KEY);
+    if (!enabled(now)) {
+        return false;
+    }
+    return readDay(WELCOME_KEY) !== dayKey(now);
 }
 
-function markWelcomeSeen() {
+function markWelcomeSeen(now) {
     try {
-        wx.setStorageSync(WELCOME_KEY, 1);
+        wx.setStorageSync(WELCOME_KEY, dayKey(now));
     } catch (err) {
-        // 写不进去只会下次再弹一次，不影响主流程
+        // 写不进去只会在同一天里多弹一次，不影响主流程
     }
 }
 
