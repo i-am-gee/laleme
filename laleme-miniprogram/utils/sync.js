@@ -41,6 +41,7 @@ function toRemote(rec) {
         bristol: rec.bristol === undefined ? null : rec.bristol,
         amount: rec.amount === undefined ? null : rec.amount,
         smell: rec.smell === undefined ? null : rec.smell,
+        aux: rec.aux === undefined ? null : rec.aux,
         mood: rec.mood === undefined ? null : rec.mood,
         color: rec.color === undefined ? null : rec.color,
         updatedAt: rec.updatedAt || rec.createdAt || rec.timestamp,
@@ -114,6 +115,7 @@ function mergeRemote(rows) {
                 color: row.color,
                 amount: row.amount === undefined ? null : row.amount,
                 smell: row.smell === undefined ? null : row.smell,
+                aux: row.aux === undefined ? null : row.aux,
                 createdAt: row.updatedAt,
                 updatedAt: row.updatedAt,
             });
@@ -129,6 +131,7 @@ function mergeRemote(rows) {
                 color: row.color,
                 amount: row.amount === undefined ? null : row.amount,
                 smell: row.smell === undefined ? null : row.smell,
+                aux: row.aux === undefined ? null : row.aux,
                 updatedAt: row.updatedAt,
             }));
             updated += 1;

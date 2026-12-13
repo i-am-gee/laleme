@@ -351,6 +351,7 @@ Component({
                 this.selColor = draft.color === undefined ? null : draft.color;
                 this.selAmount = draft.amount === undefined ? null : draft.amount;
                 this.selSmell = draft.smell === undefined ? null : draft.smell;
+                this.selAux = draft.aux === undefined ? null : draft.aux;
                 this.bristolPicked = draft.bristol !== undefined;
                 this.setData({
                     bristolOptions: bristolOptions(this.selBristol, this.bristolPicked),
@@ -456,8 +457,13 @@ Component({
                 moodIndex: moodIndexOf(null),
                 amountText: '',
                 smellText: '',
+                auxText: '',
                 amountOptions: amountOptions(null),
                 smellOptions: smellOptions(null),
+                auxOptions: auxOptions(null),
+                auxIndex: 0,
+                moreOpen: false,
+                extraSummary: '',
                 showLast: false,
                 draftTip: false,
                 lastSummary: '',

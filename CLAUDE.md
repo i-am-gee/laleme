@@ -150,7 +150,7 @@ laleme-miniprogram/
 | `laleme_pk_my_stats` | 本机周期统计的「上报」留痕 | 同上 |
 | `laleme_rank` | 段位状态：level / peak / 断签基准 / 掉级提示 | `rank.js` |
 
-**记录字段**：`id` / `timestamp`(ms) / `durationMin`(1–720) / `bristol`(1–7，可空) / `mood`(`good|normal|hard`，可空) / `color`(`brown|dark|tan|green|black|red`，可空)
+**记录字段**：`id` / `timestamp`(ms) / `durationMin`(1–720) / `bristol`(1–7，可空) / `mood`(`good|normal|hard`，可空) / `color`(`brown|dark|tan|green|black|red`，可空) / `amount`（分量，可空）/ `smell`（气味，可空）/ `aux`（辅助工具：`none|enema|wipe|other`，可空）
 
 **记录形态**：形状（布里斯托 1–7，可空）+ 颜色（6 档，可空）+ 感受（通畅/一般/费劲，可空）。
 颜色只做记录与展示，不参与 PK 评分；发黑/带红只给一句就医提示，不做诊断。
@@ -258,7 +258,7 @@ pages/pk/*  ──►  utils/pk/api.js  ──►  local-api.js    （现在）
 | 现象 | 根因 | 解法 |
 |---|---|---|
 | 文字/图标颜色怎么调都不生效 | 类名与本页其他块重名，后写的覆盖了 | 加前缀，或直接改类名 |
-| 新加的字段存进去读出来就没了 | `readRecords` 用固定形状做投影，没列出的字段会被静默丢弃 | 加字段要**同时改三处**：`toRow` 白名单、`create/update` 落库、`readRecords` 投影 |
+| 新加的字段存进去读出来就没了 | `readRecords` 用固定形状做投影，`sync.js` 也有独立映射，没列出的字段被静默丢弃 | 加字段要**同时改五处**：`toRow` 白名单、`create` 落库、`update` 合并、`readRecords` 投影、`sync.js` 的上行 `toRemote` 与两处下行映射。另需同步 CSV 列与隐私条款 |
 | `<text>` 上设 `display:flex` 不居中 | 小程序 text 组件不完全支持 flex | 改用 `<view>`，或 `text-align` + `line-height` |
 | CSS `filter` 没反应 | 作用对象是行内元素 | 加 `display: block / inline-block` |
 | 遮罩不铺满全屏 | `inset: 0` 在部分基础库不生效 | 写死 `top/right/bottom/left: 0` |

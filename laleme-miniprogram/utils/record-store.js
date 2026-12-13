@@ -3,10 +3,11 @@
 // 数据存于本地 wx storage，key 为 laleme_records。
 // 后续如需上云，只需把本 store 替换为 cloud-service 的 createTableAccess 返回对象，页面层不变。
 
-const { STORAGE_KEY, pad2, AMOUNT_OPTIONS, SMELL_OPTIONS, isHexColor } = require('./constants.js');
+const { STORAGE_KEY, pad2, AMOUNT_OPTIONS, SMELL_OPTIONS, AUX_OPTIONS, isHexColor } = require('./constants.js');
 
 const AMOUNT_KEYS = AMOUNT_OPTIONS.map(function (o) { return o.key; });
 const SMELL_KEYS = SMELL_OPTIONS.map(function (o) { return o.key; });
+const AUX_KEYS = AUX_OPTIONS.map(function (o) { return o.key; });
 
 const NOT_FOUND_OR_FORBIDDEN_ERROR = {
     code: 'NOT_FOUND_OR_FORBIDDEN',
@@ -49,6 +50,7 @@ function createRecordStore() {
                     color: row.color === undefined ? null : row.color,
                     amount: row.amount === undefined ? null : row.amount,
                     smell: row.smell === undefined ? null : row.smell,
+                    aux: row.aux === undefined ? null : row.aux,
                     createdAt: now,
                     updatedAt: now,
                 };
@@ -83,6 +85,7 @@ function createRecordStore() {
                     color: row.color === undefined ? current.color : row.color,
                     amount: row.amount === undefined ? current.amount : row.amount,
                     smell: row.smell === undefined ? current.smell : row.smell,
+                    aux: row.aux === undefined ? current.aux : row.aux,
                     createdAt: current.createdAt,
                     updatedAt: Date.now(),
                 };
@@ -182,6 +185,11 @@ function toRow(payload) {
     } else if (SMELL_KEYS.indexOf(source.smell) !== -1) {
         row.smell = source.smell;
     }
+    if (source.aux === null) {
+        row.aux = null;
+    } else if (AUX_KEYS.indexOf(source.aux) !== -1) {
+        row.aux = source.aux;
+    }
     return row;
 }
 
@@ -207,6 +215,7 @@ function readRecords() {
                 color: item.color === undefined ? null : item.color,
                 amount: item.amount === undefined ? null : item.amount,
                 smell: item.smell === undefined ? null : item.smell,
+                aux: item.aux === undefined ? null : item.aux,
                 createdAt: item.createdAt,
                 updatedAt: item.updatedAt,
             };
