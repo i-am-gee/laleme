@@ -592,6 +592,9 @@ Page({
     // 庆祝层里点分享：记一次分享行为，内容换成这条晋级战报
     onCelebrateShare() {
         haptics.tap();
+        // 分享面板弹出期间留着庆祝层，等回到前台再收（与晋级庆祝同一套机制）
+        // 计数在 onShareAppMessage 里统一处理，这里不重复记
+        this._closeAfterShare = true;
     },
 
     /* ---- 隐私授权 ---- */

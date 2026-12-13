@@ -30,6 +30,7 @@ const MOODS = new Set(['good', 'normal', 'hard']);
 const COLORS = new Set(['brown', 'dark', 'tan', 'green', 'black', 'red']);
 const AMOUNTS = new Set(['little', 'normal', 'much', 'tons']);
 const SMELLS = new Set(['none', 'mild', 'strong', 'toxic']);
+const AUXS = new Set(['none', 'enema', 'wipe', 'other']);
 
 let db;
 
@@ -147,6 +148,11 @@ function normalizeRecord(raw) {
   if (smell !== null && !SMELLS.has(smell)) {
     return null;
   }
+  // 辅助工具同为选填，老客户端不带此字段
+  const aux = raw.aux ?? null;
+  if (aux !== null && !AUXS.has(aux)) {
+    return null;
+  }
   return {
     clientId,
     ts: Math.floor(ts),
@@ -156,6 +162,7 @@ function normalizeRecord(raw) {
     color,
     amount,
     smell,
+    aux,
     deleted: !!raw.deleted,
     updatedAt: Math.floor(updatedAt),
   };
@@ -459,6 +466,7 @@ async function handle(req, res) {
       color: r.color,
       amount: r.amount ?? null,
       smell: r.smell ?? null,
+      aux: r.aux ?? null,
       deleted: !!r.deleted,
       updatedAt: Number(r.updated_at),
     }));

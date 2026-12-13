@@ -157,6 +157,7 @@
         class="celebrate-share"
         hover-class="celebrate-share-hover"
         open-type="share"
+        catchtap="onCelebrateShare"
     >
         <image class="celebrate-share-icon" src="/assets/actions/share-white.png" mode="aspectFit" />
         <text>分享给你在乎的人</text>
