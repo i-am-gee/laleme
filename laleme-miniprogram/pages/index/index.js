@@ -786,6 +786,11 @@ Page({
 
     onHide() {
         this.stopTick();
+        // 弹屏定时器：隐藏时要么已经弹过，要么这次不弹了，别让它在后台改状态
+        if (this._welcomeTimer) {
+            clearTimeout(this._welcomeTimer);
+            this._welcomeTimer = null;
+        }
         if (this._noticeTimer) {
             clearTimeout(this._noticeTimer);
             this._noticeTimer = null;
