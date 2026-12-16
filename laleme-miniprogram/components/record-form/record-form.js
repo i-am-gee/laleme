@@ -492,6 +492,10 @@ Component({
                 that.selBristol = rec.bristol;
                 that.selMood = rec.mood;
                 that.selColor = rec.color === undefined ? null : rec.color;
+                // 三个扩展字段同样要回填到「提交用」的实例属性，只回填展示态会导致编辑保存时被写成 null
+                that.selAmount = rec.amount || null;
+                that.selSmell = rec.smell || null;
+                that.selAux = rec.aux || null;
                 that.setData({
                     isEdit: true,
                     manualMin: String(rec.durationMin),
