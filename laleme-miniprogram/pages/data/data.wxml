@@ -23,14 +23,14 @@
         </view>
     </view>
 
-    <!-- 云端 -->
-    <block wx:if="{{cloudOn}}">
+    <!-- 云端：关掉同步后入口也要在，否则「随时删除云端数据」的承诺无法兑现 -->
+    <block wx:if="{{cloudOn || cloudEver}}">
         <view class="sec-title">云端</view>
         <view class="sec-card">
             <view class="row" bindtap="purgeCloud">
                 <view class="row-main">
                     <view class="row-title danger">删除云端数据</view>
-                    <view class="row-sub">只删服务器上的备份，本机记录不受影响</view>
+                    <view class="row-sub">{{cloudOn ? '只删服务器上的备份，本机记录不受影响' : '云同步已关闭，仍可清除此前上传的备份'}}</view>
                 </view>
                 <view class="row-arrow">›</view>
             </view>

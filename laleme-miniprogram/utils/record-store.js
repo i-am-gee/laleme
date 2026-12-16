@@ -87,7 +87,8 @@ function createRecordStore() {
                     smell: row.smell === undefined ? current.smell : row.smell,
                     aux: row.aux === undefined ? current.aux : row.aux,
                     createdAt: current.createdAt,
-                    updatedAt: Date.now(),
+                    // 版本严格递增：若记录本身带了「未来时间」，编辑后的版本必须更大，否则新编辑会被当成旧数据
+                    updatedAt: Math.max(Date.now(), (Number.isSafeInteger(current.updatedAt) ? current.updatedAt : 0) + 1),
                 };
                 items[index] = next;
                 writeRecords(items);
@@ -107,12 +108,23 @@ function createRecordStore() {
                 if (removed === 0) {
                     return { data: null, error: NOT_FOUND_OR_FORBIDDEN_ERROR };
                 }
-                writeRecords(filtered);
-                // 留一块墓碑：云端要靠它知道这条被删了，否则换机后旧记录会游回来
+                // 墓碑版本必须严格大于被删记录本身的版本，否则服务端的严格比较会把删除当成旧数据忽略
+                const target = items.filter(function (item) { return item.id === itemId; })[0] || {};
+                const baseVer = Number.isSafeInteger(target.updatedAt) ? target.updatedAt : 0;
+                const tombVersion = Math.max(Date.now(), baseVer + 1);
+                // 先落墓碑再删本地：墓碑写不进去就不删，避免「本地已删、云端还在」导致换机后记录游回来
+                const tomb = require('./sync.js').markDeleted(itemId, tombVersion);
                 try {
-                    require('./sync.js').markDeleted(itemId);
-                } catch (e) {
-                    // 同步模块不可用时不影响本地删除
+                    writeRecords(filtered);
+                } catch (err) {
+                    // 第二步失败：撤回刚写的墓碑，保持「本地还在 = 云端也该在」，不然这次删除会在下次同步时把云端删掉
+                    try {
+                        require('./sync.js').unmarkDeleted(tomb.id, tomb.updatedAt);
+                    } catch (e2) {
+                        // 撤销也失败：本地与墓碑状态不一致，明确告诉用户重试
+                        err.message = '删除未完成，请重试';
+                    }
+                    throw err;
                 }
                 return { data: { removed: removed }, error: null };
             });

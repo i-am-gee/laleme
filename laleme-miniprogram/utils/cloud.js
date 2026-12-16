@@ -16,6 +16,8 @@ const DEFAULTS = {
     token: '',              // 服务端签发的登录令牌
     lastSync: 0,
     cursor: 0,
+    seqCursor: 0,
+    seqCursorId: '',
 };
 
 // 旧版曾用 http://8.153.164.6 直连联调，这些设备要迁到正式域名，
