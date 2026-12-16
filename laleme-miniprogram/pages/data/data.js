@@ -12,6 +12,7 @@ Page({
     data: {
         xmas: false,
         cloudOn: false,
+        cloudEver: false,
         total: 0,
         pasteText: '',
         pasteOpen: false,
@@ -28,7 +29,11 @@ Page({
         this.setData({ xmas: theme.enabled() });
         this.refresh();
         const cfg = require('../../utils/cloud.js').readConfig();
-        this.setData({ cloudOn: !!(cfg.enabled && cfg.token) });
+        this.setData({
+            cloudOn: !!(cfg.enabled && cfg.token),
+            // 曾经上过云（还有 token 或有过同步记录）：即使关了同步也要留删除入口
+            cloudEver: !!(cfg.token || cfg.lastSync > 0),
+        });
     },
 
     // 删除云端数据：只清服务器上的副本，本机记录保留
@@ -48,9 +53,9 @@ Page({
                     .call('/api/account', 'DELETE')
                     .then(function () {
                         require('../../utils/sync.js').disable();
-                        require('../../utils/cloud.js').writeConfig({ token: '', cursor: 0, lastSync: 0 });
+                        require('../../utils/cloud.js').writeConfig({ token: '', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', lastSync: 0 });
                         wx.hideLoading();
-                        that.setData({ cloudOn: false });
+                        that.setData({ cloudOn: false, cloudEver: false });
                         wx.showToast({ title: '云端数据已删除', icon: 'success' });
                     })
                     .catch(function (err) {

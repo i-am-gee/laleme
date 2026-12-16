@@ -31,11 +31,16 @@ CREATE TABLE IF NOT EXISTS records (
   amount       TEXT,
   smell        TEXT,
   aux          TEXT,
+  seq          INTEGER NOT NULL DEFAULT 0,
   deleted      INTEGER NOT NULL DEFAULT 0,
   updated_at   INTEGER NOT NULL,
   UNIQUE (openid, client_id)
 );
 CREATE INDEX IF NOT EXISTS idx_records_pull ON records (openid, updated_at);
+CREATE TABLE IF NOT EXISTS seq_counters (
+  openid     TEXT PRIMARY KEY,
+  val        INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS friends (
   a          TEXT NOT NULL,
   b          TEXT NOT NULL,
@@ -103,10 +108,16 @@ const MYSQL_SCHEMA = [
     amount       VARCHAR(16) NULL,
     smell        VARCHAR(16) NULL,
     aux          VARCHAR(16) NULL,
+    seq          BIGINT NOT NULL DEFAULT 0,
     deleted      TINYINT NOT NULL DEFAULT 0,
     updated_at   BIGINT NOT NULL,
     UNIQUE KEY uk_openid_client (openid, client_id),
-    KEY idx_records_pull (openid, updated_at)
+    KEY idx_records_pull (openid, updated_at),
+    KEY idx_records_seq (openid, seq, client_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS seq_counters (
+    openid VARCHAR(64) PRIMARY KEY,
+    val    BIGINT NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS friends (
     a VARCHAR(64) NOT NULL,
@@ -166,6 +177,22 @@ async function createSqlite() {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SQLITE_SCHEMA);
 
+  // SQLite 轻量迁移：老文件缺列时补上（CREATE TABLE IF NOT EXISTS 不会动已有表）
+  const cols = db.prepare('PRAGMA table_info(records)').all().map((c) => c.name);
+  const addCols = [
+    ['amount', 'TEXT'], ['smell', 'TEXT'], ['aux', 'TEXT'], ['seq', 'INTEGER NOT NULL DEFAULT 0'],
+  ];
+  for (const [name, type] of addCols) {
+    if (!cols.includes(name)) {
+      db.exec(`ALTER TABLE records ADD COLUMN ${name} ${type}`);
+    }
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_records_seq ON records (openid, seq, client_id)');
+  // 计数器初始化/对齐：老库升级或曾有 seq 数据的库，从已有最大值继续，不让序号从 1 重来
+  db.exec(`INSERT INTO seq_counters (openid, val)
+    SELECT openid, MAX(seq) FROM records GROUP BY openid
+    ON CONFLICT(openid) DO UPDATE SET val = MAX(val, excluded.val)`);
+
   const norm = (sql) => sql.replace(/\s+/g, ' ').trim();
 
   return {
@@ -178,6 +205,22 @@ async function createSqlite() {
     },
     async run(sql, params = []) {
       return db.prepare(norm(sql)).run(...params);
+    },
+    async tx(fn) {
+      db.exec('BEGIN IMMEDIATE');
+      const q = {
+        all: async (sql, params = []) => db.prepare(norm(sql)).all(...params),
+        one: async (sql, params = []) => db.prepare(norm(sql)).get(...params) || null,
+        run: async (sql, params = []) => db.prepare(norm(sql)).run(...params),
+      };
+      try {
+        const out = await fn(q);
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch (e) { /* ignore */ }
+        throw err;
+      }
     },
     async close() {
       db.close();
@@ -212,6 +255,7 @@ async function createMysql() {
     { name: 'amount', ddl: 'ALTER TABLE records ADD COLUMN amount VARCHAR(16) NULL AFTER color' },
     { name: 'smell', ddl: 'ALTER TABLE records ADD COLUMN smell VARCHAR(16) NULL AFTER amount' },
     { name: 'aux', ddl: 'ALTER TABLE records ADD COLUMN aux VARCHAR(16) NULL AFTER smell' },
+    { name: 'seq', ddl: 'ALTER TABLE records ADD COLUMN seq BIGINT NOT NULL DEFAULT 0 AFTER aux' },
   ];
   for (const col of wantColumns) {
     const [rows] = await pool.query(
@@ -222,6 +266,17 @@ async function createMysql() {
       await pool.query(col.ddl);
     }
   }
+  // seq 索引：老库补列后补索引（重复建索引会报错，所以先查）
+  const [idx] = await pool.query(
+    "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'records' AND index_name = 'idx_records_seq'"
+  );
+  if (!idx.length) {
+    await pool.query('ALTER TABLE records ADD INDEX idx_records_seq (openid, seq, client_id)');
+  }
+  // 计数器初始化/对齐（同 SQLite 迁移）：从已有 seq 最大值继续
+  await pool.query(`INSERT INTO seq_counters (openid, val)
+    SELECT openid, MAX(seq) FROM records GROUP BY openid
+    ON DUPLICATE KEY UPDATE val = GREATEST(val, VALUES(val))`);
 
   return {
     driver: 'mysql',
@@ -236,6 +291,25 @@ async function createMysql() {
     async run(sql, params = []) {
       const [res] = await pool.execute(sql, params);
       return res;
+    },
+    async tx(fn) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const q = {
+          all: async (sql, params = []) => { const [rows] = await conn.execute(sql, params); return rows; },
+          one: async (sql, params = []) => { const [rows] = await conn.execute(sql, params); return rows[0] || null; },
+          run: async (sql, params = []) => { const [res] = await conn.execute(sql, params); return res; },
+        };
+        const out = await fn(q);
+        await conn.commit();
+        return out;
+      } catch (err) {
+        try { await conn.rollback(); } catch (e) { /* ignore */ }
+        throw err;
+      } finally {
+        conn.release();
+      }
     },
     async close() {
       await pool.end();
@@ -279,59 +353,92 @@ export async function openDb() {
     };
   };
 
-  // 幂等写入：同一 (openid, clientId) 只保留一条，updatedAt 大者胜
+  // 幂等写入：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜（相同版本重复推送不改任何字段、不换 seq）
+  // 序号由独立的用户级计数器分配（事务内完成），不随记录物理删除回退，也不受客户端时钟影响
   base.ensureRecord = async function ensureRecord(openid, rec) {
-    const id = randomUUID();
-    const params = [
-      id, openid, rec.clientId, rec.ts, rec.durationMin,
-      rec.bristol, rec.mood, rec.color,
-      rec.amount ?? null, rec.smell ?? null, rec.aux ?? null,
-      rec.deleted ? 1 : 0, rec.updatedAt,
-    ];
-    if (base.driver === 'mysql') {
-      await base.run(
-        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, deleted, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           ts = IF(VALUES(updated_at) >= updated_at, VALUES(ts), ts),
-           duration_min = IF(VALUES(updated_at) >= updated_at, VALUES(duration_min), duration_min),
-           bristol = IF(VALUES(updated_at) >= updated_at, VALUES(bristol), bristol),
-           mood = IF(VALUES(updated_at) >= updated_at, VALUES(mood), mood),
-           color = IF(VALUES(updated_at) >= updated_at, VALUES(color), color),
-           amount = IF(VALUES(updated_at) >= updated_at, VALUES(amount), amount),
-           smell = IF(VALUES(updated_at) >= updated_at, VALUES(smell), smell),
-           aux = IF(VALUES(updated_at) >= updated_at, VALUES(aux), aux),
-           deleted = IF(VALUES(updated_at) >= updated_at, VALUES(deleted), deleted),
-           updated_at = GREATEST(updated_at, VALUES(updated_at))`,
-        params
-      );
-    } else {
-      await base.run(
-        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, deleted, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (openid, client_id) DO UPDATE SET
-           ts = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.ts ELSE records.ts END,
-           duration_min = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.duration_min ELSE records.duration_min END,
-           bristol = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.bristol ELSE records.bristol END,
-           mood = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.mood ELSE records.mood END,
-           color = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.color ELSE records.color END,
-           amount = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.amount ELSE records.amount END,
-           smell = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.smell ELSE records.smell END,
-           aux = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.aux ELSE records.aux END,
-           deleted = CASE WHEN excluded.updated_at >= records.updated_at THEN excluded.deleted ELSE records.deleted END,
-           updated_at = MAX(records.updated_at, excluded.updated_at)`,
-        params
-      );
-    }
-    return base.one('SELECT * FROM records WHERE openid = ? AND client_id = ?', [openid, rec.clientId]);
+    return base.tx(async (q) => {
+      if (base.driver === 'mysql') {
+        await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON DUPLICATE KEY UPDATE val = val + 1', [openid]);
+      } else {
+        await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON CONFLICT (openid) DO UPDATE SET val = val + 1', [openid]);
+      }
+      const counter = await q.one('SELECT val FROM seq_counters WHERE openid = ?', [openid]);
+      const seq = Number(counter ? counter.val : 1);
+      const id = randomUUID();
+      const params = [
+        id, openid, rec.clientId, rec.ts, rec.durationMin, rec.bristol, rec.mood, rec.color,
+        rec.amount ?? null, rec.smell ?? null, rec.aux ?? null, seq,
+        rec.deleted ? 1 : 0, rec.updatedAt,
+      ];
+      if (base.driver === 'mysql') {
+        await q.run(
+          `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             ts = IF(VALUES(updated_at) > updated_at, VALUES(ts), ts),
+             duration_min = IF(VALUES(updated_at) > updated_at, VALUES(duration_min), duration_min),
+             bristol = IF(VALUES(updated_at) > updated_at, VALUES(bristol), bristol),
+             mood = IF(VALUES(updated_at) > updated_at, VALUES(mood), mood),
+             color = IF(VALUES(updated_at) > updated_at, VALUES(color), color),
+             amount = IF(VALUES(updated_at) > updated_at, VALUES(amount), amount),
+             smell = IF(VALUES(updated_at) > updated_at, VALUES(smell), smell),
+             aux = IF(VALUES(updated_at) > updated_at, VALUES(aux), aux),
+             seq = IF(VALUES(updated_at) > updated_at, VALUES(seq), seq),
+             deleted = IF(VALUES(updated_at) > updated_at, VALUES(deleted), deleted),
+             updated_at = GREATEST(updated_at, VALUES(updated_at))`,
+          params
+        );
+      } else {
+        await q.run(
+          `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (openid, client_id) DO UPDATE SET
+             ts = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.ts ELSE records.ts END,
+             duration_min = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.duration_min ELSE records.duration_min END,
+             bristol = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.bristol ELSE records.bristol END,
+             mood = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.mood ELSE records.mood END,
+             color = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.color ELSE records.color END,
+             amount = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.amount ELSE records.amount END,
+             smell = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.smell ELSE records.smell END,
+             aux = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.aux ELSE records.aux END,
+             seq = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.seq ELSE records.seq END,
+             deleted = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.deleted ELSE records.deleted END,
+             updated_at = MAX(records.updated_at, excluded.updated_at)`,
+          params
+        );
+      }
+      return q.one('SELECT * FROM records WHERE openid = ? AND client_id = ?', [openid, rec.clientId]);
+    });
   };
 
-  base.pullRecords = async function pullRecords(openid, since, limit) {
+  // 增量拉取（按服务端变更序号 seq，不依赖客户端时钟）：游标是 (seq, client_id)
+  base.pullRecordsSeq = async function pullRecordsSeq(openid, sinceSeq, sinceId, limit) {
+    return base.all(
+      `SELECT client_id, seq, ts, duration_min, bristol, mood, color, amount, smell, aux, deleted, updated_at
+       FROM records WHERE openid = ?
+         AND (seq > ? OR (seq = ? AND client_id > ?))
+       ORDER BY seq ASC, client_id ASC LIMIT ?`,
+      [openid, sinceSeq, sinceSeq, sinceId, limit]
+    );
+  };
+
+  // 增量拉取（旧接口兼容）：游标是 (updated_at, client_id) 复合键
+  // sinceId 为 null 时走旧语义（仅 updated_at > since），兼容老客户端
+  base.pullRecords = async function pullRecords(openid, since, sinceId, limit) {
+    if (sinceId === null || sinceId === undefined) {
+      return base.all(
+        `SELECT client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, deleted, updated_at
+         FROM records WHERE openid = ? AND updated_at > ?
+         ORDER BY updated_at ASC, client_id ASC LIMIT ?`,
+        [openid, since, limit]
+      );
+    }
     return base.all(
       `SELECT client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, deleted, updated_at
-       FROM records WHERE openid = ? AND updated_at > ?
-       ORDER BY updated_at ASC LIMIT ?`,
-      [openid, since, limit]
+       FROM records WHERE openid = ?
+         AND (updated_at > ? OR (updated_at = ? AND client_id > ?))
+       ORDER BY updated_at ASC, client_id ASC LIMIT ?`,
+      [openid, since, since, sinceId, limit]
     );
   };
 

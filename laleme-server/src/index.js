@@ -115,7 +115,14 @@ function normalizeRecord(raw) {
   const clientId = String(raw.clientId || '').trim();
   const ts = Number(raw.ts);
   const durationMin = Number(raw.durationMin);
-  const updatedAt = Number(raw.updatedAt || Date.now());
+  // 版本时间只做合法性归一：非数字类型、非有限数、非正数按服务器时间落。
+  // 不再把「未来时间」钳到 now —— 游标已改用服务端 seq，未来时间戳不会卡住同步；
+  // 若钳到 now，同一条未来时间戳记录每次重推都会得到新版本，反复换 seq。
+  let updatedAt = typeof raw.updatedAt === 'number' ? Math.floor(raw.updatedAt) : NaN;
+  // 必须是安全整数：超出 2^53 的数值 +1 不变，墓碑无法保证严格大于原版本；也防超数据库整数范围
+  if (!Number.isSafeInteger(updatedAt) || updatedAt <= 0) {
+    updatedAt = Date.now();
+  }
   if (!clientId || clientId.length > 64) {
     return null;
   }
@@ -453,10 +460,42 @@ async function handle(req, res) {
   }
 
   if (path === '/api/sync/pull' && req.method === 'GET') {
-    const since = Number(url.searchParams.get('since') || 0);
     const rawLimit = Number(url.searchParams.get('limit') || 200);
     const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? rawLimit : 200));
-    const rows = await db.pullRecords(openid, since, limit);
+
+    // 新客户端：按服务端单调序号 seq 增量拉取，和客户端时钟无关
+    if (url.searchParams.has('sinceSeq')) {
+      const sinceSeq = Number(url.searchParams.get('sinceSeq') || 0);
+      const sinceSeqId = String(url.searchParams.get('sinceSeqId') || '');
+      const rows = await db.pullRecordsSeq(openid, Number.isFinite(sinceSeq) ? sinceSeq : 0, sinceSeqId, limit);
+      const records = rows.map((r) => ({
+        clientId: r.client_id,
+        seq: Number(r.seq),
+        ts: Number(r.ts),
+        durationMin: Number(r.duration_min),
+        bristol: r.bristol === null ? null : Number(r.bristol),
+        mood: r.mood,
+        color: r.color,
+        amount: r.amount ?? null,
+        smell: r.smell ?? null,
+        aux: r.aux ?? null,
+        deleted: !!r.deleted,
+        updatedAt: Number(r.updated_at),
+      }));
+      const last = records[records.length - 1];
+      send(res, 200, {
+        records,
+        seqCursor: last ? last.seq : sinceSeq,
+        seqCursorId: last ? last.clientId : sinceSeqId,
+        hasMore: records.length === limit,
+      });
+      return;
+    }
+
+    const since = Number(url.searchParams.get('since') || 0);
+    // 带 sinceId 的新客户端走 (updated_at, client_id) 复合游标；不带参数的老客户端维持旧语义
+    const sinceId = url.searchParams.has('sinceId') ? String(url.searchParams.get('sinceId') || '') : null;
+    const rows = await db.pullRecords(openid, since, sinceId, limit);
     const records = rows.map((r) => ({
       clientId: r.client_id,
       ts: Number(r.ts),
@@ -470,9 +509,11 @@ async function handle(req, res) {
       deleted: !!r.deleted,
       updatedAt: Number(r.updated_at),
     }));
+    const last = records[records.length - 1];
     send(res, 200, {
       records,
-      cursor: records.length ? records[records.length - 1].updatedAt : since,
+      cursor: last ? last.updatedAt : since,
+      cursorId: last ? last.clientId : (sinceId || ''),
       hasMore: records.length === limit,
     });
     return;

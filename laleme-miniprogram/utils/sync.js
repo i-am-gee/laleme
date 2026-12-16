@@ -27,10 +27,20 @@ function writeTombstones(list) {
 }
 
 // 记录删除时留一块墓碑，等同步把它送到云端
-function markDeleted(id) {
+// 撤销一条墓碑（本地删除第二步失败时回滚用）
+function unmarkDeleted(id, updatedAt) {
+    const rest = readTombstones().filter(function (t) {
+        return !(t.id === id && t.updatedAt === updatedAt);
+    });
+    writeTombstones(rest);
+}
+
+function markDeleted(id, version) {
     const list = readTombstones();
-    list.push({ id: id, updatedAt: Date.now() });
+    const tomb = { id: id, updatedAt: version || Date.now() };
+    list.push(tomb);
     writeTombstones(list);
+    return tomb;
 }
 
 function toRemote(rec) {
@@ -71,10 +81,17 @@ function pushAll() {
         return chain.then(function () {
             return cloud.call('/api/sync/push', 'POST', { records: chunk }).then(function (res) {
                 pushed += (res.accepted || []).length;
-                // 已被云端接受的墓碑可以清掉，没接受的下次再试
+                // 只清「本次快照里上传过的墓碑」：按 (id, updatedAt) 同时匹配。
+                // 否则请求在途期间新产生的同名墓碑（用户刚删除）会被这次普通记录的 accepted 误清。
                 const acceptedIds = new Set(res.accepted || []);
+                const sentTombs = new Map();
+                chunk.forEach(function (c) {
+                    if (c.deleted) {
+                        sentTombs.set(c.clientId, c.updatedAt);
+                    }
+                });
                 const rest = readTombstones().filter(function (t) {
-                    return !acceptedIds.has(t.id);
+                    return !(acceptedIds.has(t.id) && sentTombs.has(t.id) && sentTombs.get(t.id) === t.updatedAt);
                 });
                 writeTombstones(rest);
             });
@@ -92,6 +109,13 @@ function mergeRemote(rows) {
     local.forEach(function (r) {
         byId.set(r.id, r);
     });
+    // 本地还没上传的墓碑：远端版本不高于它时，不允许把刚删掉的记录又合并回来
+    const tombAt = new Map();
+    readTombstones().forEach(function (t) {
+        if (t && t.id) {
+            tombAt.set(t.id, Math.max(tombAt.get(t.id) || 0, t.updatedAt || 0));
+        }
+    });
     let added = 0;
     let updated = 0;
     let removed = 0;
@@ -99,13 +123,17 @@ function mergeRemote(rows) {
     rows.forEach(function (row) {
         const cur = byId.get(row.clientId);
         if (row.deleted) {
-            if (cur) {
+            // 删除同样看版本：本地在删除之后的新编辑不能被一条旧删除抹掉（更新分支本来就在比 updatedAt）
+            if (cur && row.updatedAt >= (cur.updatedAt || 0)) {
                 byId.delete(row.clientId);
                 removed += 1;
             }
             return;
         }
         if (!cur) {
+            if ((tombAt.get(row.clientId) || 0) >= row.updatedAt) {
+                return;
+            }
             byId.set(row.clientId, {
                 id: row.clientId,
                 timestamp: row.ts,
@@ -146,23 +174,100 @@ function mergeRemote(rows) {
 }
 
 function pullAll() {
-    let cursor = cloud.readConfig().cursor || 0;
+    const cfg = cloud.readConfig();
+    // 新协议：服务端分配的变更序号 (seqCursor, seqCursorId)，和客户端时钟无关
+    let seqCursor = cfg.seqCursor || 0;
+    let seqCursorId = cfg.seqCursorId || '';
+    // 旧协议：updatedAt 复合游标（服务端未升级时回退用）
+    let legacyCursor = cfg.cursor || 0;
+    let legacyCursorId = cfg.cursorId || '';
     const rows = [];
-    function step() {
-        return cloud.call('/api/sync/pull?since=' + cursor + '&limit=' + BATCH, 'GET').then(function (res) {
-            (res.records || []).forEach(function (r) {
-                rows.push(r);
-            });
-            cursor = res.cursor || cursor;
+    const seenSeq = new Set();
+    const seenLegacy = new Set();
+    let mode = 'seq';
+
+    // 游标校验（每页都调，含末页）：
+    //   1) 任何页不得倒退；2) 有数据的页必须严格推进（字典序）且不得循环访问；
+    //   3) 空页允许保持原游标；空页还有 hasMore 说明服务端不动了 → 中止防死循环
+    function checkCursor(prevSeq, prevId, nextSeq, nextId, recCount, hasMore, visited, label) {
+        const nextIdStr = String(nextId);
+        if (nextSeq < prevSeq || (nextSeq === prevSeq && nextIdStr < String(prevId))) {
+            throw new Error('同步游标倒退（' + label + '），已中止本次拉取');
+        }
+        const advanced = nextSeq > prevSeq || (nextSeq === prevSeq && nextIdStr > String(prevId));
+        if (recCount > 0) {
+            if (!advanced) {
+                throw new Error('同步游标未推进（' + label + '），已中止本次拉取');
+            }
+            const key = nextSeq + '|' + nextIdStr;
+            if (visited.has(key)) {
+                throw new Error('同步分页出现循环（' + label + '），已中止本次拉取');
+            }
+            visited.add(key);
+            return;
+        }
+        if (hasMore && !advanced) {
+            throw new Error('同步游标未推进（' + label + '），已中止本次拉取');
+        }
+    }
+
+    function stepSeq() {
+        const url = '/api/sync/pull?sinceSeq=' + seqCursor
+            + '&sinceSeqId=' + encodeURIComponent(seqCursorId)
+            + '&limit=' + BATCH;
+        return cloud.call(url, 'GET').then(function (res) {
+            // 服务端还不认识 sinceSeq（旧版服务端）：改走 since/cursor 分页。
+            // 已收的行作废重来，避免把旧协议下「按 since=0 拉的第一页」混进来。
+            if (res.seqCursor === undefined) {
+                mode = 'legacy';
+                rows.length = 0;
+                return stepLegacy();
+            }
+            const prevSeq = seqCursor;
+            const prevId = String(seqCursorId);
+            if (typeof res.seqCursor === 'number') seqCursor = res.seqCursor;
+            if (res.seqCursorId !== undefined) seqCursorId = String(res.seqCursorId);
+            const pageRows = res.records || [];
+            // 校验先于入队与状态更新：异常响应不合并、不落盘游标、不更新 lastSync
+            checkCursor(prevSeq, prevId, seqCursor, seqCursorId, pageRows.length, !!res.hasMore, seenSeq, 'serverseq');
+            pageRows.forEach(function (r) { rows.push(r); });
             if (res.hasMore) {
-                return step();
+                return stepSeq();
             }
             return null;
         });
     }
-    return step().then(function () {
+
+    function stepLegacy() {
+        const url = '/api/sync/pull?since=' + legacyCursor
+            + '&sinceId=' + encodeURIComponent(legacyCursorId)
+            + '&limit=' + BATCH;
+        return cloud.call(url, 'GET').then(function (res) {
+            const prevSeq = legacyCursor;
+            const prevId = String(legacyCursorId);
+            if (typeof res.cursor === 'number') legacyCursor = res.cursor;
+            if (res.cursorId !== undefined) legacyCursorId = String(res.cursorId);
+            const pageRows = res.records || [];
+            checkCursor(prevSeq, prevId, legacyCursor, legacyCursorId, pageRows.length, !!res.hasMore, seenLegacy, 'legacy');
+            pageRows.forEach(function (r) { rows.push(r); });
+            if (res.hasMore) {
+                return stepLegacy();
+            }
+            return null;
+        });
+    }
+
+    return stepSeq().then(function () {
         const stat = mergeRemote(rows);
-        cloud.writeConfig({ cursor: cursor, lastSync: Date.now() });
+        const patch = { lastSync: Date.now() };
+        if (mode === 'seq') {
+            patch.seqCursor = seqCursor;
+            patch.seqCursorId = seqCursorId;
+        } else {
+            patch.cursor = legacyCursor;
+            patch.cursorId = legacyCursorId;
+        }
+        cloud.writeConfig(patch);
         return Object.assign({ pulled: rows.length }, stat);
     });
 }
@@ -198,11 +303,34 @@ function syncNow() {
 
 // 首次开启：登录换令牌 → 把本地全部推上去 → 再拉一次（合并其他设备的数据）
 function enable(profile) {
-    cloud.writeConfig({ enabled: true, cursor: 0, token: '' });
-    return cloud.login(profile || {}).then(function (res) {
-        return syncNow().then(function (stat) {
-            return { profile: res.profile, recordCount: res.recordCount, stat: stat };
+    let prev = null;
+    return Promise.resolve().then(function () {
+        prev = cloud.readConfig();
+        cloud.writeConfig({ enabled: true, cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
+        return cloud.login(profile || {}).then(function (res) {
+            return syncNow().then(function (stat) {
+                return { profile: res.profile, recordCount: res.recordCount, stat: stat };
+            });
         });
+    }).catch(function (err) {
+        // 开启失败回滚 enabled/游标：否则界面显示已关闭，后台仍带着 enabled=true 继续同步。
+        // token 保留 login 已拿到的那个：请求可能已到过服务器，留住它才能继续「删除云端数据」。
+        // 回滚自身失败不再覆盖原始错误（temp 抛什么就报什么）
+        try {
+            if (prev) {
+                const cur = cloud.readConfig();
+                cloud.writeConfig({
+                    enabled: prev.enabled,
+                    cursor: prev.cursor,
+                    cursorId: prev.cursorId || '',
+                    seqCursor: prev.seqCursor || 0,
+                    seqCursorId: prev.seqCursorId || '',
+                    token: cur.token || prev.token || '',
+                    lastSync: prev.lastSync,
+                });
+            }
+        } catch (e2) { /* ignore */ }
+        throw err;
     });
 }
 
@@ -214,6 +342,7 @@ function disable() {
 module.exports = {
     enable: enable,
     disable: disable,
+    unmarkDeleted: unmarkDeleted,
     syncNow: syncNow,
     pushAll: pushAll,
     pullAll: pullAll,
