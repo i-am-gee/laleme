@@ -5,6 +5,9 @@
             <view class="nav-title">拉了么</view>
             <view class="nav-sub">{{dateText}} · <text class="nav-state {{statusClass}}">{{statusSub}}</text></view>
         </view>
+        <view class="nav-squat" hover-class="nav-squat-hover" bindtap="goSquat">
+            <text class="nav-squat-dot"></text>一起蹲
+        </view>
     </view>
 
     <!-- 好友挑战横幅 -->

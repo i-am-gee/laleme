@@ -1,0 +1,177 @@
+<view class="page {{xmas ? 'xmas' : ''}}">
+    <view class="nav-bar" style="padding-top: {{navTop}}px;">
+        <view class="nav-back" hover-class="nav-back-hover" bindtap="goBack">
+            <view class="nav-back-arrow"></view>
+        </view>
+        <view class="nav-title">蹲坑现场</view>
+        <view class="nav-live" wx:if="{{cloudEnabled && joined}}">
+            <text class="nav-live-dot"></text>{{squatActiveCount}} 人正在蹲
+        </view>
+    </view>
+
+    <block wx:if="{{!cloudEnabled}}">
+        <view class="state-card">
+            <view class="state-badge">云同步已关闭</view>
+            <view class="state-title">蹲坑现场还没开门</view>
+            <view class="state-desc">开启云同步后，才能和其他人一起蹲、互递好运签。你的记录仍只属于你自己。</view>
+            <view class="state-btn" bindtap="goMe">去开启云同步</view>
+        </view>
+    </block>
+
+    <block wx:elif="{{!ready}}">
+        <view class="state-card">
+            <view class="state-desc">正在探头看看现场…</view>
+        </view>
+    </block>
+
+    <block wx:elif="{{boardError}}">
+        <view class="state-card">
+            <view class="state-title">现场暂时打不开</view>
+            <view class="state-desc">可能是网络开了个小差，稍后再试一次。</view>
+            <view class="state-btn" bindtap="onBoardRetry">重新探头</view>
+        </view>
+    </block>
+
+    <block wx:elif="{{!joined}}">
+        <view class="state-card">
+            <view class="state-badge">仅 PK 榜成员可参与</view>
+            <view class="state-title">想一起蹲？先上 PK 榜</view>
+            <view class="state-desc">加入 PK 榜后，榜上的小伙伴都会出现在蹲坑现场。这里只展示昵称、段位和蹲坑状态，便便的形状颜色只有你自己知道。</view>
+            <view class="state-btn" bindtap="goPk">去 PK 榜加入</view>
+        </view>
+    </block>
+
+    <block wx:else>
+        <view class="scene-head">
+            <view class="scene-title">今日已递出 {{squatTodayCheers}} 张好运签</view>
+            <view class="scene-sub">有人正在努力，有人刚收工，也有人只是在岸边观望。</view>
+        </view>
+
+        <block wx:if="{{squatLoading && !squatList.length}}">
+            <view class="state-card">
+                <view class="state-desc">正在探头看看现场…</view>
+            </view>
+        </block>
+        <block wx:elif="{{squatError && !squatList.length}}">
+            <view class="state-card">
+                <view class="state-title">现场暂时打不开</view>
+                <view class="state-desc">{{squatError}}</view>
+                <view class="state-btn" bindtap="onSquatRetry">再试一次</view>
+            </view>
+        </block>
+        <block wx:else>
+            <view class="stalls">
+                <view class="stall {{item.isMe ? 'mine' : ''}} {{item.statusClass}}" wx:for="{{squatList}}" wx:key="memberId">
+                    <view class="stall-top">
+                        <view class="stall-avatar-wrap {{item.statusClass}}">
+                            <image class="stall-avatar" src="{{item.tierIcon}}" mode="aspectFit" />
+                            <view class="stall-steam" wx:if="{{item.statusClass === 'active'}}">
+                                <text class="steam s1">~</text>
+                                <text class="steam s2">~</text>
+                                <text class="steam s3">~</text>
+                            </view>
+                        </view>
+                        <view class="stall-info">
+                            <view class="stall-name">
+                                <text class="stall-nick">{{item.nick}}</text>
+                                <text class="stall-tag" wx:if="{{item.isMe}}">我的坑</text>
+                            </view>
+                            <view class="stall-status">
+                                <text class="squat-dot" wx:if="{{item.statusClass === 'active'}}"></text>{{item.statusText}}
+                            </view>
+                        </view>
+                    </view>
+                    <view class="stall-action">
+                        <block wx:if="{{item.actionType === 'open'}}">
+                            <view class="stall-btn primary" data-index="{{index}}" bindtap="onSquatOpen">开蹲</view>
+                        </block>
+                        <block wx:elif="{{item.actionType === 'me-active'}}">
+                            <view class="stall-actions">
+                                <view class="stall-btn" data-index="{{index}}" bindtap="onSquatToggle">{{item.hidden ? '公开' : '隐身'}}</view>
+                                <view class="stall-btn primary" data-index="{{index}}" bindtap="onSquatEnd">收工</view>
+                            </view>
+                        </block>
+                        <block wx:else>
+                            <view class="stall-btn {{item.disabled ? 'off' : (item.state === 'ACTIVE' ? 'primary' : '')}}" data-index="{{index}}" bindtap="onCheerTap">{{item.actionText}}</view>
+                        </block>
+                    </view>
+                </view>
+            </view>
+            <view class="squat-err-tip" wx:if="{{squatError && squatList.length}}">
+                <text>暂时看不到实时状态</text>
+                <text class="squat-retry-link" bindtap="onSquatRetry">重试</text>
+            </view>
+            <view class="scene-foot">只看昵称、段位和蹲坑状态，便便的秘密只有你自己知道。</view>
+        </block>
+    </block>
+</view>
+
+<!-- 首次开蹲隐私说明 -->
+<view class="squat-mask" wx:if="{{squatConsent}}" bindtap="closeConsent">
+    <view class="squat-dialog" catchtap="noop">
+        <view class="sq-dialog-title">要占个坑吗？</view>
+        <view class="sq-dialog-body">占坑后，PK 榜的小伙伴会看到你正在蹲和计时，还能给你递好运签。可以随时隐身、随时收工；便便的形状、颜色和感受，始终只有你自己知道。\n\n一坑最长 60 分钟。结束后由你决定要不要记进健康档案，绝不偷偷替你打卡。</view>
+        <view class="sq-dialog-actions">
+            <view class="sq-action primary" bindtap="onConsentPublic">光明正大蹲</view>
+            <view class="sq-action" bindtap="onConsentHidden">偷偷蹲（隐身）</view>
+        </view>
+        <view class="sq-dialog-cancel" bindtap="closeConsent">再等等</view>
+    </view>
+</view>
+
+<!-- 抽好运签 -->
+<view class="sheet-mask squat-sheet-mask" wx:if="{{cheerSheet}}" bindtap="closeCheer">
+    <view class="sheet" catchtap="noop">
+        <view class="sheet-title">给 {{cheerTarget.nick}} 抽支好运签</view>
+        <view class="sheet-desc">{{cheerTarget.statusText}} · 选一张签，给 TA 递过去</view>
+        <view class="sq-cheer-grid">
+            <view
+                class="sq-cheer-chip {{item.selected ? 'on' : ''}}"
+                wx:for="{{cheerOptions}}"
+                wx:key="code"
+                data-code="{{item.code}}"
+                bindtap="onPickCheer"
+            >
+                <view class="sq-cheer-tag">{{item.tag}}</view>
+                <view class="sq-cheer-label">{{item.label}}</view>
+            </view>
+        </view>
+        <view class="sheet-btn {{cheerCode ? '' : 'off'}}" bindtap="onSendCheer">{{cheerSending ? '签正在飞…' : '递出好运签'}}</view>
+        <view class="sq-cheer-note">每人每日 3 张 · 同一人隔 60 秒 · 只送预设好运签</view>
+        <view class="sheet-cancel" bindtap="closeCheer">收起来</view>
+    </view>
+</view>
+
+<!-- 顺畅收工小结 -->
+<view class="sheet-mask squat-sheet-mask" wx:if="{{summarySheet}}" catchtap="noop">
+    <view class="sheet" catchtap="noop">
+        <view class="sq-sum-head">
+            <view>
+                <view class="sheet-title">顺畅收工</view>
+                <view class="sheet-desc">本次奋战 {{summary.timeText}} · 收到 {{summary.cheerCount}} 张好运签</view>
+            </view>
+            <view class="sq-sum-tag">已下线</view>
+        </view>
+        <view class="sq-pending" wx:if="{{summary.pendingEnd}}">已停止本机计时，正在确认下线，联网后自动重试</view>
+        <view class="sq-wall" wx:if="{{summary.wall.length}}">
+            <view class="sq-wall-title">好运签墙</view>
+            <view class="sq-wall-row" wx:for="{{summary.wall}}" wx:key="id">
+                <image class="sq-wall-icon" src="{{item.icon}}" mode="aspectFit" />
+                <text class="sq-wall-nick">{{item.nick}}</text>
+                <text class="sq-wall-label">{{item.label}}</text>
+            </view>
+        </view>
+        <view class="sq-wall-empty" wx:else>这次很安静，先给自己点个赞。</view>
+        <view class="sheet-btn" bindtap="onSummarySave">保存为记录</view>
+        <view class="sheet-btn ghost" bindtap="onSummaryDiscard">不保存，直接收工</view>
+    </view>
+</view>
+
+<!-- 好运签飞出反馈 -->
+<view class="wish-flight" wx:if="{{wishFlight.show}}">
+    <view class="wish-flight-card">
+        <view class="wish-flight-tag">好运签已递出</view>
+        <view class="wish-flight-label">{{wishFlight.label}}</view>
+        <view class="wish-flight-to">给 {{wishFlight.nick}}</view>
+    </view>
+</view>
