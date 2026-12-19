@@ -888,6 +888,9 @@ Component({
                     }
                     wx.showToast({ title: '记录已更新', icon: 'success' });
                     that.clearDraft();
+                    // 本地写入后立刻补推云端：PK 榜页面读的是服务端数据，
+                    // 只等冷启动/回前台同步会让刚打的卡短暂显示成「今天还未打卡」
+                    require('../../utils/sync.js').syncAfterWrite().catch(function () {});
                     that.triggerEvent('saved', { mode: 'update' });
                 });
                 return;
@@ -914,6 +917,7 @@ Component({
                     }
                 }
                 that.clearDraft();
+                require('../../utils/sync.js').syncAfterWrite().catch(function () {});
                 that.triggerEvent('saved', { mode: 'create' });
 
             });
@@ -938,6 +942,7 @@ Component({
                             return;
                         }
                         wx.showToast({ title: '已删除', icon: 'success' });
+                        require('../../utils/sync.js').syncAfterWrite().catch(function () {});
                         that.triggerEvent('deleted');
                     });
                 },

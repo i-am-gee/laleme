@@ -284,6 +284,7 @@ Page({
                         return;
                     }
                     wx.showToast({ title: '已删除', icon: 'success' });
+                    require('../../utils/sync.js').syncAfterWrite().catch(function () {});
                     that.refresh();
                 });
             },

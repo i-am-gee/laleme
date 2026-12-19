@@ -268,6 +268,7 @@ Page({
         const finish = function (added, skipped) {
             if (added > 0) {
                 haptics.tap();
+                require('../../utils/sync.js').syncAfterWrite().catch(function () {});
             }
             that.setData({
                 pasteText: '',

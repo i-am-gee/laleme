@@ -113,6 +113,7 @@ App({
                     return;
                 }
                 wx.setStorageSync('laleme_celebrate_flag', Date.now());
+                require('./utils/sync.js').syncAfterWrite().catch(function () {});
                 wx.showToast({
                     title: '计时超过 1 小时，已按 ' + durationMin + ' 分钟记下',
                     icon: 'none',
