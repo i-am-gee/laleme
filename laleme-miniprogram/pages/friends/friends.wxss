@@ -781,3 +781,236 @@
     color: var(--label-2);
     margin-top: var(--sp-2);
 }
+
+/* ---------- 蹲坑现场：趣味化头部与动态 ---------- */
+.squat-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    margin-bottom: var(--sp-2);
+}
+
+.squat-head-left {
+    flex: 1;
+    min-width: 0;
+}
+
+.squat-title {
+    font-size: var(--t-headline);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.squat-tagline {
+    margin-top: 4rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.squat-live {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    padding: 8rpx 18rpx;
+    border-radius: var(--r-full);
+    background: var(--tint-soft);
+    color: var(--tint-strong);
+    font-size: var(--t-caption);
+    font-weight: 600;
+}
+
+.squat-live-dot {
+    width: 12rpx;
+    height: 12rpx;
+    border-radius: 50%;
+    background: var(--tint);
+    animation: livePulse 1.6s ease-in-out infinite;
+}
+
+.squat-avatar-wrap {
+    position: relative;
+    flex: none;
+    width: 68rpx;
+    height: 68rpx;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.squat-avatar-wrap.active {
+    background: var(--tint-soft);
+}
+
+.squat-avatar-wrap .squat-tier {
+    width: 56rpx;
+    height: 56rpx;
+}
+
+.squat-steam {
+    position: absolute;
+    top: -18rpx;
+    left: 50%;
+    width: 56rpx;
+    height: 36rpx;
+    margin-left: -28rpx;
+    pointer-events: none;
+}
+
+.steam {
+    position: absolute;
+    bottom: 0;
+    font-size: 22rpx;
+    line-height: 1;
+    color: var(--tint);
+    opacity: 0;
+    animation: steamRise 1.7s ease-out infinite;
+}
+
+.steam.s1 {
+    left: 8rpx;
+    animation-delay: 0s;
+}
+
+.steam.s2 {
+    left: 24rpx;
+    animation-delay: 0.55s;
+}
+
+.steam.s3 {
+    left: 40rpx;
+    animation-delay: 1.05s;
+}
+
+.squat-dot {
+    display: inline-block;
+    width: 10rpx;
+    height: 10rpx;
+    margin-right: 8rpx;
+    border-radius: 50%;
+    background: var(--tint);
+    vertical-align: middle;
+    animation: livePulse 1.4s ease-in-out infinite;
+}
+
+.squat-row.active .squat-nick {
+    color: var(--tint-strong);
+    font-weight: 600;
+}
+
+/* ---------- 好运签：签文卡片 ---------- */
+.sq-cheer-chip {
+    flex-direction: column;
+    height: 118rpx;
+    gap: 4rpx;
+    transition: transform 0.16s var(--ease-spring);
+}
+
+.sq-cheer-chip.on {
+    transform: rotate(-1deg) scale(1.02);
+}
+
+.sq-cheer-tag {
+    font-size: var(--t-caption2);
+    color: var(--label-3);
+    line-height: 1.2;
+}
+
+.sq-cheer-chip.on .sq-cheer-tag {
+    color: var(--tint-strong);
+    opacity: 0.75;
+}
+
+.sq-cheer-label {
+    font-size: var(--t-subhead);
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+/* ---------- 递签飞出反馈 ---------- */
+.wish-flight {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.wish-flight-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6rpx;
+    padding: var(--sp-4) var(--sp-5);
+    border-radius: var(--r-lg);
+    background: var(--bg-card);
+    box-shadow: 0 16rpx 48rpx rgba(60, 58, 55, 0.16);
+    animation: wishFly 1.5s ease forwards;
+}
+
+.wish-flight-tag {
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.wish-flight-label {
+    font-size: var(--t-title3);
+    font-weight: 600;
+    color: var(--tint-strong);
+}
+
+.wish-flight-to {
+    font-size: var(--t-caption);
+    color: var(--label-2);
+}
+
+@keyframes livePulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.35;
+        transform: scale(0.7);
+    }
+}
+
+@keyframes steamRise {
+    0% {
+        opacity: 0;
+        transform: translateY(8rpx) scale(0.8);
+    }
+    35% {
+        opacity: 0.75;
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-22rpx) scale(1.15);
+    }
+}
+
+@keyframes wishFly {
+    0% {
+        opacity: 0;
+        transform: translateY(28rpx) scale(0.9);
+    }
+    18% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+    75% {
+        opacity: 1;
+        transform: translateY(-12rpx) scale(1);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-44rpx) scale(0.98);
+    }
+}

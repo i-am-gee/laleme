@@ -13,12 +13,12 @@ const JOINED_KEY = 'laleme_pk_joined';
 const SAVED_PREFIX = 'laleme_squat_saved_';
 
 const CHEER_OPTIONS = [
-    { code: 'FLOW', label: '一泻千里' },
-    { code: 'SMOOTH', label: '顺顺利利' },
-    { code: 'BREEZE', label: '通畅如风' },
-    { code: 'WATER', label: '多喝热水' },
-    { code: 'REST', label: '别蹲太久' },
-    { code: 'RELIEF', label: '早日脱离苦海' },
+    { code: 'FLOW', label: '一泻千里', tag: '畅通上上签' },
+    { code: 'SMOOTH', label: '顺顺利利', tag: '平安上上签' },
+    { code: 'BREEZE', label: '通畅如风', tag: '轻盈上上签' },
+    { code: 'WATER', label: '多喝热水', tag: '养生上上签' },
+    { code: 'REST', label: '别蹲太久', tag: '护菊上上签' },
+    { code: 'RELIEF', label: '早日脱离苦海', tag: '解脱上上签' },
 ];
 const CHEER_LABEL = {};
 CHEER_OPTIONS.forEach(function (o) { CHEER_LABEL[o.code] = o.label; });
@@ -434,9 +434,9 @@ function showCheerToast(items) {
     let text;
     if (items.length === 1) {
         const it = items[0];
-        text = (it.nick || '拉友') + ' 为你加油：' + cheerLabel(it.code);
+        text = (it.nick || '拉友') + ' 递来好运签：' + cheerLabel(it.code);
     } else {
-        text = '收到 ' + items.length + ' 条祈愿';
+        text = '叮！收到 ' + items.length + ' 张好运签';
     }
     haptics.light();
     wx.showToast({ title: text, icon: 'none', duration: 2300 });

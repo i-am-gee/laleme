@@ -21,6 +21,12 @@ function pad2(n) {
     return n < 10 ? '0' + n : '' + n;
 }
 
+function cheerOptionsOf(selected) {
+    return squat.CHEER_OPTIONS.map(function (o) {
+        return { code: o.code, label: o.label, tag: o.tag, selected: o.code === selected };
+    });
+}
+
 Page({
     data: {
         xmas: false,
@@ -46,18 +52,18 @@ Page({
         squatList: [],
         squatActiveCount: 0,
         squatMemberCount: 0,
+        squatTodayCheers: 0,
         squatLoading: true,
         squatError: '',
         squatConsent: false,
         cheerSheet: false,
         cheerTarget: null,
-        cheerOptions: squat.CHEER_OPTIONS.map(function (o) {
-            return { code: o.code, label: o.label, selected: false };
-        }),
+        cheerOptions: cheerOptionsOf(''),
         cheerCode: '',
         cheerSending: false,
         summarySheet: false,
         summary: null,
+        wishFlight: { show: false, label: '', nick: '' },
     },
 
     onLoad() {
@@ -97,6 +103,10 @@ Page({
     onUnload() {
         this._visible = false;
         this.stopSquatTimers();
+        if (this._wishTimer) {
+            clearTimeout(this._wishTimer);
+            this._wishTimer = null;
+        }
         squat.setSummaryListener(null);
     },
 
@@ -303,11 +313,11 @@ Page({
                 if (item.isSquatting) {
                     const sec = Math.max(0, Math.min(3600, Math.floor((Math.min(now, item.expiresAt) - item.startedAt) / 1000)));
                     const t = pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60);
-                    statusText = item.hidden ? '在蹲 ' + t + ' · 已隐身' : '在蹲 ' + t;
+                    statusText = item.hidden ? '偷偷蹲 ' + t + ' · 隐身中' : '正在蹲 ' + t;
                     statusClass = item.hidden ? 'hidden' : 'active';
                     actionType = 'me-active';
                 } else {
-                    statusText = item.todayDone ? '今日已打卡 · 未开蹲' : '未开蹲';
+                    statusText = item.todayDone ? '今日已顺畅 · 还没开蹲' : '还在岸边观望';
                     statusClass = 'idle';
                     actionType = 'open';
                     actionText = '开蹲';
@@ -316,14 +326,14 @@ Page({
                 if (item.state === 'ACTIVE') {
                     const sec = Math.max(0, Math.min(3600, Number(item.elapsedSec || 0) + Math.floor((now - item.seenAt) / 1000)));
                     const t = pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60);
-                    statusText = '在蹲 ' + t;
+                    statusText = '正在蹲 ' + t;
                     statusClass = 'active';
                 } else if (item.state === 'RECENT') {
                     const ago = Number(item.endedAgoSec || 0) + Math.floor((now - item.seenAt) / 1000);
-                    statusText = '刚结束 · ' + squat.agoText(ago);
+                    statusText = '刚收工 · ' + squat.agoText(ago);
                     statusClass = 'recent';
                 } else {
-                    statusText = item.todayDone ? '今日已打卡' : '未开蹲';
+                    statusText = item.todayDone ? '今日已顺畅' : '在岸边观望';
                     statusClass = 'idle';
                 }
                 if (item.nextCheerAt > now) {
@@ -336,7 +346,7 @@ Page({
                     disabled = true;
                 } else {
                     actionType = 'cheer';
-                    actionText = item.state === 'ACTIVE' ? '祈愿加油' : '祈愿';
+                    actionText = item.state === 'ACTIVE' ? '递好运签' : '祈愿';
                 }
             }
             return Object.assign({}, item, {
@@ -351,6 +361,7 @@ Page({
             squatList: list,
             squatActiveCount: (this._squatState && this._squatState.activeCount) || 0,
             squatMemberCount: list.length,
+            squatTodayCheers: (this._squatState && this._squatState.todayCheers) || 0,
             squatLoading: false,
         });
     },
@@ -497,10 +508,10 @@ Page({
             that.setData({ squatConsent: false });
             that.syncTabbarHidden();
             if (res && res.state === 'ENDED') {
-                wx.showToast({ title: '上一场已结束，请重新开蹲', icon: 'none' });
+                wx.showToast({ title: '上一场已结束，再开一次吧', icon: 'none' });
             } else {
                 wx.showToast({
-                    title: visibility === 'HIDDEN' ? '已隐身开蹲' : '已开蹲，开始计时',
+                    title: visibility === 'HIDDEN' ? '悄悄占坑中，开始计时' : '占坑成功，开始计时！',
                     icon: 'none',
                 });
             }
@@ -527,7 +538,7 @@ Page({
         squat.setVisibility(target).then(function () {
             that._squatToggling = false;
             haptics.tap();
-            wx.showToast({ title: target === 'HIDDEN' ? '已隐身' : '已恢复公开', icon: 'none' });
+            wx.showToast({ title: target === 'HIDDEN' ? '已隐身，偷偷蹲' : '已公开，光明正大蹲', icon: 'none' });
             that.refreshSquat().catch(function () {});
         }).catch(function (err) {
             that._squatToggling = false;
@@ -591,9 +602,7 @@ Page({
                 isActive: item.state === 'ACTIVE',
             },
             cheerCode: '',
-            cheerOptions: squat.CHEER_OPTIONS.map(function (o) {
-                return { code: o.code, label: o.label, selected: false };
-            }),
+            cheerOptions: cheerOptionsOf(''),
         });
         this.setTabBarHidden(true);
     },
@@ -603,9 +612,7 @@ Page({
         haptics.light();
         this.setData({
             cheerCode: code,
-            cheerOptions: squat.CHEER_OPTIONS.map(function (o) {
-                return { code: o.code, label: o.label, selected: o.code === code };
-            }),
+            cheerOptions: cheerOptionsOf(code),
         });
     },
 
@@ -631,17 +638,27 @@ Page({
             return;
         }
         const that = this;
+        const code = this.data.cheerCode;
+        const label = squat.cheerLabel(code);
+        const nick = target.nick;
         this.setData({ cheerSending: true });
-        squat.sendCheer(target.memberId, this.data.cheerCode).then(function () {
+        squat.sendCheer(target.memberId, code).then(function () {
             that.setData({
                 cheerSending: false,
                 cheerSheet: false,
                 cheerTarget: null,
                 cheerCode: '',
+                wishFlight: { show: true, label: label, nick: nick },
             });
             that.syncTabbarHidden();
             haptics.tap();
-            wx.showToast({ title: '祈愿已送出', icon: 'success' });
+            if (that._wishTimer) {
+                clearTimeout(that._wishTimer);
+            }
+            that._wishTimer = setTimeout(function () {
+                that._wishTimer = null;
+                that.setData({ wishFlight: { show: false, label: '', nick: '' } });
+            }, 1500);
             that.refreshSquat().catch(function () {});
         }).catch(function (err) {
             that.setData({ cheerSending: false });
