@@ -189,22 +189,127 @@ function finish(result, base, state) {
     return result;
 }
 
+// 从全部记录按自然日重放一遍段位规则，得到与设备无关的权威状态。
+// 旧实现只增量修改本机存的 level/peak：两台设备（手机与电脑）同步时机、打开时机不同，
+// 同一份记录会算出不同段位；新设备在断签状态下更是永远停在「未定级」。
+// 现在每次结算都从记录重算，只把需要跨页面传递的 UI 标记（待播动画、掉级横幅）保留在本地。
+function computeState(records, nowMs) {
+    const days = new Set();
+    (records || []).forEach(function (r) {
+        if (!r || typeof r.timestamp !== 'number' || !isFinite(r.timestamp)) {
+            return;
+        }
+        days.add(dayStr(r.timestamp));
+    });
+    if (!days.size) {
+        return null;
+    }
+    const keys = Array.from(days).sort();
+    let start = parseDayKey(keys[0]);
+    const todayKey = dayStr(nowMs);
+    const end = parseDayKey(todayKey);
+    let total = dayDiff(start, end);
+    if (total < 0) {
+        total = 0;
+    }
+    // 极老的数据不让重放拖慢刷新（十年外的历史不影响当前段位）
+    if (total > 3660) {
+        start = shiftDay(end, -3660);
+        total = 3660;
+    }
+
+    let level = -1;
+    let peak = -1;
+    let run = 0;
+    let lastRecordMs = null;
+    let brokenSince = '';
+    let levelAtBreak = null;
+    let wasDemoted = false;
+    let demoteOn = '';
+    let demoteDays = 0;
+    let demoteTo = '';
+    let todayUp = false;
+    let todayRecovered = false;
+
+    for (let i = 0; i <= total; i += 1) {
+        const t = shiftDay(start, i);
+        const key = dayStr(t);
+        if (days.has(key)) {
+            run = (lastRecordMs !== null && dayDiff(lastRecordMs, t) === 1) ? run + 1 : 1;
+            lastRecordMs = t;
+            brokenSince = '';
+            levelAtBreak = null;
+            const earned = tierFor(run);
+            if (earned > level) {
+                const recovered = !!(wasDemoted && earned >= peak && demoteOn);
+                level = earned;
+                if (earned > peak) {
+                    peak = earned;
+                }
+                if (recovered) {
+                    wasDemoted = false;
+                }
+                if (key === todayKey) {
+                    todayUp = true;
+                    todayRecovered = recovered;
+                }
+            }
+        } else if (lastRecordMs !== null) {
+            // 与 streakDays 口径一致：最后记录日的次日（gap=1）仍算连续，不扣级；
+            // 从完整缺签的第 2 天（gap=2）起，断签天数 = gap，第 1 天掉 1 级，之后每 3 天再掉 1 级
+            const gap = dayDiff(lastRecordMs, t);
+            if (gap < 2) {
+                continue;
+            }
+            if (!brokenSince) {
+                brokenSince = dayStr(shiftDay(lastRecordMs, 1));
+                levelAtBreak = level;
+            }
+            const bd = gap;
+            const penalty = 1 + Math.floor(Math.max(0, bd - 1) / DECAY_EVERY);
+            const next = Math.max(-1, levelAtBreak - penalty);
+            if (next < level) {
+                level = next;
+                wasDemoted = true;
+                demoteOn = key;
+                demoteDays = bd;
+                demoteTo = tierAt(next).name;
+            }
+        }
+    }
+
+    let brokenDaysNow = 0;
+    if (brokenSince) {
+        brokenDaysNow = dayDiff(parseDayKey(brokenSince), end) + 1;
+    }
+    return {
+        level: level,
+        peak: peak,
+        brokenSince: brokenSince,
+        levelAtBreak: levelAtBreak,
+        wasDemoted: wasDemoted,
+        demoteOn: demoteOn,
+        demoteDays: demoteDays,
+        demoteTo: demoteTo,
+        brokenDaysNow: brokenDaysNow,
+        todayUp: todayUp,
+        todayRecovered: todayRecovered,
+    };
+}
+
 // 主入口：结算段位并落库，返回给页面渲染的结果
 // records 需为 record-store.list() 的 data（按时间倒序的数组）
 function sync(records) {
     const list = records || [];
     const base = evaluate(list);
-    const state = readState();
-    // 状态经常被多个页面重复结算，没变化就不写盘
-    const snapshot = JSON.stringify(state);
-    const commit = function () {
-        if (JSON.stringify(state) !== snapshot) {
-            writeState(state);
-        }
-    };
+    const now = Date.now();
+    const raw = wx.getStorageSync(RANK_KEY);
+    const initialized = !!(raw && typeof raw === 'object' && typeof raw.level === 'number');
+    const prev = readState();
+    const next = computeState(list, now);
     const result = {
-        level: state.level,
-        peak: state.peak,
+        level: prev.level,
+        peak: prev.peak,
         days: base.streak,
         levelUp: false,
         recovered: false,
@@ -213,91 +318,87 @@ function sync(records) {
     };
 
     // 全部清空：段位一起归零，别留下"幽灵称号"
-    if (list.length === 0) {
-        state.level = -1;
-        state.peak = -1;
-        state.brokenSince = '';
-        state.levelAtBreak = null;
-        state.demoteAt = 0;
-        state.pendingUp = 0;
-        state.wasDemoted = false;
-        state.count = 0;
-        commit();
+    if (!next) {
+        const empty = {
+            level: -1,
+            peak: -1,
+            brokenSince: '',
+            levelAtBreak: null,
+            demoteAt: 0,
+            demoteTo: '',
+            demoteDays: 0,
+            noticeOff: false,
+            pendingUp: 0,
+            upName: '',
+            upIcon: '',
+            upDays: 0,
+            upRecovered: false,
+            wasDemoted: false,
+            count: 0,
+        };
+        writeState(empty);
         result.level = -1;
         result.peak = -1;
-        return finish(result, base, state);
+        return finish(result, base, empty);
     }
 
-    // 记录被删过：段位跟着记录走，不能留着删掉的天数换来的档位。
-    // 正在受断签惩罚的用户例外——他们的 level 是惩罚后的值，本来就低于天数应得。
-    const pruned = state.count >= 0 && list.length < state.count;
-    if (pruned && !state.wasDemoted) {
-        const recomputed = tierFor(base.streak);
-        if (recomputed < state.level) {
-            state.level = recomputed;
-            // 最高档也一起回落：那段历史已经不在了
-            state.peak = recomputed;
-            state.brokenSince = '';
-            state.levelAtBreak = null;
-            state.demoteAt = 0;
-            state.demoteDays = 0;
+    const state = {
+        level: next.level,
+        peak: next.peak,
+        brokenSince: next.brokenSince,
+        levelAtBreak: next.levelAtBreak,
+        demoteAt: prev.demoteAt,
+        demoteTo: prev.demoteTo,
+        demoteDays: prev.demoteDays,
+        noticeOff: prev.noticeOff,
+        pendingUp: prev.pendingUp,
+        upName: prev.upName,
+        upIcon: prev.upIcon,
+        upDays: prev.upDays,
+        upRecovered: prev.upRecovered,
+        wasDemoted: next.wasDemoted,
+        count: list.length,
+    };
+
+    const deleted = prev.count >= 0 && list.length < prev.count;
+    if (next.level > prev.level) {
+        // 只要升级就把旧的掉级横幅收掉
+        state.noticeOff = true;
+        state.demoteAt = 0;
+        state.demoteTo = '';
+        state.demoteDays = 0;
+        // 只有「今天的记录」带来的晋级才播动画；本机旧状态与记录重算不一致时的
+        // 静默修正（例如另一台设备早就算对）不打扰用户
+        if (initialized && next.todayUp) {
+            state.pendingUp = now;
+            state.upName = tierAt(next.level).name;
+            state.upIcon = tierAt(next.level).icon;
+            state.upDays = base.streak;
+            state.upRecovered = !!next.todayRecovered;
+            result.levelUp = true;
+            result.recovered = !!next.todayRecovered;
+        }
+    } else if (initialized && next.level < prev.level) {
+        if (deleted) {
             // 删记录不是断签，不弹掉级横幅
             state.noticeOff = true;
-        }
-    }
-    state.count = list.length;
-
-    if (base.streak > 0) {
-        // 还在连续：只升不降
-        state.brokenSince = '';
-        state.levelAtBreak = null;
-        const earned = tierFor(base.streak);
-        if (earned > state.level) {
-            // 掉过级又爬回原来的最高档，算「重回」，文案不一样
-            const recovered = !!(state.wasDemoted && earned >= state.peak && state.demoteAt);
-            state.level = earned;
-            state.peak = Math.max(state.peak, earned);
-            state.wasDemoted = recovered ? false : state.wasDemoted;
-            if (recovered) {
-                // 已经爬回来了，掉级横幅没必要再挂在那儿
-                state.noticeOff = true;
-            }
-            result.levelUp = true;
-            result.recovered = recovered;
-            // 晋级动画记在存储里：首页与统计页都会结算，谁先看到谁负责播
-            state.pendingUp = Date.now();
-            state.upName = tierAt(earned).name;
-            state.upIcon = tierAt(earned).icon;
-            state.upDays = base.streak;
-            state.upRecovered = recovered;
-        }
-    } else {
-        // 断签：断签首日始终由「最后一次记录」推导，不缓存日期，
-        // 否则隔几天再进来还会按第一次的断签天数算，也永远停在同一级
-        state.brokenSince = dayStr(shiftDay(base.lastDay, 1));
-        if (state.levelAtBreak === null) {
-            state.levelAtBreak = state.level;
-        }
-        const brokenDays = Math.max(0, dayDiff(parseDayKey(state.brokenSince), base.today)) + 1;
-        result.brokenDays = brokenDays;
-        const penalty = 1 + Math.floor(Math.max(0, brokenDays - 1) / DECAY_EVERY);
-        const nextLevel = Math.max(-1, state.levelAtBreak - penalty);
-        if (nextLevel < state.level) {
+            state.demoteAt = 0;
+            state.demoteTo = '';
+            state.demoteDays = 0;
+        } else {
             result.demoted = true;
-            state.level = nextLevel;
-            state.demoteAt = base.today;
-            state.demoteTo = tierAt(nextLevel).name;
-            state.demoteDays = brokenDays;
+            result.brokenDays = next.demoteDays || next.brokenDaysNow;
+            state.demoteAt = now;
+            state.demoteTo = next.demoteTo;
+            state.demoteDays = next.demoteDays || next.brokenDaysNow;
             state.noticeOff = false;
-            // 标记"掉过级"，之后重新爬回最高档要播「重回」动画
-            state.wasDemoted = true;
-        } else if (state.demoteAt) {
-            // 已经掉到地板，继续断签也要把天数刷新，横幅上的数字才跟得上
-            state.demoteDays = brokenDays;
         }
+    } else if (state.demoteAt && next.brokenDaysNow) {
+        // 同一档持续断签：横幅上的天数要跟着走
+        state.demoteDays = Math.max(state.demoteDays || 0, next.brokenDaysNow);
     }
 
-    commit();
+    writeState(state);
     return finish(result, base, state);
 }
 

@@ -66,6 +66,10 @@ Page({
         });
     },
 
+    onSyncDone() {
+        this.refresh();
+    },
+
     refresh() {
         const that = this;
         store.list().then(function (res) {

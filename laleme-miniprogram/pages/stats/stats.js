@@ -79,6 +79,11 @@ Page({
         this.syncFriendsLine();
     },
 
+    onSyncDone() {
+        this.render(this.data.period);
+        this.syncFriendsLine();
+    },
+
     // 入口只显示状态，具体对比在 PK 页拉
     syncFriendsLine() {
         const cfg = require('../../utils/cloud.js').readConfig();
