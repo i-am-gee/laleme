@@ -70,7 +70,28 @@ App({
             : cloud.ensureToken().then(function () {
                 return sync.syncNow();
             });
-        run.catch(function () {});
+        const that = this;
+        run.then(function (stat) {
+            // 拉取合并到了新数据才通知页面重绘：首页在 onShow 里先读本地，
+            // 后台同步完成后若不重绘，这次进入看到的还是旧次数与旧段位。
+            if (stat && (stat.added > 0 || stat.updated > 0 || stat.removed > 0)) {
+                that.notifySyncDone(stat);
+            }
+        }).catch(function () {});
+    },
+
+    // 后台同步改写了本地记录：让当前页面重新读取（没有此方法的页面自动跳过）
+    notifySyncDone(stat) {
+        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+        pages.forEach(function (p) {
+            if (p && typeof p.onSyncDone === 'function') {
+                try {
+                    p.onSyncDone(stat || {});
+                } catch (e) {
+                    // 单个页面刷新失败不影响同步结果
+                }
+            }
+        });
     },
 
     // 计时超过上限（1 小时）视为忘了结束：直接收尾成一条记录，不让用户白记

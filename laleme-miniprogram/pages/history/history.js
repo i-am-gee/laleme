@@ -64,6 +64,10 @@ Page({
         this.refresh();
     },
 
+    onSyncDone() {
+        this.refresh();
+    },
+
     onHide() {
         this._targetDay = '';
     },

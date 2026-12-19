@@ -277,6 +277,11 @@ Page({
         });
     },
 
+    // 后台同步拉到了别处的改动：重读本地记录，刷新次数与段位
+    onSyncDone() {
+        this.refresh();
+    },
+
     onShareAppMessage() {
         this.afterShare(share.trackShare());
         if (this._shareRank) {

@@ -44,6 +44,11 @@ Page({
         this.syncIfNeeded();
     },
 
+    onSyncDone() {
+        this.refreshCloudStatus();
+        this.refresh();
+    },
+
     // 只读本地配置渲染开关，绝不触发同步。
     // 之前这个方法自己会调 syncNow，而同步成功后又回头调它 —— 形成无限递归，
     // 2 秒内打了几十次请求，触发服务端 120 次/分的限流（429），
