@@ -274,6 +274,8 @@ function pullAll() {
 
 /* ------------------------------ 对外 ------------------------------ */
 
+let running = null;
+
 function syncNow() {
     const cfg = cloud.readConfig();
     if (!cfg.enabled) {
@@ -282,23 +284,30 @@ function syncNow() {
     if (!cfg.token) {
         return Promise.resolve({ skipped: true, reason: 'not_logged_in' });
     }
-    if (this._running) {
-        return this._running;
+    if (running) {
+        return running;
     }
-    const that = this;
-    that._running = pushAll()
+    running = pushAll()
         .then(function () {
             return pullAll();
         })
         .then(function (stat) {
-            that._running = null;
+            running = null;
             return stat;
-        })
-        .catch(function (err) {
-            that._running = null;
+        }, function (err) {
+            running = null;
             throw err;
         });
-    return that._running;
+    return running;
+}
+
+// 本地刚写过记录（新增/编辑/删除/导入）：如果此刻已有一轮同步在途，
+// 它拍的是写入前的旧快照，直接复用会漏掉这次改动；等它结束后必须再补一轮。
+function syncAfterWrite() {
+    const prev = running ? running.catch(function () {}) : Promise.resolve();
+    return prev.then(function () {
+        return syncNow();
+    });
 }
 
 // 首次开启：登录换令牌 → 把本地全部推上去 → 再拉一次（合并其他设备的数据）
@@ -344,6 +353,7 @@ module.exports = {
     disable: disable,
     unmarkDeleted: unmarkDeleted,
     syncNow: syncNow,
+    syncAfterWrite: syncAfterWrite,
     pushAll: pushAll,
     pullAll: pullAll,
     mergeRemote: mergeRemote,

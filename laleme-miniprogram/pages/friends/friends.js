@@ -1,4 +1,5 @@
 const cloud = require('../../utils/cloud.js');
+const sync = require('../../utils/sync.js');
 const subscribe = require('../../utils/subscribe.js');
 const haptics = require('../../utils/haptics.js');
 const { getNavTop } = require('../../utils/nav.js');
@@ -57,6 +58,10 @@ Page({
     load() {
         const that = this;
         return cloud.ensureToken()
+            // 榜单读的是服务端聚合数据：先把本地刚打的卡推上去，否则会显示成「今天还未打卡」
+            .then(function () {
+                return sync.syncAfterWrite().catch(function () {});
+            })
             .then(function () {
                 return cloud.call('/api/pk/board', 'GET');
             })
