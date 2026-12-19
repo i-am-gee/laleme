@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "DB_DRIVER=sqlite ALLOW_DEBUG_AUTH=1 PORT=3100 node src/index.js",
-    "test": "node test/m1.test.js"
+    "test": "node test/m1.test.js && node test/cursor.test.js && node test/migrate.test.js && node test/counter.test.js && node test/aux.test.js && node test/m2m3.test.js && node test/squat.test.js"
   },
   "engines": {
     "node": ">=20"

@@ -44,6 +44,20 @@ App({
     onShow() {
         // 从后台回来、切页回来都可能产生本地改动，节流后补一次同步
         this.syncInBackground();
+        // 一起蹲：回前台立即续一次心跳，并恢复祈愿收件轮询
+        try {
+            require('./utils/squat.js').onAppShow();
+        } catch (e) {
+            // 忽略
+        }
+    },
+
+    onHide() {
+        try {
+            require('./utils/squat.js').onAppHide();
+        } catch (e) {
+            // 忽略
+        }
     },
 
     syncInBackground() {
@@ -77,6 +91,12 @@ App({
             if (stat && (stat.added > 0 || stat.updated > 0 || stat.removed > 0)) {
                 that.notifySyncDone(stat);
             }
+            // 首次静默登录拿到 token 后，补启动一起蹲的收件轮询
+            try {
+                require('./utils/squat.js').onAppShow();
+            } catch (e) {
+                // 忽略
+            }
         }).catch(function () {});
     },
 
@@ -94,10 +114,20 @@ App({
         });
     },
 
-    // 计时超过上限（1 小时）视为忘了结束：直接收尾成一条记录，不让用户白记
+    // 计时超过上限（1 小时）视为忘了结束：一起蹲按「不自动生成健康记录」处理；
+    // 普通计时仍沿用旧规则收尾成一条记录
     settleExpiredTimer() {
         if (!timer.expired()) {
             return false;
+        }
+        try {
+            const squat = require('./utils/squat.js');
+            if (squat.hasLocalSession()) {
+                squat.handleExpired();
+                return true;
+            }
+        } catch (e) {
+            // 忽略，按普通计时处理
         }
         const durationMin = timer.MAX_MIN;
         timer.stop();

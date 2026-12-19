@@ -20,6 +20,16 @@ function start() {
     wx.setStorageSync(KEY, Date.now());
 }
 
+// 用已知的开始时间接管计时（一起蹲以服务端 startedAt 为准，避免设备时钟偏差）
+function adopt(ms) {
+    const v = Number(ms);
+    if (isFinite(v) && v > 0) {
+        wx.setStorageSync(KEY, v);
+    } else {
+        start();
+    }
+}
+
 function stop() {
     wx.removeStorageSync(KEY);
 }
@@ -59,6 +69,7 @@ function elapsedMin() {
 
 module.exports = {
     start: start,
+    adopt: adopt,
     stop: stop,
     running: running,
     expired: expired,

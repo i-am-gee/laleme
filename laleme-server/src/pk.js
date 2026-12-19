@@ -4,6 +4,7 @@
 
 import { getSettings, profilesOf } from './friends.js';
 import { rankList, todayKey } from './stats.js';
+import { memberId } from './squat.js';
 
 // 上限存在的理由不是技术，而是阅读与社交压力：
 // 一屏放不下 100 人的榜，且「被几十人看着」与本产品的低压力定位相悖。
@@ -31,6 +32,7 @@ export async function board(db, openid) {
   // 自己的资料与是否入榜无关：加入前的昵称弹窗也要能预填，避免让用户重填一遍
   const selfProfile = (await profilesOf(db, [openid]))[0];
   const me = {
+    memberId: memberId(openid),
     nick: selfProfile.nick,
     tierName: selfProfile.tierName,
     tierLevel: selfProfile.tierLevel,
@@ -48,6 +50,7 @@ export async function board(db, openid) {
   const list = await profilesOf(db, ids);
   const ranked = rankList(list).map((u) => ({
     id: u.id,
+    memberId: memberId(u.id),
     nick: u.nick,
     avatar: u.avatar,
     rank: u.rank,

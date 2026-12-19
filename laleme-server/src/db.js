@@ -85,6 +85,52 @@ CREATE TABLE IF NOT EXISTS devices (
   last_sync  INTEGER NOT NULL,
   PRIMARY KEY (openid, client_id)
 );
+CREATE TABLE IF NOT EXISTS pk_squat_sessions (
+  id               TEXT PRIMARY KEY,
+  openid           TEXT NOT NULL,
+  started_at       INTEGER NOT NULL,
+  expires_at       INTEGER NOT NULL,
+  ended_at         INTEGER,
+  end_reason       TEXT,
+  visibility       TEXT NOT NULL DEFAULT 'PUBLIC',
+  lease_until      INTEGER NOT NULL DEFAULT 0,
+  revision         INTEGER NOT NULL DEFAULT 1,
+  start_request_id TEXT NOT NULL,
+  duration_sec     INTEGER,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  UNIQUE (openid, start_request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_squat_openid ON pk_squat_sessions (openid, ended_at, expires_at);
+CREATE TABLE IF NOT EXISTS pk_cheers (
+  id              TEXT PRIMARY KEY,
+  sender_openid   TEXT NOT NULL,
+  receiver_openid TEXT NOT NULL,
+  receiver_seq    INTEGER NOT NULL,
+  session_id      TEXT,
+  code            TEXT NOT NULL,
+  request_id      TEXT NOT NULL,
+  created_at      INTEGER NOT NULL,
+  UNIQUE (sender_openid, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cheer_inbox ON pk_cheers (receiver_openid, receiver_seq);
+CREATE INDEX IF NOT EXISTS idx_cheer_session ON pk_cheers (session_id, receiver_seq);
+CREATE TABLE IF NOT EXISTS pk_cheer_counters (
+  openid TEXT PRIMARY KEY,
+  val    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pk_cheer_cursors (
+  openid    TEXT PRIMARY KEY,
+  acked_seq INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pk_cheer_limits (
+  sender_openid TEXT NOT NULL,
+  target_openid TEXT NOT NULL,
+  day           TEXT NOT NULL DEFAULT '',
+  count         INTEGER NOT NULL DEFAULT 0,
+  last_sent_at  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (sender_openid, target_openid)
+);
 `;
 
 const MYSQL_SCHEMA = [
@@ -164,6 +210,52 @@ const MYSQL_SCHEMA = [
     last_sync BIGINT NOT NULL,
     PRIMARY KEY (openid, client_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_squat_sessions (
+    id               VARCHAR(64) PRIMARY KEY,
+    openid           VARCHAR(64) NOT NULL,
+    started_at       BIGINT NOT NULL,
+    expires_at       BIGINT NOT NULL,
+    ended_at         BIGINT NULL,
+    end_reason       VARCHAR(16) NULL,
+    visibility       VARCHAR(16) NOT NULL DEFAULT 'PUBLIC',
+    lease_until      BIGINT NOT NULL DEFAULT 0,
+    revision         INT NOT NULL DEFAULT 1,
+    start_request_id VARCHAR(64) NOT NULL,
+    duration_sec     INT NULL,
+    created_at       BIGINT NOT NULL,
+    updated_at       BIGINT NOT NULL,
+    UNIQUE KEY uk_squat_start_req (openid, start_request_id),
+    KEY idx_squat_openid (openid, ended_at, expires_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_cheers (
+    id              VARCHAR(64) PRIMARY KEY,
+    sender_openid   VARCHAR(64) NOT NULL,
+    receiver_openid VARCHAR(64) NOT NULL,
+    receiver_seq    BIGINT NOT NULL,
+    session_id      VARCHAR(64) NULL,
+    code            VARCHAR(24) NOT NULL,
+    request_id      VARCHAR(64) NOT NULL,
+    created_at      BIGINT NOT NULL,
+    UNIQUE KEY uk_cheer_req (sender_openid, request_id),
+    KEY idx_cheer_inbox (receiver_openid, receiver_seq),
+    KEY idx_cheer_session (session_id, receiver_seq)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_cheer_counters (
+    openid VARCHAR(64) PRIMARY KEY,
+    val    BIGINT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_cheer_cursors (
+    openid    VARCHAR(64) PRIMARY KEY,
+    acked_seq BIGINT NOT NULL DEFAULT 0
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_cheer_limits (
+    sender_openid VARCHAR(64) NOT NULL,
+    target_openid VARCHAR(64) NOT NULL,
+    day           VARCHAR(10) NOT NULL DEFAULT '',
+    count         INT NOT NULL DEFAULT 0,
+    last_sent_at  BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (sender_openid, target_openid)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
 
 /* ------------------------------------------------------------------ */
@@ -195,35 +287,46 @@ async function createSqlite() {
 
   const norm = (sql) => sql.replace(/\s+/g, ' ').trim();
 
+  // node:sqlite 是单连接同步驱动：所有访问串行入队，避免并发请求在事务中途
+  // 借用同一连接导致 BEGIN 嵌套或读到未提交数据（SQLite 仅测试/本地使用）。
+  let chain = Promise.resolve();
+  function serial(fn) {
+    const p = chain.then(fn, fn);
+    chain = p.then(() => {}, () => {});
+    return p;
+  }
+
   return {
     driver: 'sqlite',
     async all(sql, params = []) {
-      return db.prepare(norm(sql)).all(...params);
+      return serial(async () => db.prepare(norm(sql)).all(...params));
     },
     async one(sql, params = []) {
-      return db.prepare(norm(sql)).get(...params) || null;
+      return serial(async () => db.prepare(norm(sql)).get(...params) || null);
     },
     async run(sql, params = []) {
-      return db.prepare(norm(sql)).run(...params);
+      return serial(async () => db.prepare(norm(sql)).run(...params));
     },
     async tx(fn) {
-      db.exec('BEGIN IMMEDIATE');
-      const q = {
-        all: async (sql, params = []) => db.prepare(norm(sql)).all(...params),
-        one: async (sql, params = []) => db.prepare(norm(sql)).get(...params) || null,
-        run: async (sql, params = []) => db.prepare(norm(sql)).run(...params),
-      };
-      try {
-        const out = await fn(q);
-        db.exec('COMMIT');
-        return out;
-      } catch (err) {
-        try { db.exec('ROLLBACK'); } catch (e) { /* ignore */ }
-        throw err;
-      }
+      return serial(async () => {
+        db.exec('BEGIN IMMEDIATE');
+        const q = {
+          all: async (sql, params = []) => db.prepare(norm(sql)).all(...params),
+          one: async (sql, params = []) => db.prepare(norm(sql)).get(...params) || null,
+          run: async (sql, params = []) => db.prepare(norm(sql)).run(...params),
+        };
+        try {
+          const out = await fn(q);
+          db.exec('COMMIT');
+          return out;
+        } catch (err) {
+          try { db.exec('ROLLBACK'); } catch (e) { /* ignore */ }
+          throw err;
+        }
+      });
     },
     async close() {
-      db.close();
+      return serial(async () => db.close());
     },
   };
 }
@@ -550,7 +653,17 @@ export async function openDb() {
   };
 
   base.pkLeave = async function pkLeave(openid) {
-    await base.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
+    const now = Date.now();
+    // 退榜与一起蹲清理放在同一事务：旧客户端只调 /api/pk/leave 也会立即下线并清掉待收祈愿
+    return base.tx(async (q) => {
+      await q.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
+      await q.run(
+        "UPDATE pk_squat_sessions SET ended_at = ?, end_reason = 'LEFT', revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL",
+        [now, now, openid]
+      );
+      await q.run('DELETE FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [openid, openid]);
+      await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
+    });
   };
 
   base.pkIsMember = async function pkIsMember(openid) {
@@ -648,17 +761,25 @@ export async function openDb() {
     );
   };
 
-  // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号）
+  // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）
   base.purgeUser = async function purgeUser(openid) {
-    await base.run('DELETE FROM records WHERE openid = ?', [openid]);
-    await base.run('DELETE FROM friends WHERE a = ? OR b = ?', [openid, openid]);
-    await base.run('DELETE FROM invites WHERE from_id = ?', [openid]);
-    await base.run('DELETE FROM push_quota WHERE openid = ?', [openid]);
-    await base.run('DELETE FROM push_logs WHERE openid = ?', [openid]);
-    await base.run('DELETE FROM friend_subs WHERE owner = ? OR target = ?', [openid, openid]);
-    await base.run('DELETE FROM pk_members WHERE openid = ?', [openid]);
-    await base.run('DELETE FROM devices WHERE openid = ?', [openid]);
-    await base.run('DELETE FROM users WHERE openid = ?', [openid]);
+    return base.tx(async (q) => {
+      await q.run('DELETE FROM records WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM seq_counters WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM friends WHERE a = ? OR b = ?', [openid, openid]);
+      await q.run('DELETE FROM invites WHERE from_id = ?', [openid]);
+      await q.run('DELETE FROM push_quota WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM push_logs WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM friend_subs WHERE owner = ? OR target = ?', [openid, openid]);
+      await q.run('DELETE FROM pk_members WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM devices WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM pk_squat_sessions WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [openid, openid]);
+      await q.run('DELETE FROM pk_cheer_counters WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM pk_cheer_limits WHERE sender_openid = ? OR target_openid = ?', [openid, openid]);
+      await q.run('DELETE FROM users WHERE openid = ?', [openid]);
+    });
   };
 
   return base;
