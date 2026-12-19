@@ -122,7 +122,41 @@ Page({
         const that = this;
         const on = e.detail.value;
         if (!on) {
-            sync.disable().then(function () {
+            const squat = require('../../utils/squat.js');
+            const doDisable = function () {
+                return squat.shutdownForCloudOff().catch(function () {})
+                    .then(function () {
+                        squat.stopWatchers();
+                        return sync.disable();
+                    });
+            };
+            if (squat.hasLocalSession()) {
+                wx.showModal({
+                    title: '关闭云同步',
+                    content: '关闭云同步后，将结束本次一起蹲，并暂停祈愿收发。你的 PK 榜身份和本机记录会保留。',
+                    confirmText: '关闭',
+                    cancelText: '再想想',
+                    success(res) {
+                        if (!res.confirm) {
+                            that.setData({ cloudOn: true });
+                            return;
+                        }
+                        wx.showLoading({ title: '正在关闭' });
+                        doDisable().then(function () {
+                            wx.hideLoading();
+                            haptics.tap();
+                            that.refreshCloudStatus();
+                            wx.showToast({ title: '已关闭云同步', icon: 'none' });
+                        }).catch(function () {
+                            wx.hideLoading();
+                            that.setData({ cloudOn: true });
+                            wx.showToast({ title: '关闭失败，请重试', icon: 'none' });
+                        });
+                    },
+                });
+                return;
+            }
+            doDisable().then(function () {
                 haptics.tap();
                 that.refreshCloudStatus();
                 wx.showToast({ title: '已关闭云同步', icon: 'none' });
@@ -145,6 +179,11 @@ Page({
                     haptics.tap();
                     that.refreshCloudStatus();
                     that.refresh();
+                    try {
+                        require('../../utils/squat.js').onAppShow();
+                    } catch (err) {
+                        // 忽略
+                    }
                     wx.showToast({ title: '已开启', icon: 'success' });
                 }).catch(function (err) {
                     wx.hideLoading();

@@ -89,6 +89,9 @@ function requestHttp(path, method, data) {
                     e.httpStatus = res.statusCode;
                     e.serverCode = (body.error && body.error.code) || '';
                     e.fromServer = true;
+                    if (body.error && body.error.retryAfterSec !== undefined) {
+                        e.retryAfterSec = Number(body.error.retryAfterSec) || 0;
+                    }
                     reject(e);
                 }
             },
@@ -123,6 +126,9 @@ function requestContainer(path, method, data) {
                     e.httpStatus = res.statusCode;
                     e.serverCode = (body.error && body.error.code) || '';
                     e.fromServer = true;
+                    if (body.error && body.error.retryAfterSec !== undefined) {
+                        e.retryAfterSec = Number(body.error.retryAfterSec) || 0;
+                    }
                     reject(e);
                 }
             },

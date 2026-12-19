@@ -323,7 +323,7 @@ Component({
         },
 
         saveDraft() {
-            if (this.data.isEdit) {
+            if (this.data.isEdit || this._prefill) {
                 return;
             }
             wx.setStorageSync(DRAFT_KEY, {
@@ -431,8 +431,14 @@ Component({
             this.setData({ showLast: false, draftTip: false });
         },
 
-        open() {
-            const now = Date.now();
+        open(prefill) {
+            const pre = prefill && typeof prefill === 'object' ? prefill : null;
+            this._prefill = pre;
+            this._sourceId = pre && pre.sourceId ? String(pre.sourceId) : '';
+            const now = pre && Number(pre.timestamp) > 0 ? Number(pre.timestamp) : Date.now();
+            const dur = pre && Number(pre.durationMin) > 0
+                ? Math.min(720, Math.max(1, Math.round(Number(pre.durationMin))))
+                : DURATION_DEFAULT;
             this.selBristol = null;
             this.selMood = null;
             this.selColor = null;
@@ -444,7 +450,7 @@ Component({
             this._lastRecord = null;
             this.setData({
                 isEdit: false,
-                manualMin: String(DURATION_DEFAULT),
+                manualMin: String(dur),
                 dateValue: dateValueOf(now),
                 timeValue: timeValueOf(now),
                 dateText: monthDayOf(dateValueOf(now)),
@@ -472,8 +478,12 @@ Component({
             this.updateDurationLabel();
             this.updateReady();
 
-            // 新建设置为空；草稿恢复或「上次记录」摘要由这里决定
-            this.restoreSelection();
+            // 一起蹲小结预填：不读也不覆盖普通记录草稿；普通新建仍走草稿恢复 / 上次摘要
+            if (pre) {
+                this.setData({ showLast: false, draftTip: false });
+            } else {
+                this.restoreSelection();
+            }
         },
 
         close() {},
@@ -846,6 +856,16 @@ Component({
                 return;
             }
 
+            // 同一次一起蹲只落一条健康记录：已保存过直接返回，避免崩溃恢复后重复写
+            if (!this.data.isEdit && this._sourceId) {
+                const squatUtil = require('../../utils/squat.js');
+                if (squatUtil.isSaved(this._sourceId)) {
+                    wx.showToast({ title: '本次已保存过记录', icon: 'none' });
+                    this.triggerEvent('saved', { mode: 'create', dedup: true });
+                    return;
+                }
+            }
+
             // 校验通过后立刻请求订阅：仍在点击的同步栈里，弹窗才拉得起来
             try {
                 require('../../utils/subscribe.js').askSync('daily');
@@ -916,7 +936,12 @@ Component({
                         }, 1200);
                     }
                 }
-                that.clearDraft();
+                if (that._sourceId) {
+                    require('../../utils/squat.js').markSaved(that._sourceId, res.data && res.data.id);
+                    that.setData({ showLast: false, draftTip: false });
+                } else {
+                    that.clearDraft();
+                }
                 require('../../utils/sync.js').syncAfterWrite().catch(function () {});
                 that.triggerEvent('saved', { mode: 'create' });
 

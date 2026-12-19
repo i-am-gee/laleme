@@ -442,3 +442,342 @@
     color: var(--label-3);
     padding: 12rpx 0;
 }
+
+/* ---------- 一起蹲 ---------- */
+.squat-card {
+    margin-top: var(--gap-card);
+}
+
+.squat-empty {
+    padding: 20rpx 0 8rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+    line-height: 1.6;
+}
+
+.squat-link {
+    display: inline-block;
+    margin-top: 8rpx;
+    padding: 8rpx 24rpx;
+    border-radius: var(--r-full);
+    background: var(--tint-soft);
+    color: var(--tint-strong);
+    font-size: var(--t-footnote);
+    font-weight: 600;
+}
+
+.squat-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: 14rpx 0;
+    border-bottom: 1rpx solid var(--sep);
+}
+
+.squat-row:last-of-type {
+    border-bottom: none;
+}
+
+.squat-row.me {
+    background: var(--tint-soft);
+    margin: 0 calc(-1 * var(--sp-2));
+    padding: 14rpx var(--sp-2);
+    border-radius: var(--r-md);
+    border-bottom: none;
+}
+
+.squat-tier {
+    flex: none;
+    width: 56rpx;
+    height: 56rpx;
+}
+
+.squat-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.squat-name {
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    min-width: 0;
+}
+
+.squat-nick {
+    font-size: var(--t-subhead);
+    color: var(--label);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220rpx;
+}
+
+.squat-me-tag {
+    flex: none;
+    padding: 2rpx 10rpx;
+    border-radius: var(--r-full);
+    background: var(--tint-fill);
+    color: var(--tint-strong);
+    font-size: var(--t-caption2);
+}
+
+.squat-status {
+    margin-top: 4rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+    font-variant-numeric: tabular-nums;
+}
+
+.squat-row.active .squat-status {
+    color: var(--tint-strong);
+    font-weight: 600;
+}
+
+.squat-row.recent .squat-status {
+    color: var(--label-2);
+}
+
+.squat-row.hidden .squat-status {
+    color: var(--label-3);
+}
+
+.squat-actions {
+    display: flex;
+    align-items: center;
+    gap: 10rpx;
+    flex: none;
+}
+
+.squat-btn {
+    flex: none;
+    min-width: 104rpx;
+    padding: 10rpx 18rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--label-2);
+    font-size: var(--t-caption);
+    line-height: 1.2;
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.squat-btn.primary {
+    background: var(--tint);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.squat-btn.off {
+    opacity: 0.45;
+}
+
+.squat-err-tip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: var(--sp-2);
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.squat-foot {
+    margin-top: var(--sp-2);
+    font-size: var(--t-caption);
+    color: var(--label-3);
+    line-height: 1.55;
+}
+
+/* ---------- 开蹲说明弹窗 ---------- */
+.squat-mask {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 var(--sp-4);
+    box-sizing: border-box;
+}
+
+.squat-dialog {
+    width: 100%;
+    background: var(--bg-card);
+    border-radius: var(--r-lg);
+    padding: var(--sp-5) var(--sp-4) var(--sp-3);
+    box-sizing: border-box;
+}
+
+.sq-dialog-title {
+    font-size: var(--t-title3);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.sq-dialog-body {
+    margin-top: var(--sp-3);
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    line-height: 1.75;
+    white-space: pre-wrap;
+}
+
+.sq-dialog-actions {
+    display: flex;
+    gap: var(--sp-2);
+    margin-top: var(--sp-5);
+}
+
+.sq-action {
+    flex: 1;
+    height: 88rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--label);
+    font-size: var(--t-subhead);
+    font-weight: 600;
+}
+
+.sq-action.primary {
+    background: var(--tint);
+    color: #ffffff;
+}
+
+.sq-dialog-cancel {
+    margin-top: var(--sp-3);
+    padding: 12rpx 0;
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+/* ---------- 祈愿浮层 ---------- */
+.squat-sheet-mask {
+    z-index: 65;
+}
+
+.sq-cheer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-2);
+    margin-top: var(--sp-4);
+}
+
+.sq-cheer-chip {
+    height: 84rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    color: var(--label);
+    font-size: var(--t-subhead);
+}
+
+.sq-cheer-chip.on {
+    background: var(--tint-soft);
+    color: var(--tint-strong);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 2rpx var(--tint);
+}
+
+.sq-cheer-note {
+    margin-top: var(--sp-2);
+    text-align: center;
+    font-size: var(--t-caption2);
+    color: var(--label-3);
+}
+
+/* ---------- 蹲坑小结 ---------- */
+.sq-sum-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.sq-sum-tag {
+    flex: none;
+    padding: 6rpx 16rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--label-3);
+    font-size: var(--t-caption2);
+}
+
+.sq-pending {
+    margin-top: var(--sp-3);
+    padding: 14rpx var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    font-size: var(--t-caption);
+    color: var(--label-2);
+    line-height: 1.5;
+}
+
+.sq-wall {
+    margin-top: var(--sp-4);
+    padding: var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+}
+
+.sq-wall-title {
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--label-2);
+    margin-bottom: 8rpx;
+}
+
+.sq-wall-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: 8rpx 0;
+}
+
+.sq-wall-icon {
+    flex: none;
+    width: 36rpx;
+    height: 36rpx;
+}
+
+.sq-wall-nick {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--t-caption);
+    color: var(--label-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sq-wall-label {
+    flex: none;
+    font-size: var(--t-caption);
+    color: var(--tint-strong);
+    font-weight: 600;
+}
+
+.sq-wall-empty {
+    margin-top: var(--sp-4);
+    padding: var(--sp-4) var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+.sheet-btn.ghost {
+    background: var(--fill-1);
+    color: var(--label-2);
+    margin-top: var(--sp-2);
+}

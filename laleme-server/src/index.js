@@ -9,6 +9,7 @@ import { exchangeCode, openidFromRequest, signToken } from './auth.js';
 import crypto from 'node:crypto';
 import * as friends from './friends.js';
 import * as pk from './pk.js';
+import * as squat from './squat.js';
 import * as pusher from './push.js';
 import { startOfToday, summarize, todayKey } from './stats.js';
 
@@ -69,8 +70,12 @@ function send(res, status, payload) {
   res.end(body);
 }
 
-function fail(res, status, code, message) {
-  send(res, status, { error: { code, message } });
+function fail(res, status, code, message, extra) {
+  const error = { code, message };
+  if (extra && typeof extra === 'object') {
+    Object.assign(error, extra);
+  }
+  send(res, status, { error });
 }
 
 function readBody(req) {
@@ -423,6 +428,57 @@ async function handle(req, res) {
     return;
   }
 
+  /* ---------------- 一起蹲 + 祈愿加油 ---------------- */
+  if (path === '/api/pk/squat/state' && req.method === 'GET') {
+    send(res, 200, await squat.state(db, openid));
+    return;
+  }
+  if (path === '/api/pk/squat/start' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.start(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/visibility' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.setVisibility(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/heartbeat' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.heartbeat(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/end' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.end(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/summary' && req.method === 'GET') {
+    send(res, 200, await squat.summary(db, openid, url.searchParams.get('sessionId')));
+    return;
+  }
+  if (path === '/api/pk/squat/cheers/send' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.sendCheer(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/cheers/inbox' && req.method === 'GET') {
+    send(res, 200, await squat.inbox(db, openid, {
+      afterSeq: url.searchParams.has('afterSeq') ? url.searchParams.get('afterSeq') : undefined,
+      limit: url.searchParams.has('limit') ? url.searchParams.get('limit') : undefined,
+    }));
+    return;
+  }
+  if (path === '/api/pk/squat/cheers/ack' && req.method === 'POST') {
+    const body = await readBody(req);
+    send(res, 200, await squat.ack(db, openid, body));
+    return;
+  }
+  if (path === '/api/pk/squat/cheers/wall' && req.method === 'GET') {
+    send(res, 200, await squat.wall(db, openid, url.searchParams.get('sessionId')));
+    return;
+  }
+
   if (path === '/api/sync/push' && req.method === 'POST') {
     const body = await readBody(req);
     const list = Array.isArray(body.records) ? body.records : [];
@@ -723,7 +779,11 @@ const server = http.createServer((req, res) => {
     if (status >= 500) {
       console.error('[error]', req.method, req.url, err);
     }
-    fail(res, status, status >= 500 ? 'internal' : 'bad_request', err.message || '服务异常');
+    // 业务错误保留显式 code；底层 SQL/系统错误统一归类
+    const raw = err.code && typeof err.code === 'string' ? err.code : '';
+    const bizCode = raw && !/^(ERR_|SQLITE|ECONN|ER_|PROTOCOL)/.test(raw) ? raw : '';
+    const code = bizCode || (status >= 500 ? 'internal' : 'bad_request');
+    fail(res, status, code, err.message || '服务异常', err.extra);
   });
 });
 
