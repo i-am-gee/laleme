@@ -75,11 +75,16 @@ Component({
             }
         },
 
-        // 回到首页并让抽屉自己弹出来；正在一起蹲时回到 PK 榜卡片
+        // 回到首页并让抽屉自己弹出来；正在一起蹲时回到蹲坑现场
         onTap() {
             haptics.tap();
             if (squat.hasLocalSession()) {
-                wx.switchTab({ url: '/pages/friends/friends' });
+                wx.navigateTo({
+                    url: '/pages/squat/squat',
+                    fail: function () {
+                        wx.switchTab({ url: '/pages/index/index' });
+                    },
+                });
                 return;
             }
             const app = getApp();

@@ -7,7 +7,8 @@
     "pages/friends/friends",
     "pages/record/record",
     "pages/data/data",
-    "pages/privacy/privacy"
+    "pages/privacy/privacy",
+    "pages/squat/squat"
   ],
   "window": {
     "navigationBarTitleText": "拉了么",
