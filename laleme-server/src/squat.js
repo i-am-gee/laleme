@@ -2,7 +2,7 @@
 // 原则：公开接口只投影「成员 + 状态 + 计时 + 祝福」，不暴露健康明细、位置、隐身标记或场次 ID。
 
 import { randomUUID, createHash } from 'node:crypto';
-import { dayKey } from './stats.js';
+import { dayKey, startOfToday } from './stats.js';
 import { profilesOf } from './friends.js';
 
 const MAX_MEMBERS = 100;
@@ -212,9 +212,13 @@ export async function state(db, openid, now = Date.now()) {
     }
   });
 
-  const quota = await cheerQuotaMap(db, openid, now);
+  const quotas = await cheerQuotaMap(db, openid, now);
+  const cheerToday = await db.one(
+    `SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid IN (${marks}) AND created_at >= ?`,
+    [...ids, startOfToday(now)]
+  );
   const members = ids.map((id) => {
-    const q = quota.get(id) || { remaining: MAX_CHEERS_PER_DAY, nextAt: 0 };
+    const q = quotas.get(id) || { remaining: MAX_CHEERS_PER_DAY, nextAt: 0 };
     const base = {
       memberId: memberId(id),
       state: 'IDLE',
@@ -286,6 +290,7 @@ export async function state(db, openid, now = Date.now()) {
     joined: true,
     memberCount: ids.length,
     activeCount: members.filter((m) => m.state === 'ACTIVE').length,
+    todayCheers: Number(cheerToday?.n || 0),
     me,
     members,
     serverTime: now,

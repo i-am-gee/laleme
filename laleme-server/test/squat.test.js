@@ -147,6 +147,8 @@ check('收件箱增量拉取到本场祈愿', inboxA.data.items.length === 1 && 
   && inboxA.data.items[0].code === 'SMOOTH' && inboxA.data.nextSeq === 1, inboxA.data);
 const wallA = await j('GET', `/api/pk/squat/cheers/wall?sessionId=${sesA}`, null, A);
 check('祝福墙统计本场 1 条', wallA.status === 200 && wallA.data.total === 1 && wallA.data.items.length === 1, wallA.data);
+const stCheers = await j('GET', '/api/pk/squat/state', null, A);
+check('状态包含今日已递出好运签数量', stCheers.status === 200 && stCheers.data.todayCheers >= 1, stCheers.data && stCheers.data.todayCheers);
 const wallOther = await j('GET', `/api/pk/squat/cheers/wall?sessionId=${sesA}`, null, B);
 check('他人不能读取本人祝福墙（403）', wallOther.status === 403 && wallOther.data.error.code === 'session_forbidden', wallOther.data);
 const ack1 = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 1 }, A);
