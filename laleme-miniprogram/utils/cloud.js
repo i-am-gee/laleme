@@ -147,13 +147,24 @@ function requestContainer(path, method, data) {
 
 // 令牌 90 天到期后，客户端不会主动重新登录。不兜这一手，
 // 到期那天起所有同步都会静默失败，界面上只有一句「请求失败」。
+// opts.isCancelled：可选的取消判定（如同步在清理任务开始后必须中止）。
+// 取消判定会在自动登录之前、落盘新令牌之前、以及实际重发请求之前各检查一次。
 let relogin = null;
 
-function reloginThen(path, method, data, send) {
+function cancelledError() {
+    const err = new Error('操作已取消');
+    err.cancelled = true;
+    return err;
+}
+
+function reloginThen(path, method, data, send, aborted) {
+    if (aborted && aborted()) {
+        return Promise.reject(cancelledError());
+    }
     if (!relogin) {
         writeConfig({ token: '' });
         relogin = new Promise(function (resolve, reject) {
-            login({}).then(function () {
+            login({}, aborted).then(function () {
                 relogin = null;
                 resolve();
             }).catch(function (e) {
@@ -164,31 +175,52 @@ function reloginThen(path, method, data, send) {
     }
     // 并发的多个请求共用同一次登录，避免同时打多个 /api/login
     return relogin.then(function () {
+        if (aborted && aborted()) {
+            throw cancelledError();
+        }
         return send(path, method, data);
     });
 }
 
-function call(path, method, data) {
+function call(path, method, data, opts) {
+    const guard = opts && typeof opts.isCancelled === 'function' ? opts.isCancelled : null;
+    const aborted = guard ? function () { return !!guard(); } : null;
+    if (aborted && aborted()) {
+        return Promise.reject(cancelledError());
+    }
     const send = readConfig().mode === 'http' ? requestHttp : requestContainer;
     return send(path, method, data).catch(function (err) {
         if (!err || err.httpStatus !== 401 || path === '/api/login') {
             throw err;
         }
-        return reloginThen(path, method, data, send);
+        return reloginThen(path, method, data, send, aborted);
     });
 }
 
-// 登录：wx.login 拿 code → 服务端换 openid 并下发令牌
-function login(profile) {
+// 登录：wx.login 拿 code → 服务端换 openid 并下发令牌（guard 取消时不再落盘令牌）
+function login(profile, guard) {
+    const aborted = typeof guard === 'function' ? guard : null;
     return new Promise(function (resolve, reject) {
+        if (aborted && aborted()) {
+            reject(cancelledError());
+            return;
+        }
         wx.login({
             success(res) {
+                if (aborted && aborted()) {
+                    reject(cancelledError());
+                    return;
+                }
                 if (!res.code) {
                     reject(new Error('微信登录失败，请重试'));
                     return;
                 }
                 call('/api/login', 'POST', Object.assign({ code: res.code }, profile || {}))
                     .then(function (data) {
+                        if (aborted && aborted()) {
+                            reject(cancelledError());
+                            return;
+                        }
                         writeConfig({ token: data.token });
                         resolve(data);
                     })

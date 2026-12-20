@@ -199,6 +199,7 @@ Page({
         if (!this.data.cloudEnabled) {
             return Promise.resolve();
         }
+        const myEpoch = squat.cleanupEpoch();
         return cloud.ensureToken()
             // 榜单读的是服务端聚合数据：先把本地刚打的卡推上去，否则会显示成「今天还未打卡」
             .then(function () {
@@ -208,6 +209,9 @@ Page({
                 return cloud.call('/api/pk/board', 'GET');
             })
             .then(function (res) {
+                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                    return null; // 清理前发出的榜单回包作废：不得写回 joined 等本机状态
+                }
                 const list = (res.list || []).map(function (u) {
                     return Object.assign({}, u, { tierIcon: iconOf(u) });
                 });
@@ -256,6 +260,9 @@ Page({
                 return null;
             })
             .catch(function (err) {
+                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                    return;
+                }
                 that.setData({ ready: true, boardError: true });
                 wx.showToast({ title: err.message || '加载失败', icon: 'none' });
             });
@@ -669,14 +676,21 @@ Page({
         }
         this._recoverTried[sid] = true;
         const that = this;
+        const myEpoch = squat.cleanupEpoch();
         cloud.call('/api/pk/squat/summary?sessionId=' + encodeURIComponent(sid), 'GET')
             .then(function (sum) {
+                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                    return; // 清理前发出的恢复回包不得写回本机小结缓存
+                }
                 if (sum && sum.sessionId && !squat.isSaved(sum.sessionId) && !squat.isSummaryClosed(sum.sessionId)) {
                     squat.cacheSummary(sum);
                     that.renderPool();
                 }
             })
             .catch(function (err) {
+                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                    return;
+                }
                 // 仅 404 视为永久不可取；网络/5xx 临时失败允许下一次轮询重试
                 if (!(err && Number(err.httpStatus) === 404)) {
                     delete that._recoverTried[sid];
@@ -1042,10 +1056,14 @@ Page({
         const that = this;
         const cfg = cloud.readConfig();
         const prep = cfg.token ? Promise.resolve() : cloud.ensureToken();
+        const myEpoch = squat.cleanupEpoch();
         prep.then(function () {
             return squat.start(visibility);
         }).then(function (res) {
             that._starting = false;
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return; // 清理已开始：不写 consent、不提示开蹲成功
+            }
             squat.markConsent();
             haptics.tap();
             that.setData({ startSheet: false });
@@ -1061,6 +1079,9 @@ Page({
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that._starting = false;
+            if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return; // 被清理中止的操作静默结束
+            }
             wx.showToast({ title: (err && err.message) || '暂时没能开蹲，请重试', icon: 'none' });
             that.refreshState().catch(function () {});
         });
@@ -1096,8 +1117,12 @@ Page({
             task = squat.setVisibility('PUBLIC');
             msg = '已公开，光明正大蹲';
         }
+        const myEpoch = squat.cleanupEpoch();
         Promise.resolve(task).then(function () {
             that._toggling = false;
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return;
+            }
             haptics.tap();
             wx.showToast({ title: msg, icon: 'none' });
             that.setData({ ownSheet: false });
@@ -1105,6 +1130,9 @@ Page({
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that._toggling = false;
+            if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return;
+            }
             wx.showToast({ title: (err && err.message) || '操作没成功，请重试', icon: 'none' });
             that.refreshState().catch(function () {});
         });
@@ -1298,9 +1326,14 @@ Page({
         const that = this;
         const label = squat.cheerLabel(code);
         const nick = target.nick;
+        const myEpoch = squat.cleanupEpoch();
         this.setData({ cheerSending: true });
         this.refreshCheerSheet();
         squat.sendCheer(target.memberId, code).then(function () {
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                that.setData({ cheerSending: false });
+                return;
+            }
             that.setData({
                 cheerSending: false,
                 cheerSheet: false,
@@ -1318,6 +1351,9 @@ Page({
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that.setData({ cheerSending: false });
+            if ((err && err.aborted) || squat.hasPendingCleanup()) {
+                return;
+            }
             const codeErr = err && err.serverCode;
             if (codeErr === 'cheer_daily_limit') {
                 wx.showToast({ title: '今天的签送完啦', icon: 'none' });

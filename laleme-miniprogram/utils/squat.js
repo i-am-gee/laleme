@@ -178,6 +178,12 @@ function cleanupEpoch() {
     return epoch;
 }
 
+function abortedError() {
+    const err = new Error('操作已取消');
+    err.aborted = true;
+    return err;
+}
+
 function markSaved(sessionId, recordId) {
     if (sessionId) {
         wx.setStorageSync(SAVED_PREFIX + sessionId, recordId || 1);
@@ -318,7 +324,7 @@ function start(visibility) {
         visibility: vis,
     }).then(function (res) {
         if (stale(myEpoch) || hasPendingCleanup()) {
-            return res;
+            throw abortedError();
         }
         clearPendingStart(requestId);
         if (res && res.state === 'ENDED') {
@@ -326,14 +332,20 @@ function start(visibility) {
         }
         return adoptFromResponse(res);
     }).catch(function (err) {
+        if (err && err.aborted) {
+            throw err;
+        }
         if (err && err.serverCode === 'session_active') {
             if (!stale(myEpoch)) {
                 clearPendingStart(requestId);
             }
             return getState().then(function (st) {
+                if (stale(myEpoch) || hasPendingCleanup()) {
+                    throw abortedError();
+                }
                 const me = st && st.me;
-                if (!stale(myEpoch) && st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
-                    const adopted = adoptFromMe(me, st.serverTime);
+                if (st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
+                    const adopted = adoptFromMe(me, st.serverTime, myEpoch);
                     if (adopted) {
                         return adopted;
                     }
@@ -379,7 +391,7 @@ function setVisibility(visibility) {
         requestId: genRequestId(),
     }).then(function (res) {
         if (stale(myEpoch) || hasPendingCleanup()) {
-            return res;
+            throw abortedError();
         }
         s.visibility = res.visibility;
         s.revision = Number(res.revision || s.revision);
@@ -526,11 +538,15 @@ function sendCheer(targetMemberId, code) {
         targetMemberId: targetMemberId,
         code: code,
     }).then(function (res) {
-        if (!stale(myEpoch) && !hasPendingCleanup()) {
-            clearPendingCheer(requestId);
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            throw abortedError();
         }
+        clearPendingCheer(requestId);
         return res;
     }).catch(function (err) {
+        if (err && err.aborted) {
+            throw err;
+        }
         // 仅服务端明确拒绝（4xx）清除编号；网络失败与 5xx 可能已提交，保留原编号避免重复扣额度
         if (!stale(myEpoch) && err && err.fromServer && Number(err.httpStatus) < 500) {
             clearPendingCheer(requestId);
@@ -551,11 +567,16 @@ function fetchInbox(afterSeq, limit) {
 // 用户明确确认「本页标为已读」才提交
 function ackInbox(throughSeq) {
     const seq = Number(throughSeq) || 0;
-    if (seq <= 0) {
+    if (seq <= 0 || hasPendingCleanup()) {
         return Promise.resolve(null);
     }
+    const myEpoch = epoch;
     return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: seq })
         .then(function (ar) {
+            // 清理开始/完成后不得再把已读游标写回本机
+            if (stale(myEpoch) || hasPendingCleanup()) {
+                throw abortedError();
+            }
             if (ar && typeof ar.ackedSeq === 'number') {
                 const prev = Number(wx.getStorageSync(ACK_KEY) || 0);
                 wx.setStorageSync(ACK_KEY, Math.max(prev, ar.ackedSeq));
@@ -688,17 +709,30 @@ function runServerStep(task) {
 }
 
 let advancing = null;
+let rerunRequested = false;
 
-// 持久清理任务推进：同一时间只推进一个；每一步都校验任务身份，旧回调不会覆盖/删除新任务
+// 持久清理任务推进：同一时间只推进一个；推进期间收到的新请求（任务升级/网络恢复/重复触发）
+// 会被记下，在当前一轮结束后重新读取最新任务继续推进，避免新任务停在 server 阶段。
 function advanceTask() {
     if (advancing) {
+        rerunRequested = true;
         return advancing;
     }
-    advancing = advanceTaskInner().then(function (v) {
+    const loop = function () {
+        return advanceTaskInner().then(function (v) {
+            if (rerunRequested) {
+                rerunRequested = false;
+                return loop();
+            }
+            return v;
+        });
+    };
+    advancing = loop().then(function (v) {
         advancing = null;
         return v;
     }, function () {
         advancing = null;
+        rerunRequested = false;
         return false;
     });
     return advancing;
@@ -762,7 +796,11 @@ function beginCleanup(kind) {
 
 // 退出 PK 榜（服务端确认后清本机状态；弱网留下待确认清理任务）
 function leavePk() {
-    beginCleanup('leave');
+    try {
+        beginCleanup('leave');
+    } catch (e) {
+        return Promise.reject(e);
+    }
     return advanceTask().then(function (ok) {
         if (!ok) {
             throw new Error('退出正在确认中，请稍后重试');
@@ -773,7 +811,11 @@ function leavePk() {
 
 // 关闭云同步：先走退榜清理（服务端确认），再关闭本机云同步
 function leaveForCloudOff() {
-    beginCleanup('cloud_off');
+    try {
+        beginCleanup('cloud_off');
+    } catch (e) {
+        return Promise.reject(e);
+    }
     return advanceTask().then(function (ok) {
         if (!ok) {
             throw new Error('关闭正在确认中，请稍后重试');
@@ -784,7 +826,11 @@ function leaveForCloudOff() {
 
 // 注销（删除云端数据）：服务端删除全部数据 → 清本机顺气池缓存与云端令牌/同步开关
 function purgeAccount() {
-    beginCleanup('purge');
+    try {
+        beginCleanup('purge');
+    } catch (e) {
+        return Promise.reject(e);
+    }
     return advanceTask().then(function (ok) {
         if (!ok) {
             throw new Error('删除正在确认中，请稍后重试');

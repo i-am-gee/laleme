@@ -74,6 +74,10 @@ export async function board(db, openid) {
 
 // 有人打卡 → 通知榜上其他人：每人每天最多一条，触发者自己每天只触发一次
 export async function notifyMembersOnRecord(db, pusher, openid) {
+  // 异步副作用发生在响应之后：先复核账号仍存在（注销后不再发提醒、不写推送日志）
+  if (!(await db.userExists(openid))) {
+    return { skipped: 'no_user' };
+  }
   if (!(await db.pkIsMember(openid))) {
     return { skipped: 'not_member' };
   }
@@ -96,6 +100,9 @@ export async function notifyMembersOnRecord(db, pusher, openid) {
   const me = (await profilesOf(db, [openid]))[0];
   let sent = 0;
   for (const fid of others) {
+    if (!(await db.userExists(fid))) {
+      continue;
+    }
     const fs = await getSettings(db, fid);
     if (!fs.friendNotify) {
       continue;

@@ -401,6 +401,26 @@ const hCount2 = await db.countRecords(SYNC_U);
 check('注销后旧客户端同步推送被拒绝（403 account_deleted）且不写回', hPush1.status === 200 && hCount1 === 1
   && hPush2.status === 403 && hPush2.data.error.code === 'account_deleted' && hCount2 === 0,
   { push1: hPush1.status, count1: hCount1, push2: hPush2.status, err: hPush2.data && hPush2.data.error, count2: hCount2 });
+const hPushEmpty = await j('POST', '/api/sync/push', { records: [], clientId: 'dev-h' }, SYNC_U);
+const hDev = await db.one('SELECT * FROM devices WHERE openid = ?', [SYNC_U]);
+check('注销后空批次带设备号同样被拒且不写设备表', hPushEmpty.status === 403
+  && hPushEmpty.data.error.code === 'account_deleted' && !hDev, { status: hPushEmpty.status, hDev });
+
+// 账号注销后重新登录（users.created_at 更新）：签发于重建之前的旧令牌不能写入
+const IAT_U = 'u_sq_iat';
+await db.upsertUser(IAT_U, { nick: '会话测试' });
+const freshRec = [{
+  clientId: 'iat-ok-1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now(), deleted: false,
+}];
+const freshCount = await db.syncPushBatch(IAT_U, freshRec, 'dev-iat', Date.now() + 1000);
+const staleTokErr = await db.syncPushBatch(IAT_U, [{
+  clientId: 'iat-old-1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now(), deleted: false,
+}], '', Date.now() - 10000).catch((e) => e);
+const iatCount = await db.countRecords(IAT_U);
+check('重建账号之前的旧会话令牌写入被 401 session_stale 拒绝', freshCount === 1
+  && staleTokErr && staleTokErr.code === 'session_stale' && staleTokErr.status === 401 && iatCount === 1,
+  { freshCount, stale: staleTokErr && staleTokErr.code, iatCount });
+await db.purgeUser(IAT_U);
 
 // 9. 注销清理新增数据
 await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'FLOW' }, C).catch(() => {});
