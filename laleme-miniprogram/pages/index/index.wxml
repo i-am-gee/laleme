@@ -211,6 +211,11 @@
     <view class="si-dot d6"></view>
 
     <view class="si-stage" catchtap="noopSignIntro">
+        <view class="si-brand">
+            <image class="si-brand-icon" src="/assets/brand/app-icon.png" mode="aspectFill" />
+            <text class="si-brand-name">拉了么</text>
+        </view>
+
         <view class="si-hero">
             <view class="si-ring r1"></view>
             <view class="si-ring r2"></view>
