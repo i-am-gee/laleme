@@ -73,10 +73,16 @@ export async function board(db, openid) {
 }
 
 // 有人打卡 → 通知榜上其他人：每人每天最多一条，触发者自己每天只触发一次
-export async function notifyMembersOnRecord(db, pusher, openid) {
-  // 异步副作用发生在响应之后：先复核账号仍存在（注销后不再发提醒、不写推送日志）
+export async function notifyMembersOnRecord(db, pusher, openid, gen) {
+  // 异步副作用发生在响应之后：先复核账号仍存在且世代未变（注销/重建后旧任务不再发提醒、不写推送日志）
   if (!(await db.userExists(openid))) {
     return { skipped: 'no_user' };
+  }
+  if (gen) {
+    const curGen = await db.getAccountGen(openid);
+    if (!curGen || curGen !== gen) {
+      return { skipped: 'stale_session' };
+    }
   }
   if (!(await db.pkIsMember(openid))) {
     return { skipped: 'not_member' };
@@ -92,9 +98,10 @@ export async function notifyMembersOnRecord(db, pusher, openid) {
   }
 
   const day = todayKey();
-  const fired = await db.markPushed(openid, 'pk_trigger', day);
-  if (!fired) {
-    return { skipped: 'already_triggered' };
+  // 日志占位校验与注销在同一账号行锁上串行：注销后不写日志
+  const fired = await db.markPushedAccount(openid, 'pk_trigger', day, gen || null);
+  if (fired !== 'ok') {
+    return { skipped: fired === 'dup' ? 'already_triggered' : fired };
   }
 
   const me = (await profilesOf(db, [openid]))[0];
@@ -111,8 +118,13 @@ export async function notifyMembersOnRecord(db, pusher, openid) {
     if (quota <= 0) {
       continue;
     }
-    const claimed = await db.markPushed(fid, 'pk', day);
-    if (!claimed) {
+    const claimed = await db.markPushedAccount(fid, 'pk', day, null);
+    if (claimed !== 'ok') {
+      continue;
+    }
+    // 发送前最后复核账号仍存在（外部渠道请求一旦发出不可撤回，仅能保证注销后不再新发）
+    if (!(await db.userExists(fid))) {
+      await db.clearPushed(fid, 'pk', day);
       continue;
     }
     const res = await pusher.sendSubscribe({

@@ -21,12 +21,18 @@ function hmac(data) {
   return b64url(crypto.createHmac('sha256', TOKEN_SECRET).update(data).digest());
 }
 
-export function signToken(openid) {
+export function signToken(openid, gen) {
   if (!TOKEN_SECRET) {
     throw new Error('TOKEN_SECRET 未配置');
   }
-  // iatMs：签发时刻（毫秒）。用于识别「账号注销后重建、但旧令牌仍在途」的旧会话
-  const payload = b64url(JSON.stringify({ openid, exp: Math.floor(Date.now() / 1000) + TOKEN_TTL, iatMs: Date.now() }));
+  // gen：账号世代（users.settings.sessionGen）。注销重建后生成新世代，旧令牌无法再写入；
+  // iatMs 保留为兼容信息，不再作为会话有效性的判断依据
+  const payload = b64url(JSON.stringify({
+    openid,
+    exp: Math.floor(Date.now() / 1000) + TOKEN_TTL,
+    iatMs: Date.now(),
+    gen: gen || '',
+  }));
   return payload + '.' + hmac(payload);
 }
 
@@ -53,7 +59,7 @@ export function verifyTokenInfo(token) {
     if (!data.openid || !data.exp || data.exp * 1000 < Date.now()) {
       return null;
     }
-    return { openid: data.openid, iatMs: Number(data.iatMs) || 0 };
+    return { openid: data.openid, iatMs: Number(data.iatMs) || 0, gen: typeof data.gen === 'string' ? data.gen : '' };
   } catch {
     return null;
   }

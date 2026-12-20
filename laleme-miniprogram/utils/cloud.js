@@ -193,6 +193,11 @@ function call(path, method, data, opts) {
         if (!err || err.httpStatus !== 401 || path === '/api/login') {
             throw err;
         }
+        // 账号注销重建后的旧会话令牌：不得自动登录/重发；清掉失效令牌，由下一次正常操作重新登录
+        if (err.serverCode === 'session_stale') {
+            writeConfig({ token: '' });
+            throw err;
+        }
         return reloginThen(path, method, data, send, aborted);
     });
 }
@@ -234,12 +239,13 @@ function login(profile, guard) {
 }
 
 // 静默登录：只换 openid 拿令牌，不上传任何记录（提醒功能只需要它）
-function ensureToken() {
+function ensureToken(guard) {
     const cfg = readConfig();
     if (cfg.token) {
         return Promise.resolve(cfg.token);
     }
-    return login({}).then(function (res) {
+    // guard：页面发起时的清理代次取消判定，登录落盘前校验
+    return login({}, guard).then(function (res) {
         return res.token;
     });
 }

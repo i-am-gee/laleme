@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // 拉了么服务端 M1：账号 + 记录同步
 // 运行在微信云托管：用户身份由平台注入的 X-WX-OPENID 头提供，不要自己解析登录态。
 
@@ -112,14 +113,14 @@ function openidOf(req) {
   return openidFromRequest(req, ALLOW_DEBUG_AUTH);
 }
 
-// 调试头鉴权没有令牌签发时间；真实 Bearer 令牌返回 iatMs，用于账号生命周期校验
-function tokenIatMsOf(req) {
+// 调试头鉴权不做账号世代校验（返回 null）；真实 Bearer 令牌返回 { gen } 用于账号生命周期校验
+function tokenInfoOf(req) {
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) {
-    return 0;
+    return null;
   }
   const info = verifyTokenInfo(auth.slice(7).trim());
-  return info ? info.iatMs : 0;
+  return info ? { gen: info.gen || '' } : { gen: '' };
 }
 
 // 单条记录的字段校验：宁可拒收，也不要让脏数据进库
@@ -344,13 +345,20 @@ async function handle(req, res) {
     const openid = ALLOW_DEBUG_AUTH && code.startsWith('debug:')
       ? code.slice(6)
       : await exchangeCode(code);
-    const profile = await db.upsertUser(openid, {
+    let profile = await db.upsertUser(openid, {
       nick: body.nick,
       avatar: body.avatar,
       settings: body.settings,
     });
+    // 账号世代：首次创建/注销重建时生成随机世代；同一账号已存在则沿用（多设备登录互不踢下线）
+    const curSettings = profile.settings && typeof profile.settings === 'object' ? profile.settings : {};
+    let gen = curSettings.sessionGen;
+    if (!gen) {
+      gen = randomUUID();
+      profile = await db.upsertUser(openid, { settings: Object.assign({}, curSettings, { sessionGen: gen }) });
+    }
     const count = await db.countRecords(openid);
-    send(res, 200, { token: signToken(openid), profile, recordCount: count });
+    send(res, 200, { token: signToken(openid, gen), profile, recordCount: count });
     return;
   }
 
@@ -507,9 +515,10 @@ async function handle(req, res) {
       recs.push(rec);
     }
     const clientId = body.clientId ? String(body.clientId).slice(0, 64) : '';
-    // 整批（含设备记录）同一事务：先按账号生命周期校验令牌，再写入；空批次同样校验，注销后不再写任何附属表
+    const tokenInfo = tokenInfoOf(req);
+    // 整批（含设备记录）同一事务：先按账号世代校验令牌，再写入；空批次同样校验，注销后不再写任何附属表
     try {
-      await db.syncPushBatch(openid, recs, clientId, tokenIatMsOf(req));
+      await db.syncPushBatch(openid, recs, clientId, tokenInfo ? tokenInfo.gen : null);
     } catch (err) {
       if (err && err.code === 'account_deleted') {
         fail(res, 403, 'account_deleted', err.message);
@@ -526,7 +535,7 @@ async function handle(req, res) {
     const dayStart = startOfToday();
     const hasToday = list.some((r) => r && !r.deleted && Number(r.ts) >= dayStart);
     if (hasToday && accepted.length) {
-      pk.notifyMembersOnRecord(db, pusher, openid).catch((err) => {
+      pk.notifyMembersOnRecord(db, pusher, openid, tokenInfo ? tokenInfo.gen : null).catch((err) => {
         console.error('[notify]', err.message);
       });
     }

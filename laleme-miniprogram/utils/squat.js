@@ -567,8 +567,11 @@ function fetchInbox(afterSeq, limit) {
 // 用户明确确认「本页标为已读」才提交
 function ackInbox(throughSeq) {
     const seq = Number(throughSeq) || 0;
-    if (seq <= 0 || hasPendingCleanup()) {
+    if (seq <= 0) {
         return Promise.resolve(null);
+    }
+    if (hasPendingCleanup()) {
+        return Promise.reject(abortedError());
     }
     const myEpoch = epoch;
     return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: seq })
@@ -718,16 +721,24 @@ function advanceTask() {
         rerunRequested = true;
         return advancing;
     }
-    const loop = function () {
+    // lastOk 保留任意一轮的成功结果：任务被本轮移除后，续跑读到空任务不得把 true 覆盖成 false
+    const loop = function (lastOk) {
         return advanceTaskInner().then(function (v) {
+            const ok = lastOk || v;
             if (rerunRequested) {
                 rerunRequested = false;
-                return loop();
+                return loop(ok);
             }
-            return v;
+            return ok;
+        }, function () {
+            if (rerunRequested) {
+                rerunRequested = false;
+                return loop(lastOk);
+            }
+            return lastOk;
         });
     };
-    advancing = loop().then(function (v) {
+    advancing = loop(false).then(function (v) {
         advancing = null;
         return v;
     }, function () {
