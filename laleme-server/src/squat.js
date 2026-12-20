@@ -68,23 +68,30 @@ async function maybeCleanup(db, now) {
   if (now - lastCleanup < 3600 * 1000) {
     return;
   }
-  lastCleanup = now;
   try {
     await db.run('DELETE FROM pk_cheers WHERE created_at < ?', [now - CHEER_RETAIN_MS]);
     await db.run('DELETE FROM pk_squat_sessions WHERE COALESCE(ended_at, expires_at) < ?', [now - SESSION_RETAIN_MS]);
-  } catch {
-    // 清理失败不影响主流程
+    // 只清理已经不可能影响今日限额或 60 秒冷却的配对额度行（退榜后当日再入榜也不会重置额度）
+    await db.run('DELETE FROM pk_cheer_limits WHERE day <> ? AND last_sent_at < ?', [dayKey(now), now - CHEER_COOLDOWN_MS]);
+    lastCleanup = now;
+  } catch (err) {
+    // 清理失败不影响主流程；留无身份信息的运行记录，下次调用重试
+    console.warn('[squat:cleanup] retry later', err && err.code ? err.code : 'error');
   }
+}
+
+async function rowForUpdate(q, driver, sql, params) {
+  return q.one(driver === 'mysql' ? `${sql} FOR UPDATE` : sql, params);
 }
 
 /* ------------------------------ 查询辅助 ------------------------------ */
 
-async function unreadCountQ(q, openid) {
+async function unreadCountQ(q, openid, now = Date.now()) {
   const cur = await q.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
   const acked = Number(cur?.acked_seq || 0);
   const row = await q.one(
-    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND receiver_seq > ?',
-    [openid, acked]
+    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND receiver_seq > ? AND created_at >= ?',
+    [openid, acked, now - CHEER_RETAIN_MS]
   );
   return Number(row?.n || 0);
 }
@@ -133,23 +140,24 @@ function mapWall(rows, profMap) {
   });
 }
 
-async function wallOf(db, sessionId, receiverOpenid) {
+async function wallOf(db, sessionId, receiverOpenid, now = Date.now()) {
+  const since = now - CHEER_RETAIN_MS;
   const totalRow = await db.one(
-    'SELECT COUNT(*) AS n FROM pk_cheers WHERE session_id = ? AND receiver_openid = ?',
-    [sessionId, receiverOpenid]
+    'SELECT COUNT(*) AS n FROM pk_cheers WHERE session_id = ? AND receiver_openid = ? AND created_at >= ?',
+    [sessionId, receiverOpenid, since]
   );
   const rows = await db.all(
     `SELECT id, sender_openid, code, created_at FROM pk_cheers
-     WHERE session_id = ? AND receiver_openid = ?
+     WHERE session_id = ? AND receiver_openid = ? AND created_at >= ?
      ORDER BY receiver_seq DESC LIMIT 20`,
-    [sessionId, receiverOpenid]
+    [sessionId, receiverOpenid, since]
   );
   const profMap = await senderProfiles(db, rows.map((r) => r.sender_openid));
   return { total: Number(totalRow?.n || 0), items: mapWall(rows, profMap) };
 }
 
 async function summaryOf(db, session, now) {
-  const wall = await wallOf(db, session.id, session.openid);
+  const wall = await wallOf(db, session.id, session.openid, now);
   const rawSec = session.duration_sec !== null && session.duration_sec !== undefined
     ? Number(session.duration_sec)
     : Math.max(0, Math.floor((Number(session.ended_at || session.expires_at) - Number(session.started_at)) / 1000));
@@ -158,6 +166,7 @@ async function summaryOf(db, session, now) {
   return {
     sessionId: session.id,
     state: 'ENDED',
+    endReason: session.end_reason === 'EXPIRED' ? 'EXPIRED' : 'MANUAL',
     endedAt: Number(session.ended_at || session.expires_at),
     durationSec,
     durationMin,
@@ -186,11 +195,15 @@ export async function state(db, openid, now = Date.now()) {
     return { joined: false, memberCount: 0, activeCount: 0, members: [], me: null, serverTime: now };
   }
   await maybeCleanup(db, now);
-  const rows = await db.pkMembers(MAX_MEMBERS);
+  // 以实际有效成员行为准（不受榜单前 100 快照限制），前 100 与榜单快照顺序一致
+  const rows = await db.pkActiveMembers();
   const ids = rows.map((r) => r.openid);
   if (!ids.includes(openid)) {
     ids.push(openid);
   }
+  // 超出榜单快照的有效成员由 state 补齐昵称与段位，无需修改老榜接口
+  const extraIds = ids.slice(MAX_MEMBERS);
+  const extraProfiles = extraIds.length ? await senderProfiles(db, extraIds) : new Map();
   const marks = ids.map(() => '?').join(',');
   const sessions = await db.all(
     `SELECT * FROM pk_squat_sessions
@@ -205,8 +218,8 @@ export async function state(db, openid, now = Date.now()) {
     if (!ended && Number(s.expires_at) > now) {
       activeByOwner.set(s.openid, s);
     } else if (ended && Number(s.ended_at) >= now - RECENT_MS) {
-      // 最近结束：仅公开结束的会话展示「刚结束」；隐身结束/退榜不展示
-      if (s.visibility === 'PUBLIC' && s.end_reason !== 'LEFT') {
+      // 刚结束余波：仅有效租约内主动公开收工才展示；隐身/超时/退榜/失租不展示
+      if (s.visibility === 'PUBLIC' && s.end_reason === 'MANUAL' && Number(s.ended_at) < Number(s.lease_until || 0)) {
         recentByOwner.set(s.openid, s);
       }
     }
@@ -225,6 +238,11 @@ export async function state(db, openid, now = Date.now()) {
       cheersRemaining: q.remaining,
       nextCheerAt: q.nextAt,
     };
+    const extra = extraProfiles.get(id);
+    if (extra) {
+      base.nick = extra.nick;
+      base.tierLevel = typeof extra.tierLevel === 'number' ? extra.tierLevel : -1;
+    }
     const act = activeByOwner.get(id);
     if (act) {
       if (act.visibility === 'PUBLIC' && Number(act.lease_until) > now) {
@@ -264,12 +282,20 @@ export async function state(db, openid, now = Date.now()) {
     );
     ownRow = null;
   }
-  const unread = await unreadCountQ(db, openid);
+  const unread = await unreadCountQ(db, openid, now);
+  let latestEndedSessionId = null;
+  if (!ownRow) {
+    const lastEnded = await db.one(
+      "SELECT id FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NOT NULL AND end_reason IN ('MANUAL','EXPIRED') AND ended_at >= ? ORDER BY ended_at DESC LIMIT 1",
+      [openid, now - 24 * 3600 * 1000]
+    );
+    latestEndedSessionId = lastEnded ? lastEnded.id : null;
+  }
   let me;
   if (ownRow) {
     const cnt = await db.one(
-      'SELECT COUNT(*) AS n FROM pk_cheers WHERE session_id = ? AND receiver_openid = ?',
-      [ownRow.id, openid]
+      'SELECT COUNT(*) AS n FROM pk_cheers WHERE session_id = ? AND receiver_openid = ? AND created_at >= ?',
+      [ownRow.id, openid, now - CHEER_RETAIN_MS]
     );
     me = {
       memberId: memberId(openid),
@@ -284,10 +310,16 @@ export async function state(db, openid, now = Date.now()) {
       unreadCount: unread,
     };
   } else {
-    me = { memberId: memberId(openid), state: 'IDLE', unreadCount: unread };
+    me = {
+      memberId: memberId(openid),
+      state: 'IDLE',
+      unreadCount: unread,
+      latestEndedSessionId,
+    };
   }
   return {
     joined: true,
+    boardSquatVersion: 1,
     memberCount: ids.length,
     activeCount: members.filter((m) => m.state === 'ACTIVE').length,
     todayCheers: Number(cheerToday?.n || 0),
@@ -331,18 +363,19 @@ export async function start(db, openid, body = {}, now = Date.now()) {
   }
   try {
     const out = await db.tx(async (q) => {
-      if (db.driver === 'mysql') {
-        // 同一用户的并发开蹲串行化，防止两条请求都读到「无有效场次」各建一场
-        await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
+      const member = await rowForUpdate(q, db.driver, 'SELECT active FROM pk_members WHERE openid = ?', [openid]);
+      if (!member || Number(member.active) !== 1) {
+        throw httpError(403, 'not_pk_member', '加入 PK 榜后才能一起蹲');
       }
       const existingReq = await q.one(
         'SELECT * FROM pk_squat_sessions WHERE openid = ? AND start_request_id = ?',
         [openid, requestId]
       );
       if (existingReq) {
-        return startResult(existingReq, await unreadCountQ(q, openid), now);
+        return startResult(existingReq, await unreadCountQ(q, openid, now), now);
       }
-      const active = await q.one(
+      const active = await rowForUpdate(
+        q, db.driver,
         'SELECT * FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
         [openid]
       );
@@ -362,7 +395,7 @@ export async function start(db, openid, body = {}, now = Date.now()) {
         [id, openid, now, expiresAt, visibility, leaseUntil, requestId, now, now]
       );
       const row = await q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [id]);
-      return startResult(row, await unreadCountQ(q, openid), now);
+      return startResult(row, await unreadCountQ(q, openid, now), now);
     });
     return out;
   } catch (err) {
@@ -397,7 +430,7 @@ export async function setVisibility(db, openid, body = {}, now = Date.now()) {
     ? null
     : Number(body.expectedRevision);
   return db.tx(async (q) => {
-    const row = await q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
+    const row = await rowForUpdate(q, db.driver, 'SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
     if (!row) {
       throw httpError(404, 'session_not_found', '本次开蹲不存在');
     }
@@ -417,6 +450,7 @@ export async function setVisibility(db, openid, body = {}, now = Date.now()) {
         sessionId,
         state: visibility === 'HIDDEN' ? 'HIDDEN' : 'ACTIVE',
         visibility,
+        leaseUntil: Number(row.lease_until || 0),
         revision: Number(row.revision),
         serverTime: now,
       };
@@ -436,6 +470,7 @@ export async function setVisibility(db, openid, body = {}, now = Date.now()) {
       sessionId,
       state: visibility === 'HIDDEN' ? 'HIDDEN' : 'ACTIVE',
       visibility,
+      leaseUntil: lease,
       revision,
       serverTime: now,
     };
@@ -448,7 +483,7 @@ export async function heartbeat(db, openid, body = {}, now = Date.now()) {
     throw httpError(400, 'invalid_request', '缺少 sessionId');
   }
   return db.tx(async (q) => {
-    const row = await q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
+    const row = await rowForUpdate(q, db.driver, 'SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
     if (!row) {
       throw httpError(404, 'session_not_found', '本次开蹲不存在');
     }
@@ -492,7 +527,7 @@ export async function end(db, openid, body = {}, now = Date.now()) {
     throw httpError(400, 'invalid_request', '缺少 sessionId');
   }
   const row = await db.tx(async (q) => {
-    const cur = await q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
+    const cur = await rowForUpdate(q, db.driver, 'SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
     if (!cur) {
       throw httpError(404, 'session_not_found', '本次开蹲不存在');
     }
@@ -532,7 +567,7 @@ export async function summary(db, openid, sessionId, now = Date.now()) {
   }
   if ((row.ended_at === null || row.ended_at === undefined) && Number(row.expires_at) <= now) {
     row = await db.tx(async (q) => {
-      const cur = await q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [sid]);
+      const cur = await rowForUpdate(q, db.driver, 'SELECT * FROM pk_squat_sessions WHERE id = ?', [sid]);
       if (cur.ended_at === null || cur.ended_at === undefined) {
         return endExpiredRow(q, cur, now);
       }
@@ -542,13 +577,17 @@ export async function summary(db, openid, sessionId, now = Date.now()) {
   if ((row.ended_at === null || row.ended_at === undefined) && Number(row.expires_at) > now) {
     throw httpError(409, 'session_active', '本次开蹲还在进行中');
   }
+  if (Number(row.ended_at || row.expires_at) < now - SESSION_RETAIN_MS) {
+    throw httpError(404, 'session_not_found', '本次开蹲记录已过期');
+  }
+  await maybeCleanup(db, now);
   return summaryOf(db, row, now);
 }
 
 /* ------------------------------ 祈愿 ------------------------------ */
 
 async function resolveMember(db, targetMemberId) {
-  const rows = await db.pkMembers(MAX_MEMBERS);
+  const rows = await db.pkActiveMembers();
   for (const r of rows) {
     if (memberId(r.openid) === targetMemberId) {
       return r.openid;
@@ -577,7 +616,7 @@ async function idempotentCheer(db, row, sender, target, now) {
     ok: true,
     cheerId: row.id,
     remainingToday: q.remaining,
-    nextAllowedAt: Number(row.created_at) + CHEER_COOLDOWN_MS,
+    nextAllowedAt: q.nextAllowedAt,
     serverTime: now,
     duplicate: true,
   };
@@ -622,6 +661,19 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
   }
   try {
     const out = await db.tx(async (q) => {
+      // 锁顺序固定：先成员（按账号字典序），后额度/会话；与退榜、注销取得同一成员锁
+      const pair = openid < target ? [openid, target] : [target, openid];
+      const activeMap = {};
+      for (const id of pair) {
+        const row = await rowForUpdate(q, db.driver, 'SELECT active FROM pk_members WHERE openid = ?', [id]);
+        activeMap[id] = !!row && Number(row.active) === 1;
+      }
+      if (!activeMap[openid]) {
+        throw httpError(403, 'not_pk_member', '加入 PK 榜后才能祈愿');
+      }
+      if (!activeMap[target]) {
+        throw httpError(404, 'target_unavailable', 'TA 已退出 PK 榜');
+      }
       // 先保证额度行存在，再按方言加锁读取
       if (db.driver === 'mysql') {
         await q.run(
@@ -634,9 +686,11 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
           [openid, target]
         );
       }
-      const lim = db.driver === 'mysql'
-        ? await q.one('SELECT day, count, last_sent_at FROM pk_cheer_limits WHERE sender_openid = ? AND target_openid = ? FOR UPDATE', [openid, target])
-        : await q.one('SELECT day, count, last_sent_at FROM pk_cheer_limits WHERE sender_openid = ? AND target_openid = ?', [openid, target]);
+      const lim = await rowForUpdate(
+        q, db.driver,
+        'SELECT day, count, last_sent_at FROM pk_cheer_limits WHERE sender_openid = ? AND target_openid = ?',
+        [openid, target]
+      );
       const day = dayKey(now);
       const used = lim && lim.day === day ? Number(lim.count || 0) : 0;
       const last = Number(lim?.last_sent_at || 0);
@@ -646,11 +700,12 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
       );
       if (dup) {
         if (dup.receiver_openid === target && dup.code === code) {
+          // 重复请求返回原签与「当前」额度及冷却
           return {
             ok: true,
             cheerId: dup.id,
             remainingToday: Math.max(0, MAX_CHEERS_PER_DAY - used),
-            nextAllowedAt: Number(dup.created_at) + CHEER_COOLDOWN_MS,
+            nextAllowedAt: last > 0 && now - last < CHEER_COOLDOWN_MS ? last + CHEER_COOLDOWN_MS : 0,
             serverTime: now,
             duplicate: true,
           };
@@ -659,14 +714,12 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
       }
       if (last > 0 && now - last < CHEER_COOLDOWN_MS) {
         const sec = Math.max(1, Math.ceil((CHEER_COOLDOWN_MS - (now - last)) / 1000));
-        throw httpError(429, 'cheer_cooldown', `稍等一下，${sec} 秒后可以再次祈愿`, { retryAfterSec: sec });
+        throw httpError(429, 'cheer_cooldown', `稍等一下，${sec} 秒后可以再次送出好运签`, { retryAfterSec: sec });
       }
       if (used >= MAX_CHEERS_PER_DAY) {
-        throw httpError(429, 'cheer_daily_limit', '今天已经送过 3 次祈愿啦');
-      }
-      const member = await q.one('SELECT active FROM pk_members WHERE openid = ?', [target]);
-      if (!member || Number(member.active) !== 1) {
-        throw httpError(404, 'target_unavailable', 'TA 已退出 PK 榜');
+        throw httpError(429, 'cheer_daily_limit', '今天已经给 TA 送过 3 张好运签啦', {
+          resetAt: startOfToday(now) + 24 * 3600 * 1000,
+        });
       }
       // 接收方正在蹲（含隐身）则归入本场，否则进入异步收件箱；发送响应不暴露归属
       const targetSession = await q.one(
@@ -740,12 +793,13 @@ export async function inbox(db, openid, query = {}, now = Date.now()) {
     limit = 20;
   }
   limit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const since = now - CHEER_RETAIN_MS;
   const rows = await db.all(
     `SELECT id, sender_openid, receiver_seq, session_id, code, created_at
      FROM pk_cheers
-     WHERE receiver_openid = ? AND receiver_seq > ?
+     WHERE receiver_openid = ? AND receiver_seq > ? AND created_at >= ?
      ORDER BY receiver_seq ASC LIMIT ?`,
-    [openid, afterSeq, limit]
+    [openid, afterSeq, since, limit]
   );
   const profMap = await senderProfiles(db, rows.map((r) => r.sender_openid));
   const items = rows.map((r) => {
@@ -754,13 +808,14 @@ export async function inbox(db, openid, query = {}, now = Date.now()) {
       id: r.id,
       seq: Number(r.receiver_seq),
       sessionId: r.session_id || null,
+      senderMemberId: memberId(r.sender_openid),
       nick: p.nick || '拉友',
       tierLevel: typeof p.tierLevel === 'number' ? p.tierLevel : -1,
       code: r.code,
       createdAt: Number(r.created_at),
     };
   });
-  const unread = await unreadCountQ(db, openid);
+  const unread = await unreadCountQ(db, openid, now);
   return {
     serverTime: now,
     ackedSeq: acked,
@@ -772,29 +827,32 @@ export async function inbox(db, openid, query = {}, now = Date.now()) {
 }
 
 export async function ack(db, openid, body = {}) {
-  if (!(await db.pkIsMember(openid))) {
-    throw httpError(403, 'not_pk_member', '加入 PK 榜后才能接收祈愿');
-  }
   const throughSeq = parseSafeInt(body.throughSeq, null);
   if (throughSeq === null) {
     throw httpError(400, 'invalid_cursor', '缺少 throughSeq');
   }
-  const ctr = await db.one('SELECT val FROM pk_cheer_counters WHERE openid = ?', [openid]);
-  const maxSeq = Number(ctr?.val || 0);
-  const target = Math.min(throughSeq, maxSeq);
-  if (db.driver === 'mysql') {
-    await db.run(
-      'INSERT INTO pk_cheer_cursors (openid, acked_seq) VALUES (?, ?) ON DUPLICATE KEY UPDATE acked_seq = GREATEST(acked_seq, VALUES(acked_seq))',
-      [openid, target]
-    );
-  } else {
-    await db.run(
-      'INSERT INTO pk_cheer_cursors (openid, acked_seq) VALUES (?, ?) ON CONFLICT (openid) DO UPDATE SET acked_seq = MAX(acked_seq, excluded.acked_seq)',
-      [openid, target]
-    );
-  }
-  const row = await db.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
-  return { ok: true, ackedSeq: Number(row?.acked_seq || 0) };
+  return db.tx(async (q) => {
+    const member = await rowForUpdate(q, db.driver, 'SELECT active FROM pk_members WHERE openid = ?', [openid]);
+    if (!member || Number(member.active) !== 1) {
+      throw httpError(403, 'not_pk_member', '加入 PK 榜后才能接收祈愿');
+    }
+    const ctr = await q.one('SELECT val FROM pk_cheer_counters WHERE openid = ?', [openid]);
+    const maxSeq = Number(ctr?.val || 0);
+    const target = Math.min(throughSeq, maxSeq);
+    if (db.driver === 'mysql') {
+      await q.run(
+        'INSERT INTO pk_cheer_cursors (openid, acked_seq) VALUES (?, ?) ON DUPLICATE KEY UPDATE acked_seq = GREATEST(acked_seq, VALUES(acked_seq))',
+        [openid, target]
+      );
+    } else {
+      await q.run(
+        'INSERT INTO pk_cheer_cursors (openid, acked_seq) VALUES (?, ?) ON CONFLICT (openid) DO UPDATE SET acked_seq = MAX(acked_seq, excluded.acked_seq)',
+        [openid, target]
+      );
+    }
+    const row = await q.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
+    return { ok: true, ackedSeq: Number(row?.acked_seq || 0) };
+  });
 }
 
 export async function wall(db, openid, sessionId, now = Date.now()) {
