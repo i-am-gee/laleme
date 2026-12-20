@@ -106,9 +106,11 @@ function pushAll(gen) {
             if (cleanupAborted(myGen)) {
                 throw abortError();
             }
-            return cloud.call('/api/sync/push', 'POST', { records: chunk }).catch(function (err) {
-                // 账号已注销：旧客户端/旧批次被服务端拒绝，按中止处理
-                if (err && err.serverCode === 'account_deleted') {
+            return cloud.call('/api/sync/push', 'POST', { records: chunk }, {
+                isCancelled: function () { return cleanupAborted(myGen); },
+            }).catch(function (err) {
+                // 账号已注销 / 旧会话令牌 / 清理导致的重登取消：都按中止处理，不再自动重发
+                if (err && (err.serverCode === 'account_deleted' || err.serverCode === 'session_stale' || err.cancelled)) {
                     throw abortError();
                 }
                 throw err;
@@ -258,7 +260,9 @@ function pullAll(gen) {
         const url = '/api/sync/pull?sinceSeq=' + seqCursor
             + '&sinceSeqId=' + encodeURIComponent(seqCursorId)
             + '&limit=' + BATCH;
-        return cloud.call(url, 'GET').then(function (res) {
+        return cloud.call(url, 'GET', undefined, {
+            isCancelled: function () { return cleanupAborted(myGen); },
+        }).then(function (res) {
             if (cleanupAborted(myGen)) {
                 throw abortError();
             }
@@ -291,7 +295,9 @@ function pullAll(gen) {
         const url = '/api/sync/pull?since=' + legacyCursor
             + '&sinceId=' + encodeURIComponent(legacyCursorId)
             + '&limit=' + BATCH;
-        return cloud.call(url, 'GET').then(function (res) {
+        return cloud.call(url, 'GET', undefined, {
+            isCancelled: function () { return cleanupAborted(myGen); },
+        }).then(function (res) {
             if (cleanupAborted(myGen)) {
                 throw abortError();
             }

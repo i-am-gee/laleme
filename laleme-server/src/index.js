@@ -5,7 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import npath from 'node:path';
 import { openDb } from './db.js';
-import { exchangeCode, openidFromRequest, signToken } from './auth.js';
+import { exchangeCode, openidFromRequest, signToken, verifyTokenInfo } from './auth.js';
 import crypto from 'node:crypto';
 import * as friends from './friends.js';
 import * as pk from './pk.js';
@@ -110,6 +110,16 @@ function readBody(req) {
 // 直接信任 X-WX-OPENID 这类头在自建服务器上是越权漏洞，已移除。
 function openidOf(req) {
   return openidFromRequest(req, ALLOW_DEBUG_AUTH);
+}
+
+// 调试头鉴权没有令牌签发时间；真实 Bearer 令牌返回 iatMs，用于账号生命周期校验
+function tokenIatMsOf(req) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) {
+    return 0;
+  }
+  const info = verifyTokenInfo(auth.slice(7).trim());
+  return info ? info.iatMs : 0;
 }
 
 // 单条记录的字段校验：宁可拒收，也不要让脏数据进库
@@ -496,21 +506,18 @@ async function handle(req, res) {
       }
       recs.push(rec);
     }
-    if (recs.length) {
-      try {
-        await db.syncPushBatch(openid, recs);
-      } catch (err) {
-        if (err && err.code === 'account_deleted') {
-          fail(res, 403, 'account_deleted', err.message);
-          return;
-        }
-        throw err;
+    const clientId = body.clientId ? String(body.clientId).slice(0, 64) : '';
+    // 整批（含设备记录）同一事务：先按账号生命周期校验令牌，再写入；空批次同样校验，注销后不再写任何附属表
+    try {
+      await db.syncPushBatch(openid, recs, clientId, tokenIatMsOf(req));
+    } catch (err) {
+      if (err && err.code === 'account_deleted') {
+        fail(res, 403, 'account_deleted', err.message);
+        return;
       }
+      throw err;
     }
     const accepted = recs.map((rec) => rec.clientId);
-    if (body.clientId) {
-      await db.touchDevice(openid, String(body.clientId).slice(0, 64));
-    }
     send(res, 200, { accepted, rejected, serverTime: Date.now() });
 
     // 好友提醒是副作用：不阻塞响应，失败也不影响同步结果

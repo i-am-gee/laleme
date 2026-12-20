@@ -25,11 +25,12 @@ export function signToken(openid) {
   if (!TOKEN_SECRET) {
     throw new Error('TOKEN_SECRET 未配置');
   }
-  const payload = b64url(JSON.stringify({ openid, exp: Math.floor(Date.now() / 1000) + TOKEN_TTL }));
+  // iatMs：签发时刻（毫秒）。用于识别「账号注销后重建、但旧令牌仍在途」的旧会话
+  const payload = b64url(JSON.stringify({ openid, exp: Math.floor(Date.now() / 1000) + TOKEN_TTL, iatMs: Date.now() }));
   return payload + '.' + hmac(payload);
 }
 
-export function verifyToken(token) {
+export function verifyTokenInfo(token) {
   if (!token || typeof token !== 'string' || !TOKEN_SECRET) {
     return null;
   }
@@ -52,10 +53,15 @@ export function verifyToken(token) {
     if (!data.openid || !data.exp || data.exp * 1000 < Date.now()) {
       return null;
     }
-    return data.openid;
+    return { openid: data.openid, iatMs: Number(data.iatMs) || 0 };
   } catch {
     return null;
   }
+}
+
+export function verifyToken(token) {
+  const info = verifyTokenInfo(token);
+  return info ? info.openid : null;
 }
 
 // 用 wx.login 拿到的 code 换 openid

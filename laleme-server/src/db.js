@@ -518,23 +518,50 @@ export async function openDb() {
 
   // 整批同步推送在同一事务内完成：先锁定并校验用户仍存在，与注销事务串行。
   // 注销先提交：旧批次看到无用户行直接拒绝，不再写回；推送先提交：注销随后整批删除。
-  base.syncPushBatch = async function syncPushBatch(openid, recs) {
+  base.syncPushBatch = async function syncPushBatch(openid, recs, clientId, tokenIatMs) {
     return base.tx(async (q) => {
       if (base.driver === 'mysql') {
         await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
       }
-      const user = await q.one('SELECT openid FROM users WHERE openid = ?', [openid]);
+      const user = await q.one('SELECT openid, created_at FROM users WHERE openid = ?', [openid]);
       if (!user) {
         const err = new Error('账号已注销，请重新登录');
         err.status = 403;
         err.code = 'account_deleted';
         throw err;
       }
+      // 账号在令牌签发之后才创建 = 注销后重建的新账号：旧会话的令牌不得再写入
+      if (tokenIatMs && Number(user.created_at) > Number(tokenIatMs)) {
+        const err = new Error('登录会话已失效，请重新进入');
+        err.status = 401;
+        err.code = 'session_stale';
+        throw err;
+      }
       for (const rec of recs) {
         await ensureRecordIn(q, openid, rec);
       }
+      if (clientId) {
+        if (base.driver === 'mysql') {
+          await q.run(
+            `INSERT INTO devices (openid, client_id, last_sync) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE last_sync = VALUES(last_sync)`,
+            [openid, clientId, Date.now()]
+          );
+        } else {
+          await q.run(
+            `INSERT INTO devices (openid, client_id, last_sync) VALUES (?, ?, ?)
+             ON CONFLICT (openid, client_id) DO UPDATE SET last_sync = excluded.last_sync`,
+            [openid, clientId, Date.now()]
+          );
+        }
+      }
       return recs.length;
     });
+  };
+
+  base.userExists = async function userExists(openid) {
+    const row = await base.one('SELECT openid FROM users WHERE openid = ?', [openid]);
+    return !!row;
   };
 
   // 增量拉取（按服务端变更序号 seq，不依赖客户端时钟）：游标是 (seq, client_id)
