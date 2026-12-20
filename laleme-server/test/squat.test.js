@@ -468,6 +468,64 @@ await db.purgeUser(TOK3);
 const authGone = await db.one('SELECT gen FROM user_auth WHERE openid = ?', [TOK3]);
 check('注销后账号世代行一并清除', !authGone, authGone);
 
+// 全局世代校验：旧令牌不能操作重建后的账号；重复注销幂等
+const TOK4 = 'u_sq_tok4';
+const lg4a = await j('POST', '/api/login', { code: 'debug:' + TOK4 }, TOK4);
+const t4old = lg4a.data.token;
+const del4a = await bearer('DELETE', '/api/account', t4old);
+const del4again = await bearer('DELETE', '/api/account', t4old);
+const lg4b = await j('POST', '/api/login', { code: 'debug:' + TOK4 }, TOK4);
+const t4new = lg4b.data.token;
+const del4old = await bearer('DELETE', '/api/account', t4old);
+const prof4old = await bearer('POST', '/api/profile', t4old, { nick: '旧会话改名' });
+const push4new = await bearer('POST', '/api/sync/push', t4new, recBody('tok4-new'));
+const prof4 = await db.one('SELECT nick FROM users WHERE openid = ?', [TOK4]);
+check('重复注销幂等，但旧令牌不能注销或修改重建后的新账号',
+  del4a.status === 200 && del4again.status === 200 && del4old.status === 401
+  && del4old.data.error.code === 'session_stale' && prof4old.status === 401 && push4new.status === 200
+  && prof4 && prof4.nick !== '旧会话改名',
+  { d1: del4a.status, d2: del4again.status, oldDel: del4old.status, oldProf: prof4old.status, newPush: push4new.status, nick: prof4 && prof4.nick });
+await db.purgeUser(TOK4);
+
+// 发送前获取 access_token 失败：释放当天提醒占位；投递结果未知则保留占位
+const { notifyMembersOnRecord } = await import('../src/pk.js');
+const { todayKey } = await import('../src/stats.js');
+const N1 = 'u_sq_n1';
+const N2 = 'u_sq_n2';
+await db.loginAccount(N1, { nick: '发起者', settings: { friendNotify: true } });
+await db.loginAccount(N2, { nick: '接收者', settings: { friendNotify: true } });
+await db.pkJoin(N1);
+await db.pkJoin(N2);
+await db.addQuota(N2, 'tpl-test-friend', 1);
+const genN1 = await db.getAccountGen(N1);
+const tokFailPusher = {
+  TPL: { friend: 'tpl-test-friend' },
+  friendData: () => ({}),
+  sendSubscribe: async () => {
+    const e = new Error('获取 access_token 失败');
+    e.stage = 'token';
+    throw e;
+  },
+};
+await notifyMembersOnRecord(db, tokFailPusher, N1, genN1);
+const dayN = todayKey();
+const claimedAfterTokenFail = await db.pushedToday(N2, 'pk', dayN);
+check('获取 access_token 失败时释放当天提醒占位', claimedAfterTokenFail === false, claimedAfterTokenFail);
+// 结果未知（发送阶段抛错）保留占位
+await db.run('DELETE FROM push_logs WHERE openid = ? AND type = ? AND day = ?', [N1, 'pk_trigger', dayN]);
+const unknownPusher = {
+  TPL: { friend: 'tpl-test-friend' },
+  friendData: () => ({}),
+  sendSubscribe: async () => {
+    throw new Error('socket hang up');
+  },
+};
+await notifyMembersOnRecord(db, unknownPusher, N1, genN1);
+const claimedAfterUnknown = await db.pushedToday(N2, 'pk', dayN);
+check('发送阶段结果未知时保留占位避免同日重复打扰', claimedAfterUnknown === true, claimedAfterUnknown);
+await db.purgeUser(N1);
+await db.purgeUser(N2);
+
 const markBefore = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-01', null);
 await db.purgeUser(TOK_U);
 const markAfter = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-02', null);
