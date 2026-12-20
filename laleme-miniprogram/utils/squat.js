@@ -15,7 +15,8 @@ const CONSENT_KEY = 'laleme_squat_consent';
 const JOINED_KEY = 'laleme_pk_joined';
 const SAVED_PREFIX = 'laleme_squat_saved_';
 const REC_PREFIX = 'laleme_squat_rec_';
-const PENDING_LEAVE_KEY = 'laleme_squat_pending_leave';
+const TASK_KEY = 'laleme_squat_pending_task'; // { kind: 'leave'|'cloud_off'|'purge', stage: 'server'|'local' }
+let epoch = 0; // 清理代次：清理开始后，之前发出的请求回包一律丢弃
 const PENDING_START_KEY = 'laleme_squat_pending_start';
 const PENDING_CHEER_KEY = 'laleme_squat_pending_cheer';
 
@@ -137,8 +138,8 @@ function markSummaryClosed(sessionId) {
 }
 
 function isSummaryClosed(sessionId) {
-    return !!(sessionId && (wx.getStorageSync(SAVED_PREFIX + 'closed_' + sessionId)
-        || wx.getStorageSync(SAVED_PREFIX + 'shown_' + sessionId)));
+    // 仅「明确关闭」才算关闭；已展示（shown）但未关闭/未保存仍保留待看入口
+    return !!(sessionId && wx.getStorageSync(SAVED_PREFIX + 'closed_' + sessionId));
 }
 
 // 求当前公开会话立即续一次租约（失租后的「恢复公开」）
@@ -147,10 +148,14 @@ function heartbeatNow() {
     if (!s || s.visibility !== 'PUBLIC' || s.ending) {
         return Promise.resolve(null);
     }
+    const myEpoch = epoch;
     return cloud.call('/api/pk/squat/heartbeat', 'POST', {
         sessionId: s.sessionId,
         revision: s.revision,
     }).then(function (res) {
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return res;
+        }
         if (res && res.active === false) {
             return handleExpired();
         }
@@ -163,6 +168,10 @@ function heartbeatNow() {
         }
         return res;
     });
+}
+
+function stale(e) {
+    return e !== epoch;
 }
 
 function markSaved(sessionId, recordId) {
@@ -222,6 +231,10 @@ function leaseRemain(leaseUntil, serverTime) {
 }
 
 function adoptFromResponse(res) {
+    if (hasPendingCleanup()) {
+        // 清理任务期间不落地本地会话
+        return res;
+    }
     const visibility = res.visibility || (res.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
     const now = Date.now();
     const session = {
@@ -240,7 +253,7 @@ function adoptFromResponse(res) {
 }
 
 function adoptFromMe(me, serverTime) {
-    if (!me || !me.sessionId) {
+    if (!me || !me.sessionId || hasPendingCleanup()) {
         return null;
     }
     const visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
@@ -282,19 +295,25 @@ function leaseEndsAt(session) {
 
 // 开蹲：弱网重试复用原 requestId；若服务端已有有效场次（session_active）自动接管
 function start(visibility) {
+    if (hasPendingCleanup()) {
+        return Promise.reject(new Error('正在处理退出确认，请稍后再试'));
+    }
     const vis = visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC';
     let pending = wx.getStorageSync(PENDING_START_KEY);
-    if (!pending || typeof pending !== 'object' || pending.visibility !== vis
-        || !pending.requestId || Date.now() - Number(pending.at || 0) > 120000) {
+    if (!pending || typeof pending !== 'object' || pending.visibility !== vis || !pending.requestId) {
         pending = { requestId: genRequestId(), visibility: vis, at: Date.now() };
         wx.setStorageSync(PENDING_START_KEY, pending);
     }
     const requestId = pending.requestId;
+    const myEpoch = epoch;
     return cloud.call('/api/pk/squat/start', 'POST', {
         requestId: requestId,
         visibility: vis,
     }).then(function (res) {
         wx.removeStorageSync(PENDING_START_KEY);
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return res;
+        }
         if (res && res.state === 'ENDED') {
             return res;
         }
@@ -304,7 +323,7 @@ function start(visibility) {
             wx.removeStorageSync(PENDING_START_KEY);
             return getState().then(function (st) {
                 const me = st && st.me;
-                if (st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
+                if (!stale(myEpoch) && st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
                     const adopted = adoptFromMe(me, st.serverTime);
                     if (adopted) {
                         return adopted;
@@ -313,8 +332,8 @@ function start(visibility) {
                 throw err;
             });
         }
-        if (err && err.fromServer) {
-            // 服务端明确拒绝（非网络超时）：该编号已无复用意义
+        // 只有服务端明确拒绝（4xx）才清除未决编号；网络失败与 5xx 保留原编号重试
+        if (err && err.fromServer && Number(err.httpStatus) < 500) {
             wx.removeStorageSync(PENDING_START_KEY);
         }
         throw err;
@@ -327,6 +346,7 @@ function setVisibility(visibility) {
         return Promise.reject(new Error('当前没有在蹲'));
     }
     const target = visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC';
+    const myEpoch = epoch;
     // 切隐身前先停止续租意图，等待服务端确认
     return cloud.call('/api/pk/squat/visibility', 'POST', {
         sessionId: s.sessionId,
@@ -334,6 +354,9 @@ function setVisibility(visibility) {
         expectedRevision: s.revision,
         requestId: genRequestId(),
     }).then(function (res) {
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return res;
+        }
         s.visibility = res.visibility;
         s.revision = Number(res.revision || s.revision);
         s.leaseUntil = res.visibility === 'PUBLIC' ? Number(res.leaseUntil || 0) : 0;
@@ -376,6 +399,7 @@ function endCurrent() {
     const endedAt = Math.min(now, expires);
     const durationSec = Math.max(0, Math.min(3600, Math.floor((endedAt - Number(s.startedAt || now)) / 1000)));
     const requestId = genRequestId();
+    const myEpoch = epoch;
     s.ending = true;
     s.endedAt = endedAt;
     s.durationSec = durationSec;
@@ -387,10 +411,16 @@ function endCurrent() {
         reason: 'MANUAL',
         elapsedSec: durationSec,
     }).then(function (sum) {
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return sum;
+        }
         clearSession();
         storeSummary(sum);
         return sum;
     }).catch(function (err) {
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            throw err;
+        }
         const local = localFallbackSummary(s, durationSec, 'MANUAL');
         local.retryRequestId = requestId;
         storeSummary(local);
@@ -412,6 +442,7 @@ function handleExpired() {
     const endedAt = Math.min(now, Number(s.expiresAt) || now);
     const durationSec = Math.max(0, Math.min(3600, Math.floor((endedAt - Number(s.startedAt || now)) / 1000)));
     const requestId = genRequestId();
+    const myEpoch = epoch;
     stopHeartbeat();
     handlingExpired = cloud.call('/api/pk/squat/end', 'POST', {
         sessionId: s.sessionId,
@@ -419,27 +450,42 @@ function handleExpired() {
         reason: 'EXPIRED',
         elapsedSec: durationSec,
     }).then(function (sum) {
+        if (handlingExpired === promiseRef) {
+            handlingExpired = null;
+        }
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return sum;
+        }
         clearSession();
         storeSummary(sum);
-        handlingExpired = null;
         return sum;
     }).catch(function () {
+        if (handlingExpired === promiseRef) {
+            handlingExpired = null;
+        }
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return null;
+        }
         const local = localFallbackSummary(Object.assign({}, s, { endedAt: endedAt }), durationSec, 'EXPIRED');
         local.retryRequestId = requestId;
         storeSummary(local);
         clearSession();
-        handlingExpired = null;
         return local;
     });
+    const promiseRef = handlingExpired;
     return handlingExpired;
 }
 
 // 好运签：网络超时保留原编号，同对象同签重试复用；换对象或换签生成新编号
 function sendCheer(targetMemberId, code) {
+    if (hasPendingCleanup()) {
+        return Promise.reject(new Error('正在处理退出确认，请稍后再试'));
+    }
     let pending = wx.getStorageSync(PENDING_CHEER_KEY);
     let requestId;
     if (pending && typeof pending === 'object' && pending.targetMemberId === targetMemberId
-        && pending.code === code && pending.requestId && Date.now() - Number(pending.at || 0) < 10 * 60 * 1000) {
+        && pending.code === code && pending.requestId) {
+        // 同一未决意图（同对象同签面）一直复用原编号，直到结果明确
         requestId = pending.requestId;
     } else {
         requestId = genRequestId();
@@ -458,8 +504,8 @@ function sendCheer(targetMemberId, code) {
         wx.removeStorageSync(PENDING_CHEER_KEY);
         return res;
     }).catch(function (err) {
-        // 服务端明确答复（含 409/429）都不再自动复用此编号；仅网络类失败保留
-        if (err && err.fromServer) {
+        // 仅服务端明确拒绝（4xx）清除编号；网络失败与 5xx 可能已提交，保留原编号避免重复扣额度
+        if (err && err.fromServer && Number(err.httpStatus) < 500) {
             wx.removeStorageSync(PENDING_CHEER_KEY);
         }
         throw err;
@@ -520,8 +566,27 @@ function listSquatKeys() {
         keys = [];
     }
     return keys.filter(function (k) {
+        if (k === TASK_KEY) {
+            return false; // 待确认任务由收尾流程显式清除
+        }
         return k.indexOf('laleme_squat') === 0 || k === JOINED_KEY;
     });
+}
+
+function readTask() {
+    const t = wx.getStorageSync(TASK_KEY);
+    if (!t || typeof t !== 'object' || !t.kind) {
+        return null;
+    }
+    return t;
+}
+
+function writeTask(task) {
+    wx.setStorageSync(TASK_KEY, task);
+}
+
+function hasPendingCleanup() {
+    return !!readTask();
 }
 
 // 服务端清理确认后调用：只清本机一起蹲相关缓存，不动健康记录与云端记录副本
@@ -542,73 +607,106 @@ function clearPendingMarkersOnly() {
     wx.removeStorageSync(PENDING_CHEER_KEY);
 }
 
-function leaveServer() {
+function syncDisable() {
+    const sync = require('./sync.js');
+    return Promise.resolve(sync.disable());
+}
+
+// 本机收尾阶段：清本机顺气池缓存 →（关云/注销）写云配置；全部成功后才移除持久任务
+function finishLocal(task) {
+    purgeLocalSquat();
+    if (task.kind === 'purge') {
+        cloud.writeConfig({ token: '', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', lastSync: 0 });
+        return syncDisable();
+    }
+    if (task.kind === 'cloud_off') {
+        return syncDisable();
+    }
+    return Promise.resolve();
+}
+
+function runServerStep(task) {
+    if (task.kind === 'purge') {
+        return cloud.call('/api/account', 'DELETE');
+    }
     return cloud.call('/api/pk/leave', 'POST', {});
+}
+
+// 持久清理任务推进：server 阶段确认后落盘 local 阶段，再执行本机收尾；任一步失败保留任务供前台重试
+function advanceTask() {
+    const task = readTask();
+    if (!task) {
+        return Promise.resolve(false);
+    }
+    if (task.stage === 'server') {
+        return runServerStep(task).then(function () {
+            const next = { kind: task.kind, stage: 'local' };
+            writeTask(next);
+            return localStep(next);
+        }).catch(function () {
+            return false;
+        });
+    }
+    return localStep(task);
+}
+
+function localStep(task) {
+    return Promise.resolve().then(function () {
+        return finishLocal(task);
+    }).then(function () {
+        wx.removeStorageSync(TASK_KEY);
+        notifyCleanupListener(task.kind);
+        return true;
+    }).catch(function () {
+        // 本机收尾失败（如写配置失败）：任务保持在 local 阶段，下次前台重试
+        return false;
+    });
+}
+
+// 开启清理任务：递增代次作废旧回包，冻结监听与心跳，落盘持久任务
+function beginCleanup(kind) {
+    epoch += 1;
+    stopWatchers();
+    stopHeartbeat();
+    handlingExpired = null;
+    writeTask({ kind: kind, stage: 'server' });
 }
 
 // 退出 PK 榜（服务端确认后清本机状态；弱网留下待确认清理任务）
 function leavePk() {
-    const kind = 'leave';
-    wx.setStorageSync(PENDING_LEAVE_KEY, kind);
-    stopWatchers();
-    stopHeartbeat();
-    return leaveServer().then(function () {
-        wx.removeStorageSync(PENDING_LEAVE_KEY);
-        purgeLocalSquat();
+    beginCleanup('leave');
+    return advanceTask().then(function (ok) {
+        if (!ok) {
+            throw new Error('退出正在确认中，请稍后重试');
+        }
         return true;
     });
 }
 
 // 关闭云同步：先走退榜清理（服务端确认），再关闭本机云同步
 function leaveForCloudOff() {
-    const kind = 'cloud_off';
-    wx.setStorageSync(PENDING_LEAVE_KEY, kind);
-    stopWatchers();
-    stopHeartbeat();
-    return leaveServer().then(function () {
-        wx.removeStorageSync(PENDING_LEAVE_KEY);
-        purgeLocalSquat();
-        return finishCloudOff();
+    beginCleanup('cloud_off');
+    return advanceTask().then(function (ok) {
+        if (!ok) {
+            throw new Error('关闭正在确认中，请稍后重试');
+        }
+        return true;
     });
 }
 
-function finishCloudOff() {
-    let sync;
-    try {
-        sync = require('./sync.js');
-    } catch (e) {
-        return Promise.resolve();
-    }
-    return sync.disable();
-}
-
-function hasPendingCleanup() {
-    return !!wx.getStorageSync(PENDING_LEAVE_KEY);
+// 注销（删除云端数据）：服务端删除全部数据 → 清本机顺气池缓存与云端令牌/同步开关
+function purgeAccount() {
+    beginCleanup('purge');
+    return advanceTask().then(function (ok) {
+        if (!ok) {
+            throw new Error('删除正在确认中，请稍后重试');
+        }
+        return true;
+    });
 }
 
 function retryPendingCleanup() {
-    const kind = wx.getStorageSync(PENDING_LEAVE_KEY);
-    if (!kind) {
-        return Promise.resolve(false);
-    }
-    const cfg = cloud.readConfig();
-    if (!cfg.enabled || !cfg.token) {
-        return Promise.resolve(false);
-    }
-    return leaveServer().then(function () {
-        wx.removeStorageSync(PENDING_LEAVE_KEY);
-        purgeLocalSquat();
-        if (kind === 'cloud_off') {
-            return finishCloudOff().then(function () {
-                notifyCleanupListener('cloud_off');
-                return true;
-            });
-        }
-        notifyCleanupListener('leave');
-        return true;
-    }).catch(function () {
-        return false;
-    });
+    return advanceTask();
 }
 
 /* ---------------- 全局心跳：只为本人公开会话续租 + 待确认结束重试 ---------------- */
@@ -649,10 +747,14 @@ function scheduleHeartbeat(delay) {
             scheduleHeartbeat(20000);
             return;
         }
+        const myEpoch = epoch;
         cloud.call('/api/pk/squat/heartbeat', 'POST', {
             sessionId: s.sessionId,
             revision: s.revision,
         }).then(function (res) {
+            if (stale(myEpoch) || hasPendingCleanup()) {
+                return null;
+            }
             if (res && res.active === false) {
                 return handleExpired();
             }
@@ -687,12 +789,16 @@ function retryPendingEnd() {
     if (!canPoll() || hasPendingCleanup()) {
         return Promise.resolve(null);
     }
+    const myEpoch = epoch;
     return cloud.call('/api/pk/squat/end', 'POST', {
         sessionId: sum.sessionId,
         requestId: sum.retryRequestId || genRequestId(),
         reason: 'MANUAL',
         elapsedSec: sum.durationSec || 0,
     }).then(function (serverSum) {
+        if (stale(myEpoch) || hasPendingCleanup()) {
+            return serverSum;
+        }
         storeSummary(serverSum);
         if (summaryListener) {
             try { summaryListener(serverSum); } catch (e) { /* ignore */ }
@@ -725,6 +831,15 @@ function stopWatchers() {
 // App 回到前台：优先补办退出/关云待确认清理；其次续租、恢复轮询、补交待确认结束
 function onAppShow() {
     appVisible = true;
+    if (hasPendingCleanup()) {
+        // 退出/关云/注销的待确认清理优先于任何会话恢复与普通同步
+        retryPendingCleanup().then(function (done) {
+            if (done) {
+                resumeAfterCleanup();
+            }
+        });
+        return;
+    }
     if (!wx.getStorageSync('laleme_privacy_agreed')) {
         return;
     }
@@ -732,23 +847,15 @@ function onAppShow() {
     if (!cfg.enabled || !cfg.token) {
         return;
     }
-    if (hasPendingCleanup()) {
-        retryPendingCleanup().then(function (done) {
-            if (done) {
-                // 清理完成后才允许恢复会话恢复逻辑
-                resumeAfterCleanup();
-            }
-        });
-        return;
-    }
     resumeAfterCleanup();
 }
 
 function resumeAfterCleanup() {
     const cfg = cloud.readConfig();
-    if (!cfg.enabled || !cfg.token) {
+    if (!cfg.enabled || !cfg.token || hasPendingCleanup()) {
         return;
     }
+    const myEpoch = epoch;
     const s = readSession();
     if (s && !s.ending && Number(s.expiresAt || 0) <= Date.now()) {
         handleExpired().then(function (sum) {
@@ -764,6 +871,9 @@ function resumeAfterCleanup() {
             sessionId: cur.sessionId,
             revision: cur.revision,
         }).then(function (res) {
+            if (stale(myEpoch) || hasPendingCleanup()) {
+                return null;
+            }
             if (res && res.active === false) {
                 return handleExpired();
             }
@@ -821,6 +931,7 @@ module.exports = {
     handleExpired: handleExpired,
     leavePk: leavePk,
     leaveForCloudOff: leaveForCloudOff,
+    purgeAccount: purgeAccount,
     hasPendingCleanup: hasPendingCleanup,
     retryPendingCleanup: retryPendingCleanup,
     purgeLocalSquat: purgeLocalSquat,

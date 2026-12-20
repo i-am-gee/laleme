@@ -446,16 +446,116 @@
 /* ============================================================
    顺气池（PK 榜内嵌 · 一起蹲与好运签）
    图形为主：圆岛 = 榜友，圆环 = 公开在线，签形 = 社交动作
+   收拢态高度控制在约 220rpx 内，展开态才放大圆岛
    ============================================================ */
 .pool-card {
-    padding: var(--sp-3) var(--sp-3) 18rpx;
+    padding: 20rpx var(--sp-3) 12rpx;
+    overflow: hidden;
+}
+
+/* 收拢态：整体收紧到约 220rpx，仍保留 44pt 热区 */
+.pool-card.is-collapsed .pool-head {
+    min-height: 40rpx;
+}
+
+.pool-card.is-collapsed .pool-head {
+    padding-right: 70rpx;
+}
+
+.pool-card.is-collapsed .pool-stage {
+    margin-top: 4rpx;
+    min-height: 0;
+}
+
+.pool-card.is-collapsed .pool-mine {
+    width: 116rpx;
+}
+
+.pool-card.is-collapsed .island-mine {
+    width: 76rpx;
+    height: 76rpx;
+}
+
+.pool-card.is-collapsed .island-sm {
+    width: 56rpx;
+    height: 56rpx;
+}
+
+.pool-card.is-collapsed .island-ring {
+    left: -6rpx;
+    right: -6rpx;
+    top: -6rpx;
+    bottom: -6rpx;
+    border-width: 3rpx;
+}
+
+.pool-card.is-collapsed .mine-tier {
+    width: 48rpx;
+    height: 48rpx;
+}
+
+.pool-card.is-collapsed .island-tier {
+    width: 34rpx;
+    height: 34rpx;
+}
+
+.pool-card.is-collapsed .island-plus {
+    font-size: 38rpx;
+    margin-top: -4rpx;
+}
+
+.pool-card.is-collapsed .island-check {
+    width: 24rpx;
+    height: 24rpx;
+    line-height: 24rpx;
+    font-size: 16rpx;
+    right: -4rpx;
+    bottom: -2rpx;
+}
+
+.pool-card.is-collapsed .pool-label {
+    margin-top: 6rpx;
+    font-size: 20rpx;
+    line-height: 1.2;
+}
+
+.pool-card.is-collapsed .pool-mine .mine-label {
+    display: none;
+}
+
+.pool-card.is-collapsed .pool-status {
+    font-size: 20rpx;
+    line-height: 1.25;
+}
+
+.pool-card.is-collapsed .pool-others.is-row {
+    padding-top: 0;
+}
+
+.pool-card.is-collapsed .pool-foot {
+    margin-top: 2rpx;
+    min-height: 38rpx;
+}
+
+.pool-card.is-collapsed .pool-toggle,
+.pool-card.is-collapsed .pool-next,
+.pool-card.is-collapsed .pool-retry {
+    padding: 4rpx 18rpx;
+}
+
+.pool-card.is-collapsed .pool-summary-chip {
+    margin-top: 4rpx;
+    padding: 2rpx 12rpx;
 }
 
 .pool-head {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-2);
+    min-height: 34rpx;
+    padding-right: 76rpx;
 }
 
 .pool-title-wrap {
@@ -486,10 +586,11 @@
 
 /* 信封：固定 88rpx 热区，不抢焦点 */
 .pool-env {
-    position: relative;
-    flex: none;
+    position: absolute;
+    right: -10rpx;
+    top: -12rpx;
     width: 88rpx;
-    height: 72rpx;
+    height: 88rpx;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -769,14 +870,31 @@
     color: var(--orange);
 }
 
+/* 待看小结：折角卡入口 */
 .pool-summary-chip {
+    position: relative;
     margin-top: 8rpx;
-    padding: 4rpx 16rpx;
-    border-radius: var(--r-full);
-    background: var(--tint-fill);
+    padding: 6rpx 16rpx;
+    border-radius: var(--r-sm) var(--r-sm) var(--r-sm) 2rpx;
+    background: var(--tint-soft);
+    border: 2rpx solid var(--tint-fill);
     color: var(--tint-strong);
     font-size: var(--t-caption2);
     font-weight: 600;
+    white-space: nowrap;
+}
+
+.pool-summary-chip::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 12rpx;
+    height: 12rpx;
+    background: var(--bg-card);
+    border-left: 2rpx solid var(--tint-fill);
+    border-bottom: 2rpx solid var(--tint-fill);
+    border-radius: 0 0 0 6rpx;
 }
 
 .own-ctrls {

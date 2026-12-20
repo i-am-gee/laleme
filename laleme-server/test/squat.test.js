@@ -11,7 +11,7 @@ process.env.PORT = String(TEST_PORT);
 process.env.TOKEN_SECRET = process.env.TOKEN_SECRET || 'test-secret-not-for-prod';
 
 const { server, db } = await import('../src/index.js');
-const { memberId } = await import('../src/squat.js');
+const { memberId, cleanup: squatCleanup } = await import('../src/squat.js');
 
 await new Promise((r) => server.listen(TEST_PORT, r));
 const base = 'http://127.0.0.1:' + TEST_PORT;
@@ -231,7 +231,17 @@ check('结束开蹲不自动创建健康记录', afterRecs === beforeRecs, { bef
 const stRecent = await j('GET', '/api/pk/squat/state', null, B);
 const aRecent = stRecent.data.members.find((m) => m.memberId === aRow.memberId);
 check('公开结束后他人短暂看到 RECENT', aRecent.state === 'RECENT' && aRecent.endedAgoSec >= 0, aRecent);
+// 公开结束后隐身开蹲：不能遮挡上一场仍有效的公开余波，也不暴露隐身场次
+const hideAfterEnd = await j('POST', '/api/pk/squat/start', { requestId: rid('ahide2'), visibility: 'HIDDEN' }, A);
+const stHiddenOverRecent = await j('GET', '/api/pk/squat/state', null, B);
+check('公开结束后隐身开蹲，他人仍看到 RECENT 且 activeCount=0', hideAfterEnd.status === 200
+  && stHiddenOverRecent.data.members.find((m) => m.memberId === aRow.memberId).state === 'RECENT'
+  && stHiddenOverRecent.data.activeCount === 0, { hide: hideAfterEnd.data, view: stHiddenOverRecent.data.members.find((m) => m.memberId === aRow.memberId) });
+await j('POST', '/api/pk/squat/end', { sessionId: hideAfterEnd.data.sessionId, requestId: rid('ahend2') }, A);
+const stAfterHiddenEnd = await j('GET', '/api/pk/squat/state', null, B);
+check('隐身场次结束后他人仍只看到公开余波', stAfterHiddenEnd.data.members.find((m) => m.memberId === aRow.memberId).state === 'RECENT', stAfterHiddenEnd.data);
 await db.run('UPDATE pk_squat_sessions SET ended_at = ? WHERE id = ?', [Date.now() - 31 * 60 * 1000, sesA]);
+await db.run("UPDATE pk_squat_sessions SET ended_at = ? WHERE openid = ? AND ended_at IS NOT NULL AND id <> ?", [Date.now() - 31 * 60 * 1000, A, sesA]);
 const stOld = await j('GET', '/api/pk/squat/state', null, B);
 check('超过 30 分钟后恢复 IDLE', stOld.data.members.find((m) => m.memberId === aRow.memberId).state === 'IDLE', stOld.data);
 
@@ -314,6 +324,47 @@ await db.run("DELETE FROM pk_cheer_limits WHERE sender_openid LIKE 'u_bulk_%' OR
 await db.run("DELETE FROM pk_cheers WHERE sender_openid LIKE 'u_bulk_%' OR receiver_openid LIKE 'u_bulk_%'");
 await db.run("DELETE FROM pk_cheer_counters WHERE openid LIKE 'u_bulk_%'");
 await db.run("DELETE FROM pk_members WHERE openid LIKE 'u_bulk_%'");
+
+// 公开收工后退榜再入榜：旧余波不可恢复
+const F = 'u_sq_f';
+await j('POST', '/api/pk/join', {}, F);
+const fStart = await j('POST', '/api/pk/squat/start', { requestId: rid('fstart'), visibility: 'PUBLIC' }, F);
+await j('POST', '/api/pk/squat/end', { sessionId: fStart.data.sessionId, requestId: rid('fend') }, F);
+const stFRecent = await j('GET', '/api/pk/squat/state', null, B);
+check('F 公开收工后可见 RECENT', stFRecent.data.members.find((m) => m.memberId === memberId(F)).state === 'RECENT', stFRecent.data.members.find((m) => m.memberId === memberId(F)));
+await j('POST', '/api/pk/leave', {}, F);
+await j('POST', '/api/pk/join', {}, F);
+const stFRejoin = await j('GET', '/api/pk/squat/state', null, B);
+check('退榜再入榜后旧公开余波已被撤销', stFRejoin.data.members.find((m) => m.memberId === memberId(F)).state === 'IDLE', stFRejoin.data.members.find((m) => m.memberId === memberId(F)));
+
+// 7 天保留边界：旧场次不可再读；物理清理独立执行
+const oldSid = 'sq_old_test';
+const oldTs = Date.now() - 8 * 24 * 3600 * 1000;
+await db.run(
+  `INSERT INTO pk_squat_sessions (id, openid, started_at, expires_at, ended_at, end_reason, visibility, lease_until, revision, start_request_id, duration_sec, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, 'MANUAL', 'PUBLIC', ?, 1, 'old_start_req', 60, ?, ?)`,
+  [oldSid, A, oldTs - 60000, oldTs, oldTs, oldTs, oldTs - 60000, oldTs]
+);
+const oldSum = await j('GET', `/api/pk/squat/summary?sessionId=${oldSid}`, null, A);
+const oldEnd = await j('POST', '/api/pk/squat/end', { sessionId: oldSid, requestId: rid('oldend') }, A);
+const oldWall = await j('GET', `/api/pk/squat/cheers/wall?sessionId=${oldSid}`, null, A);
+check('超过 7 天的场次 summary/end/wall 均 404', oldSum.status === 404 && oldEnd.status === 404 && oldWall.status === 404
+  && oldEnd.data.error.code === 'session_not_found' && oldWall.data.error.code === 'session_not_found',
+  { sum: oldSum.status, end: oldEnd.status, wall: oldWall.status });
+await db.run(
+  `INSERT INTO pk_cheers (id, sender_openid, receiver_openid, receiver_seq, session_id, code, request_id, created_at)
+   VALUES ('c_old_gc', ?, ?, 500, ?, 'FLOW', 'old_gc_req', ?)`,
+  [B, A, oldSid, oldTs]
+);
+await db.run(
+  "INSERT INTO pk_cheer_limits (sender_openid, target_openid, day, count, last_sent_at) VALUES ('u_gc_old', 'u_gc_old2', '2000-01-01', 5, ?)",
+  [oldTs]
+);
+await squatCleanup(db, Date.now());
+const oldSessionLeft = await db.one('SELECT id FROM pk_squat_sessions WHERE id = ?', [oldSid]);
+const oldCheerLeft = await db.one("SELECT id FROM pk_cheers WHERE id = 'c_old_gc'");
+const oldLimitLeft = await db.one("SELECT sender_openid FROM pk_cheer_limits WHERE sender_openid = 'u_gc_old'");
+check('物理清理删除过期场次、签与配对额度行', !oldSessionLeft && !oldCheerLeft && !oldLimitLeft, { oldSessionLeft, oldCheerLeft, oldLimitLeft });
 
 // 9. 注销清理新增数据
 await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'FLOW' }, C).catch(() => {});

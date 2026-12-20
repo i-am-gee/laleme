@@ -64,20 +64,35 @@ function parseSafeInt(v, def) {
 
 let lastCleanup = 0;
 
+// 物理清理：签按创建后 7 天、场次按结束/到期后 7 天、过期配对额度行；由定时器与请求路径共同触发
+export async function cleanup(db, now = Date.now()) {
+  await db.run('DELETE FROM pk_cheers WHERE created_at < ?', [now - CHEER_RETAIN_MS]);
+  await db.run('DELETE FROM pk_squat_sessions WHERE COALESCE(ended_at, expires_at) < ?', [now - SESSION_RETAIN_MS]);
+  // 只清理已经不可能影响今日限额或 60 秒冷却的配对额度行（退榜后当日再入榜也不会重置额度）
+  await db.run('DELETE FROM pk_cheer_limits WHERE day <> ? AND last_sent_at < ?', [dayKey(now), now - CHEER_COOLDOWN_MS]);
+  lastCleanup = now;
+}
+
 async function maybeCleanup(db, now) {
   if (now - lastCleanup < 3600 * 1000) {
     return;
   }
   try {
-    await db.run('DELETE FROM pk_cheers WHERE created_at < ?', [now - CHEER_RETAIN_MS]);
-    await db.run('DELETE FROM pk_squat_sessions WHERE COALESCE(ended_at, expires_at) < ?', [now - SESSION_RETAIN_MS]);
-    // 只清理已经不可能影响今日限额或 60 秒冷却的配对额度行（退榜后当日再入榜也不会重置额度）
-    await db.run('DELETE FROM pk_cheer_limits WHERE day <> ? AND last_sent_at < ?', [dayKey(now), now - CHEER_COOLDOWN_MS]);
-    lastCleanup = now;
+    await cleanup(db, now);
   } catch (err) {
     // 清理失败不影响主流程；留无身份信息的运行记录，下次调用重试
     console.warn('[squat:cleanup] retry later', err && err.code ? err.code : 'error');
   }
+}
+
+// 场次保留期：结束场次超过 7 天视为不可再读（与物理清理口径一致）
+function sessionRetained(row, now) {
+  if (!row) {
+    return false;
+  }
+  const ended = row.ended_at !== null && row.ended_at !== undefined;
+  const ref = ended ? Number(row.ended_at) : Number(row.expires_at);
+  return ref >= now - SESSION_RETAIN_MS;
 }
 
 async function rowForUpdate(q, driver, sql, params) {
@@ -166,7 +181,7 @@ async function summaryOf(db, session, now) {
   return {
     sessionId: session.id,
     state: 'ENDED',
-    endReason: session.end_reason === 'EXPIRED' ? 'EXPIRED' : 'MANUAL',
+    endReason: session.end_reason === 'EXPIRED' ? 'EXPIRED' : (session.end_reason === 'LEFT' ? 'LEFT' : 'MANUAL'),
     endedAt: Number(session.ended_at || session.expires_at),
     durationSec,
     durationMin,
@@ -204,6 +219,11 @@ export async function state(db, openid, now = Date.now()) {
   // 超出榜单快照的有效成员由 state 补齐昵称与段位，无需修改老榜接口
   const extraIds = ids.slice(MAX_MEMBERS);
   const extraProfiles = extraIds.length ? await senderProfiles(db, extraIds) : new Map();
+  const extraToday = new Set();
+  if (extraIds.length) {
+    const todayRecs = await db.recordsSince(extraIds, startOfToday(now));
+    todayRecs.forEach((r) => extraToday.add(r.openid));
+  }
   const marks = ids.map(() => '?').join(',');
   const sessions = await db.all(
     `SELECT * FROM pk_squat_sessions
@@ -242,20 +262,19 @@ export async function state(db, openid, now = Date.now()) {
     if (extra) {
       base.nick = extra.nick;
       base.tierLevel = typeof extra.tierLevel === 'number' ? extra.tierLevel : -1;
+      base.todayDone = extraToday.has(id);
     }
     const act = activeByOwner.get(id);
-    if (act) {
-      if (act.visibility === 'PUBLIC' && Number(act.lease_until) > now) {
-        const validUntil = Math.min(Number(act.lease_until), Number(act.expires_at));
-        return Object.assign(base, {
-          state: 'ACTIVE',
-          elapsedSec: Math.max(0, Math.min(3600, Math.floor((now - Number(act.started_at)) / 1000))),
-          remainingSec: Math.max(0, Math.ceil((Number(act.expires_at) - now) / 1000)),
-          publicValidForSec: Math.max(0, Math.ceil((validUntil - now) / 1000)),
-        });
-      }
-      return base;
+    if (act && act.visibility === 'PUBLIC' && Number(act.lease_until) > now) {
+      const validUntil = Math.min(Number(act.lease_until), Number(act.expires_at));
+      return Object.assign(base, {
+        state: 'ACTIVE',
+        elapsedSec: Math.max(0, Math.min(3600, Math.floor((now - Number(act.started_at)) / 1000))),
+        remainingSec: Math.max(0, Math.ceil((Number(act.expires_at) - now) / 1000)),
+        publicValidForSec: Math.max(0, Math.ceil((validUntil - now) / 1000)),
+      });
     }
+    // 公开余波与私有场次独立投影：隐身/失租的当前场次不遮蔽上一场仍有效的公开余波
     const rec = recentByOwner.get(id);
     if (rec) {
       return Object.assign(base, {
@@ -550,6 +569,9 @@ export async function end(db, openid, body = {}, now = Date.now()) {
     );
     return q.one('SELECT * FROM pk_squat_sessions WHERE id = ?', [sessionId]);
   });
+  if (!sessionRetained(row, now)) {
+    throw httpError(404, 'session_not_found', '本次开蹲记录已过期');
+  }
   return summaryOf(db, row, now);
 }
 
@@ -568,6 +590,9 @@ export async function summary(db, openid, sessionId, now = Date.now()) {
   if ((row.ended_at === null || row.ended_at === undefined) && Number(row.expires_at) <= now) {
     row = await db.tx(async (q) => {
       const cur = await rowForUpdate(q, db.driver, 'SELECT * FROM pk_squat_sessions WHERE id = ?', [sid]);
+      if (!cur) {
+        throw httpError(404, 'session_not_found', '本次开蹲不存在');
+      }
       if (cur.ended_at === null || cur.ended_at === undefined) {
         return endExpiredRow(q, cur, now);
       }
@@ -577,7 +602,7 @@ export async function summary(db, openid, sessionId, now = Date.now()) {
   if ((row.ended_at === null || row.ended_at === undefined) && Number(row.expires_at) > now) {
     throw httpError(409, 'session_active', '本次开蹲还在进行中');
   }
-  if (Number(row.ended_at || row.expires_at) < now - SESSION_RETAIN_MS) {
+  if (!sessionRetained(row, now)) {
     throw httpError(404, 'session_not_found', '本次开蹲记录已过期');
   }
   await maybeCleanup(db, now);
@@ -722,7 +747,9 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
         });
       }
       // 接收方正在蹲（含隐身）则归入本场，否则进入异步收件箱；发送响应不暴露归属
-      const targetSession = await q.one(
+      // 锁定场次行：与 end 的「锁场次→写结束时间」串行，避免收工后才插入关联签导致小结漏签
+      const targetSession = await rowForUpdate(
+        q, db.driver,
         'SELECT id FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL AND expires_at > ? ORDER BY started_at DESC LIMIT 1',
         [target, now]
       );
@@ -867,7 +894,10 @@ export async function wall(db, openid, sessionId, now = Date.now()) {
   if (row.openid !== openid) {
     throw httpError(403, 'session_forbidden', '无权查看这场开蹲');
   }
-  const w = await wallOf(db, sid, openid);
+  if (!sessionRetained(row, now)) {
+    throw httpError(404, 'session_not_found', '本次开蹲记录已过期');
+  }
+  const w = await wallOf(db, sid, openid, now);
   return {
     sessionId: sid,
     total: w.total,

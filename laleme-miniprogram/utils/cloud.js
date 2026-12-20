@@ -92,6 +92,9 @@ function requestHttp(path, method, data) {
                     if (body.error && body.error.retryAfterSec !== undefined) {
                         e.retryAfterSec = Number(body.error.retryAfterSec) || 0;
                     }
+                    if (body.error && body.error.resetAt !== undefined) {
+                        e.resetAt = Number(body.error.resetAt) || 0;
+                    }
                     reject(e);
                 }
             },
@@ -128,6 +131,9 @@ function requestContainer(path, method, data) {
                     e.fromServer = true;
                     if (body.error && body.error.retryAfterSec !== undefined) {
                         e.retryAfterSec = Number(body.error.retryAfterSec) || 0;
+                    }
+                    if (body.error && body.error.resetAt !== undefined) {
+                        e.resetAt = Number(body.error.resetAt) || 0;
                     }
                     reject(e);
                 }

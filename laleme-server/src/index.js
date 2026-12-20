@@ -789,6 +789,16 @@ const server = http.createServer((req, res) => {
 
 db = await openDb();
 
+// 顺气池过期数据物理清理：不依赖用户请求流量，定时执行（unref 不阻止进程退出）
+const squatCleanupTimer = setInterval(() => {
+  squat.cleanup(db).catch((err) => {
+    console.warn('[squat:cleanup] periodic failed', err && err.code ? err.code : 'error');
+  });
+}, 30 * 60 * 1000);
+if (squatCleanupTimer.unref) {
+  squatCleanupTimer.unref();
+}
+
 if (process.env.NODE_ENV !== 'test') {
   // 默认只监听回环：生产由 nginx 反代，Node 不应该直接暴露在公网
   const HOST = process.env.HOST || '127.0.0.1';

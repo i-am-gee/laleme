@@ -25,6 +25,17 @@ Page({
         resultShare: '',
     },
 
+    onLoad() {
+        const that = this;
+        try {
+            require('../../utils/squat.js').setCleanupListener(function () {
+                that.onShow();
+            });
+        } catch (e) {
+            // 忽略
+        }
+    },
+
     onShow() {
         this.setData({ xmas: theme.enabled() });
         this.refresh();
@@ -36,12 +47,12 @@ Page({
         });
     },
 
-    // 删除云端数据：只清服务器上的副本，本机记录保留
+    // 删除云端数据：只清服务器上的副本，本机记录保留；走持久清理任务，失败可前台自动重试
     purgeCloud() {
         const that = this;
         wx.showModal({
             title: '删除云端数据',
-            content: '服务器上的记录、PK 榜成员身份、提醒额度都会被删除，且无法恢复。本机记录不受影响。',
+            content: '服务器上的记录、PK 榜成员身份、线上蹲坑状态与好运签、提醒额度都会被删除，且无法恢复。本机记录不受影响。',
             confirmText: '删除',
             confirmColor: '#ff3b30',
             success(res) {
@@ -49,21 +60,35 @@ Page({
                     return;
                 }
                 wx.showLoading({ title: '删除中' });
-                require('../../utils/cloud.js')
-                    .call('/api/account', 'DELETE')
+                const squatUtil = require('../../utils/squat.js');
+                squatUtil.purgeAccount()
                     .then(function () {
-                        require('../../utils/sync.js').disable();
-                        require('../../utils/cloud.js').writeConfig({ token: '', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', lastSync: 0 });
                         wx.hideLoading();
                         that.setData({ cloudOn: false, cloudEver: false });
                         wx.showToast({ title: '云端数据已删除', icon: 'success' });
                     })
                     .catch(function (err) {
                         wx.hideLoading();
-                        wx.showToast({ title: err.message || '删除失败', icon: 'none' });
+                        const pending = squatUtil.hasPendingCleanup();
+                        that.setData({
+                            cloudOn: !!(require('../../utils/cloud.js').readConfig().enabled),
+                        });
+                        wx.showToast({
+                            title: pending ? '删除待确认，联网后自动完成' : ((err && err.message) || '删除失败'),
+                            icon: 'none',
+                            duration: 2400,
+                        });
                     });
             },
         });
+    },
+
+    onUnload() {
+        try {
+            require('../../utils/squat.js').setCleanupListener(null);
+        } catch (e) {
+            // 忽略
+        }
     },
 
     onSyncDone() {

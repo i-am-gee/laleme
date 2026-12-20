@@ -51,7 +51,7 @@
         </view>
 
         <!-- ================= 顺气池（一起蹲 · 好运签） ================= -->
-        <view class="card pool-card">
+        <view class="card pool-card {{poolExpanded ? 'is-expanded' : 'is-collapsed'}}">
             <view class="pool-head">
                 <view class="pool-title-wrap">
                     <text class="pool-title">顺气池</text>
@@ -128,8 +128,9 @@
                 <view class="pool-foot">
                     <view class="pool-quote">{{poolError ? '顺气池暂时连不上' : poolQuote}}</view>
                     <view class="pool-retry" wx:if="{{poolError}}" bindtap="onPoolRetry">重试</view>
-                    <view class="pool-next" wx:elif="{{poolExpanded && poolHasMorePages}}" bindtap="onPoolNextPage">换一组</view>
-                    <view class="pool-toggle" wx:elif="{{poolCanExpand}}" bindtap="onPoolToggleExpand">{{poolExpanded ? '收起 ⌃' : '展开 ⌄'}}</view>
+                    <view class="pool-next" wx:if="{{poolExpanded && poolHasMorePages}}" bindtap="onPoolNextPage">换一组</view>
+                    <view class="pool-toggle" wx:if="{{poolExpanded}}" bindtap="onPoolToggleExpand">收起 ⌃</view>
+                    <view class="pool-toggle" wx:elif="{{poolCanExpand}}" bindtap="onPoolToggleExpand">展开 ⌄</view>
                 </view>
             </block>
         </view>

@@ -53,14 +53,14 @@ App({
     },
 
     onShow() {
-        // 从后台回来、切页回来都可能产生本地改动，节流后补一次同步
-        this.syncInBackground();
-        // 一起蹲：回前台立即续一次心跳，并恢复祈愿收件轮询
+        // 一起蹲：优先补办退出/关云/注销的待确认清理，再恢复心跳与待确认结束
         try {
             require('./utils/squat.js').onAppShow();
         } catch (e) {
             // 忽略
         }
+        // 从后台回来、切页回来都可能产生本地改动，节流后补一次同步（清理任务期间会被拦截）
+        this.syncInBackground();
     },
 
     onHide() {
@@ -72,6 +72,13 @@ App({
     },
 
     syncInBackground() {
+        try {
+            if (require('./utils/squat.js').hasPendingCleanup()) {
+                return;
+            }
+        } catch (e) {
+            // 忽略
+        }
         const cloud = require('./utils/cloud.js');
         const cfg = cloud.readConfig();
         if (!cfg.enabled) {
