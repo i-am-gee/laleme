@@ -13,7 +13,7 @@
     <block wx:elif="{{cloudOff}}">
         <view class="card card-pad join-card">
             <view class="join-t">开启云同步后可加入 PK 榜</view>
-            <view class="join-d">PK 榜与顺气池都依赖云同步。开启后可与榜友比一比，还能互递好运签。</view>
+            <view class="join-d">PK 榜依赖云同步。开启后可与榜友比一比，还能互递好运签。</view>
             <view class="join-btn" bindtap="goMe" hover-class="primary-hover">去「我的」开启云同步</view>
         </view>
     </block>
@@ -31,10 +31,10 @@
         <view class="card card-pad join-card">
             <view class="join-t">加入 PK 榜</view>
             <view class="join-d">榜上互相可见：昵称、段位图标、今日是否记录、连续天数。</view>
-            <view class="join-d">加入后还能在顺气池一起蹲、给榜友递好运签。加入时起个昵称就行，记录明细不会展示，可随时退出。</view>
+            <view class="join-d">加入后还能给榜友递好运签，也会收到榜友递来的祝福。加入时起个昵称就行，记录明细不会展示，可随时退出。</view>
             <view class="join-btn" bindtap="onJoin" hover-class="primary-hover">加入 PK 榜</view>
         </view>
-        <view class="fs-note">不加入也能正常记录和云同步，只是不参与排名，也看不到他人的一起蹲与好运签。</view>
+        <view class="fs-note">不加入也能正常记录和云同步，只是不参与排名，也收不到榜友的好运签。</view>
     </block>
 
     <!-- 已加入 -->
@@ -50,91 +50,6 @@
             <view class="me-today {{me.todayDone ? 'on' : ''}}">{{me.todayDone ? '今天已记录' : '今天还没'}}</view>
         </view>
 
-        <!-- ================= 顺气池（一起蹲 · 好运签） ================= -->
-        <view class="card pool-card {{poolExpanded ? 'is-expanded' : 'is-collapsed'}}">
-            <view class="pool-head">
-                <view class="pool-title-wrap">
-                    <text class="pool-title">顺气池</text>
-                    <text class="pool-sub">一起蹲 · 好运签</text>
-                    <image class="pool-star" wx:if="{{xmas}}" src="/assets/xmas/star.png" mode="aspectFit" />
-                </view>
-                <view class="pool-env" bindtap="onPoolEnvelope" hover-class="pool-env-hover" aria-role="button" aria-label="好运签收件箱">
-                    <view class="env-body">
-                        <view class="env-flap"></view>
-                    </view>
-                    <view class="pool-unread" wx:if="{{poolUnread > 0}}">{{poolUnread > 99 ? '99+' : poolUnread}}</view>
-                </view>
-            </view>
-
-            <view class="pool-tip" wx:if="{{poolUnavailable}}">顺气池暂不可用，先看排名吧</view>
-            <block wx:else>
-                <view class="pool-stage">
-                    <!-- 我的圆岛 -->
-                    <view class="pool-mine">
-                        <view class="island island-mine {{own.cls}}" bindtap="onPoolOwnTap" hover-class="island-hover">
-                            <view class="island-ring"></view>
-                            <view class="island-disc">
-                                <image wx:if="{{own.running}}" class="island-tier mine-tier" src="{{meIcon}}" mode="aspectFit" />
-                                <view wx:else class="island-plus">+</view>
-                            </view>
-                            <view class="island-steam" wx:if="{{own.cls === 'active'}}">
-                                <text class="steam s1">~</text>
-                                <text class="steam s2">~</text>
-                                <text class="steam s3">~</text>
-                            </view>
-                            <view class="island-check" wx:if="{{me.todayDone}}">✓</view>
-                        </view>
-                        <view class="pool-label mine-label">我</view>
-                        <view class="pool-status {{own.cls}}">{{own.statusText}}</view>
-                        <view class="pool-summary-chip" wx:if="{{own.hasSummary}}" catchtap="onPoolOpenSummary">看收工小结</view>
-                        <view class="own-ctrls" wx:if="{{poolExpanded && own.canManage}}">
-                            <view class="own-ctrl" catchtap="onToggleVisibility">{{own.paused || own.cls === 'hidden' ? '恢复公开' : '隐身'}}</view>
-                            <view class="own-ctrl danger" catchtap="onOwnEnd">收工</view>
-                        </view>
-                    </view>
-
-                    <!-- 榜友圆岛 -->
-                    <view class="pool-others {{poolExpanded ? 'is-grid' : 'is-row'}}">
-                        <view
-                            class="pool-friend"
-                            wx:for="{{poolOthers}}"
-                            wx:key="memberId"
-                            data-mid="{{item.memberId}}"
-                            bindtap="onIslandTap"
-                            hover-class="island-hover"
-                        >
-                            <view class="island island-sm {{item.cls}}">
-                                <view class="island-ring"></view>
-                                <view class="island-disc">
-                                    <image class="island-tier" src="{{item.tierIcon}}" mode="aspectFit" />
-                                </view>
-                                <view class="island-steam" wx:if="{{item.cls === 'active'}}">
-                                    <text class="steam s1">~</text>
-                                    <text class="steam s2">~</text>
-                                </view>
-                                <view class="island-check" wx:if="{{item.todayDone}}">✓</view>
-                            </view>
-                            <view class="pool-label">{{item.shortNick}}</view>
-                            <view class="pool-status {{item.cls}}">{{item.statusText}}</view>
-                        </view>
-                        <view class="pool-empty-others" wx:if="{{!poolOthers.length}}">
-                            <text wx:if="{{!poolReady && !poolError}}">正在探头…</text>
-                            <text wx:elif="{{poolError}}">暂时看不到榜友</text>
-                            <text wx:else>先坐一会儿，等榜友路过</text>
-                        </view>
-                    </view>
-                </view>
-
-                <view class="pool-foot">
-                    <view class="pool-quote">{{poolError ? '顺气池暂时连不上' : poolQuote}}</view>
-                    <view class="pool-retry" wx:if="{{poolError}}" bindtap="onPoolRetry">重试</view>
-                    <view class="pool-next" wx:if="{{poolExpanded && poolHasMorePages}}" bindtap="onPoolNextPage">换一组</view>
-                    <view class="pool-toggle" wx:if="{{poolExpanded}}" bindtap="onPoolToggleExpand">收起 ⌃</view>
-                    <view class="pool-toggle" wx:elif="{{poolCanExpand}}" bindtap="onPoolToggleExpand">展开 ⌄</view>
-                </view>
-            </block>
-        </view>
-
         <view class="card card-pad">
             <view class="sec-head">
                 <text class="sec-title">近七天排名</text>
@@ -148,8 +63,19 @@
                     <view class="rank-meta">{{item.weekDays}} 天 · {{item.tierName}}{{item.todayDone ? ' · 今天已拉' : ''}}</view>
                 </view>
                 <view
+                    class="rank-sign rank-sign-own {{inboxUnread > 0 ? 'has-unread' : ''}}"
+                    wx:if="{{cheerOk && item.isMe}}"
+                    catchtap="openInbox"
+                    hover-class="rank-sign-hover"
+                    aria-role="button"
+                    aria-label="查看收到的好运签"
+                >
+                    <view class="sign-tile"><text class="sign-char">签</text></view>
+                    <view class="sign-count" wx:if="{{receivedCount > 0}}">{{receivedCount > 99 ? '99+' : receivedCount}}</view>
+                </view>
+                <view
                     class="rank-sign"
-                    wx:if="{{squatOk && !item.isMe}}"
+                    wx:if="{{cheerOk && !item.isMe}}"
                     data-mid="{{item.memberId}}"
                     catchtap="onRowCheer"
                     hover-class="rank-sign-hover"
@@ -159,7 +85,7 @@
                     <view class="sign-tile"><text class="sign-char">签</text></view>
                 </view>
             </view>
-            <view class="rank-foot">你排在第 {{myRank}} 名 · 点榜友行尾的「签」或圆岛可递好运签</view>
+            <view class="rank-foot">你排在第 {{myRank}} 名 · 点榜友的「签」递好运签，点自己的「签」看收到的签</view>
         </view>
 
         <button
@@ -187,51 +113,15 @@
             </view>
         </view>
 
-        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。顺气池里只有主动公开开蹲才会显示「正在蹲」；当前榜友之间可互递预设好运签。退出后立即从榜单消失，在线状态与好运签一并清除。</view>
+        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。当前榜友之间可互递预设好运签，收到的好运签只有自己能看。退出后立即从榜单消失，收到的好运签一并清除。</view>
     </block>
-</view>
-
-<!-- 开蹲方式 -->
-<view class="sheet-mask" wx:if="{{startSheet}}" bindtap="closeStartSheet">
-    <view class="sheet" catchtap="noop">
-        <view class="sheet-title">要占个坑吗？</view>
-        <view class="sheet-desc">公开开蹲时，榜友能看到你正在蹲与本次计时，还能递好运签；隐身则与未开蹲在他人看来一致。两种都能随时隐身或收工，最长 60 分钟，不会自动记一笔。</view>
-        <view class="sq-opt" bindtap="onStartPublic" hover-class="sq-opt-hover">
-            <view class="sq-opt-icon open"><view class="opt-ring"></view><view class="opt-dot"></view></view>
-            <view class="sq-opt-main">
-                <view class="sq-opt-title">公开开蹲</view>
-                <view class="sq-opt-desc">榜友可见 · 可能会收到好运签</view>
-            </view>
-        </view>
-        <view class="sq-opt" bindtap="onStartHidden" hover-class="sq-opt-hover">
-            <view class="sq-opt-icon hide"><view class="opt-ring dashed"></view><view class="opt-line"></view></view>
-            <view class="sq-opt-main">
-                <view class="sq-opt-title">隐身开蹲</view>
-                <view class="sq-opt-desc">只有自己知道 · 照样能收到好运签</view>
-            </view>
-        </view>
-        <view class="sheet-cancel" bindtap="closeStartSheet">再等等</view>
-    </view>
-</view>
-
-<!-- 管理当前开蹲 -->
-<view class="sheet-mask" wx:if="{{ownSheet}}" bindtap="closeOwnSheet">
-    <view class="sheet" catchtap="noop">
-        <view class="sheet-title">{{own.cls === 'hidden' ? '隐身蹲坑中' : (own.paused ? '公开状态已暂停' : '正在蹲坑')}}</view>
-        <view class="sheet-desc">已蹲 {{own.timeText}} · 最长 60 分钟，结束后由你决定要不要记一笔。</view>
-        <view class="sq-warn" wx:if="{{own.paused}}">公开状态暂时失效，榜友现在已经看不到你；恢复公开会重新点亮圆环。</view>
-        <view class="sheet-desc" wx:if="{{own.cls === 'hidden'}}">隐身中不会出现在榜友的池子里，但榜友仍可给你递好运签。</view>
-        <view class="sheet-btn ghost" bindtap="onToggleVisibility">{{own.paused || own.cls === 'hidden' ? '恢复公开' : '隐身'}}</view>
-        <view class="sheet-btn" bindtap="onOwnEnd">收工</view>
-        <view class="sheet-cancel" bindtap="closeOwnSheet">继续蹲</view>
-    </view>
 </view>
 
 <!-- 递好运签 -->
 <view class="sheet-mask" wx:if="{{cheerSheet}}" bindtap="closeCheer">
     <view class="sheet" catchtap="noop">
         <view class="sheet-title">给 {{cheerTarget.nick}} 递张好运签</view>
-        <view class="sheet-desc">{{cheerTarget.statusText}} · 选一张签，给 TA 递过去</view>
+        <view class="sheet-desc">挑一张预设好运签，给 TA 递过去</view>
         <view class="cheer-quota {{cheerCanSend ? '' : 'off'}}">{{cheerQuotaText}}</view>
         <view class="cheer-grid">
             <view
@@ -260,7 +150,7 @@
         <view class="inbox-head">
             <view>
                 <view class="sheet-title">好运签</view>
-                <view class="sheet-desc">收到的好运签只有你能看到，看完再决定是否标为已读。</view>
+                <view class="sheet-desc">别人递来的好运签都在这里，看完再决定是否标为已读。</view>
             </view>
             <view class="inbox-close" bindtap="closeInbox">收起</view>
         </view>
@@ -276,38 +166,13 @@
             </view>
             <view class="inbox-empty" wx:if="{{!inboxItems.length && !inboxLoading}}">
                 {{inboxError ? inboxError : '还没有收到好运签，先给榜友递一张吧'}}
-                <view class="inbox-retry" wx:if="{{inboxError}}" bindtap="onPoolEnvelope">重试</view>
+                <view class="inbox-retry" wx:if="{{inboxError}}" bindtap="openInbox">重试</view>
             </view>
             <view class="inbox-loading" wx:if="{{inboxLoading}}">正在拆签…</view>
             <view class="inbox-more" wx:if="{{inboxHasMore && !inboxLoading}}" bindtap="onInboxMore">再拆一页</view>
         </scroll-view>
         <view class="sheet-btn {{inboxCanAck ? '' : 'off'}}" bindtap="onInboxAck">{{inboxAcking ? '正在标记…' : inboxAckText}}</view>
         <view class="sheet-cancel" bindtap="closeInbox">收起</view>
-    </view>
-</view>
-
-<!-- 顺畅收工小结 -->
-<view class="sheet-mask" wx:if="{{summarySheet}}" catchtap="noop">
-    <view class="sheet" catchtap="noop">
-        <view class="sum-head">
-            <view class="sum-head-main">
-                <view class="sheet-title">{{summary.expired ? '到点收工' : '顺畅收工'}}</view>
-                <view class="sheet-desc">{{summary.headline}}</view>
-            </view>
-            <view class="sum-tag">已下线</view>
-        </view>
-        <view class="sum-pending" wx:if="{{summary.pendingEnd}}">已停止本机计时，正在确认下线，联网后自动重试</view>
-        <view class="sum-wall" wx:if="{{summary.wall.length}}">
-            <view class="sum-wall-title">好运签墙</view>
-            <view class="sum-wall-row" wx:for="{{summary.wall}}" wx:key="id">
-                <image class="sum-wall-icon" src="{{item.icon}}" mode="aspectFit" />
-                <text class="sum-wall-nick">{{item.nick}}</text>
-                <text class="sum-wall-label">{{item.label}}</text>
-            </view>
-        </view>
-        <view class="sum-empty" wx:else>这次很安静，先给自己点个赞。</view>
-        <view class="sheet-btn" bindtap="onSummarySave">记一笔</view>
-        <view class="sheet-btn ghost" bindtap="onSummaryClose">关闭</view>
     </view>
 </view>
 
