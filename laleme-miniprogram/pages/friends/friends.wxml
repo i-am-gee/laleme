@@ -172,8 +172,7 @@
             <view class="inbox-loading" wx:if="{{inboxLoading}}">正在拆签…</view>
             <view class="inbox-more" wx:if="{{inboxHasMore && !inboxLoading}}" bindtap="onInboxMore">再拆一页</view>
         </scroll-view>
-        <view class="sheet-btn {{inboxCanAck ? '' : 'off'}}" bindtap="onInboxAck">{{inboxAcking ? '正在标记…' : inboxAckText}}</view>
-        <view class="sheet-cancel" bindtap="closeInbox">收起</view>
+        <view class="sheet-btn {{inboxCanAck ? '' : 'off'}}" wx:if="{{inboxItems.length > 0}}" bindtap="onInboxAck">{{inboxAcking ? '正在标记…' : inboxAckText}}</view>
     </view>
 </view>
 
