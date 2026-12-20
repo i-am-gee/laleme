@@ -200,29 +200,63 @@
     </view>
 </view>
 
-<!-- 圣诞开机弹屏：主题期内首次进入弹一次，说明主题与寓意 -->
-<view class="xw-mask {{xmas ? 'xmas' : ''}}" wx:if="{{showXmasWelcome}}" bindtap="closeXmasWelcome">
-    <view class="xw-card" catchtap="closeXmasWelcome">
-        <view class="xw-hero">
-            <image class="xw-holly holly-a" src="/assets/xmas/holly.png" mode="aspectFit" />
-            <image class="xw-holly holly-b" src="/assets/xmas/holly.png" mode="aspectFit" />
-            <image class="xw-flake f1" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
-            <image class="xw-flake f2" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
-            <image class="xw-spark s1" src="/assets/xmas/star.png" mode="aspectFit" />
-            <image class="xw-spark s2" src="/assets/xmas/star.png" mode="aspectFit" />
-            <view class="xw-poop">
-                <image class="xw-poop-img" src="/assets/xmas/poop-hat.png" mode="aspectFit" />
+<!-- 新功能开屏：好运签上线，首次进入展示一次 -->
+<view class="si-mask" wx:if="{{showSignIntro}}" bindtap="closeSignIntro">
+    <view class="si-glow"></view>
+    <view class="si-dot d1"></view>
+    <view class="si-dot d2"></view>
+    <view class="si-dot d3"></view>
+    <view class="si-dot d4"></view>
+    <view class="si-dot d5"></view>
+    <view class="si-dot d6"></view>
+
+    <view class="si-stage" catchtap="noopSignIntro">
+        <view class="si-hero">
+            <view class="si-ring r1"></view>
+            <view class="si-ring r2"></view>
+            <view class="si-sign si-left">
+                <text class="si-sign-tag">畅通上上签</text>
+                <text class="si-sign-word">一泻千里</text>
+            </view>
+            <view class="si-sign si-right">
+                <text class="si-sign-tag">养身上上签</text>
+                <text class="si-sign-word">多喝热水</text>
+            </view>
+            <view class="si-sign si-main">
+                <text class="si-sign-char">签</text>
+                <view class="si-sign-badge">3</view>
             </view>
         </view>
 
-        <view class="xw-title">圣诞顺顺</view>
-        <view class="xw-en">CHRISTMAS EDITION</view>
-        <view class="xw-rule"></view>
-        <view class="xw-body">圣诞的「顺」，也是顺畅的「顺」。
-愿你这个冬天，事事顺顺，也天天顺畅。</view>
+        <view class="si-title">好运签上线了</view>
+        <view class="si-sub">给 PK 榜的朋友递张好运签，送一句顺畅</view>
 
-        <view class="xw-btn" hover-class="xw-btn-hover" catchtap="onWelcomeStart">记一次</view>
-        <view class="xw-later" catchtap="closeXmasWelcome">以后再说</view>
+        <view class="si-list">
+            <view class="si-item i1">
+                <view class="si-item-ico">送</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">点榜友行尾的「签」</view>
+                    <view class="si-item-d">挑一张预设好运签，递给 TA</view>
+                </view>
+            </view>
+            <view class="si-item i2">
+                <view class="si-item-ico">数</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">签上的小数字</view>
+                    <view class="si-item-d">是 TA 近 7 天收到的好运签数量</view>
+                </view>
+            </view>
+            <view class="si-item i3">
+                <view class="si-item-ico">看</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">点自己的「签」</view>
+                    <view class="si-item-d">看谁递来了签，明细只有自己能看</view>
+                </view>
+            </view>
+        </view>
+
+        <view class="si-btn" hover-class="si-btn-hover" catchtap="goSignFromIntro">去 PK 榜看看</view>
+        <view class="si-skip" catchtap="closeSignIntro">知道啦，先逛逛</view>
     </view>
 </view>
 
