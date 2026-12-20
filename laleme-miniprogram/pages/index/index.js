@@ -12,6 +12,8 @@ const CONFETTI_COLORS = ['#f0997b', '#97c459', '#85b7eb', '#ed93b1', '#fac775', 
 // 分享致谢走金色系，和「闪闪发光」的文案对上
 const THANKS_COLORS = ['#f3d18a', '#e9cb80', '#ffd980', '#c9a04e', '#f6e3b0', '#f0997b'];
 
+const SIGN_INTRO_KEY = 'laleme_sign_intro_v1';
+
 const PRIVACY_SUMMARY = [
     '1. 你的打卡记录仅保存在本机（本地存储），不上传、不收集任何个人信息。',
     '2. 仅在你主动点击分享时，微信向你选择的好友发送打卡统计卡片。',
@@ -75,7 +77,7 @@ Page({
     data: {
         statusClass: 'notyet',
         xmas: false,
-        showXmasWelcome: false,
+        showSignIntro: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -127,9 +129,10 @@ Page({
     },
 
     onShow() {
+        this._visible = true;
         // 主题在 onShow 结算：跨天后从后台回来能立刻切换
         this.setData({ xmas: theme.enabled() });
-        if (!this.data.sheetShow) {
+        if (!this.data.sheetShow && !this.data.showSignIntro) {
             this.setTabBarHidden(false);
         }
         syncTabBar(this, 0);
@@ -143,20 +146,16 @@ Page({
         // refresh 读完记录后顺手结算段位，再决定播哪一场庆祝（顺序不能拆开）
         this.refresh();
         this.checkPrivacy();
-        // 开机弹屏：等隐私窗处理完再弹，否则会被它盖住
+        // 新功能开屏：等隐私窗处理完再播，看过一次即不再打扰
         const that = this;
-        clearTimeout(this._welcomeTimer);
-        this._welcomeTimer = setTimeout(function () {
-            if (that.data.showPrivacy) {
+        clearTimeout(this._signIntroTimer);
+        this._signIntroTimer = setTimeout(function () {
+            that._signIntroTimer = null;
+            if (that.data.showPrivacy || !that._visible) {
                 return;
             }
-            if (!theme.welcomePending()) {
-                return;
-            }
-            theme.markWelcomeSeen();
-            that.setData({ showXmasWelcome: true });
-            that.setTabBarDim(true);
-        }, 900);
+            that.maybeShowSignIntro();
+        }, 800);
         // 回到前台时把抽屉里的计时补上（切后台期间也计入）
         const form = this.selectComponent('#recordForm');
         if (form) {
@@ -558,16 +557,39 @@ Page({
         }
     },
 
-    closeXmasWelcome() {
-        this.setData({ showXmasWelcome: false });
+    // 好运签开屏：每台设备只看一次
+    maybeShowSignIntro() {
+        if (this.data.showSignIntro) {
+            return;
+        }
+        try {
+            if (wx.getStorageSync(SIGN_INTRO_KEY)) {
+                return;
+            }
+            wx.setStorageSync(SIGN_INTRO_KEY, Date.now());
+        } catch (e) {
+            // 存储不可用时本次照常展示，不阻断
+        }
+        this.setData({ showSignIntro: true });
+        this.setTabBarHidden(true);
         this.setTabBarDim(false);
     },
 
-    // 弹屏上的「记一次」：先收卡片，再走正常的开抽屉流程
-    onWelcomeStart() {
-        this.setData({ showXmasWelcome: false });
+    noopSignIntro() {},
+
+    closeSignIntro() {
+        haptics.light();
+        this.setData({ showSignIntro: false });
+        this.setTabBarHidden(false);
         this.setTabBarDim(false);
-        this.onFabTap();
+    },
+
+    goSignFromIntro() {
+        haptics.tap();
+        this.setData({ showSignIntro: false });
+        this.setTabBarHidden(false);
+        this.setTabBarDim(false);
+        wx.switchTab({ url: '/pages/friends/friends' });
     },
 
     hideCelebrate() {
@@ -641,6 +663,12 @@ Page({
         wx.setStorageSync('laleme_privacy_agreed', Date.now());
         this.setData({ showPrivacy: false });
         this.resolvePendingPrivacy();
+        const that = this;
+        setTimeout(function () {
+            if (that._visible && !that.data.showPrivacy) {
+                that.maybeShowSignIntro();
+            }
+        }, 320);
     },
 
     resolvePendingPrivacy() {
@@ -793,11 +821,12 @@ Page({
     },
 
     onHide() {
+        this._visible = false;
         this.stopTick();
-        // 弹屏定时器：隐藏时要么已经弹过，要么这次不弹了，别让它在后台改状态
-        if (this._welcomeTimer) {
-            clearTimeout(this._welcomeTimer);
-            this._welcomeTimer = null;
+        // 开屏定时器：隐藏时要么已经弹过，要么这次不弹了，别让它在后台改状态
+        if (this._signIntroTimer) {
+            clearTimeout(this._signIntroTimer);
+            this._signIntroTimer = null;
         }
         if (this._noticeTimer) {
             clearTimeout(this._noticeTimer);

@@ -8,8 +8,6 @@
 const START = '2026-12-01';   // 生效首日（含）：任何 12 月发布的版本都立即生效，不被首日卡住
 const END = '2026-12-26';     // 生效末日（含），当天 23:59 后自动回退常规界面
 
-const WELCOME_KEY = 'laleme_xmas_welcome_day_v2'; // 记录「最后一次弹屏的日期」，跨天就会再弹
-
 function dayKey(date) {
     const d = date || new Date();
     const m = d.getMonth() + 1;
@@ -36,29 +34,10 @@ function readDay(key) {
     }
 }
 
-// 开机弹屏：主题生效期间，每天第一次打开都提示一次
-// 存的是「最后一次弹屏的日期」，不是布尔标记，所以跨天自然失效
-function welcomePending(now) {
-    if (!enabled(now)) {
-        return false;
-    }
-    return readDay(WELCOME_KEY) !== dayKey(now);
-}
-
-function markWelcomeSeen(now) {
-    try {
-        wx.setStorageSync(WELCOME_KEY, dayKey(now));
-    } catch (err) {
-        // 写不进去只会在同一天里多弹一次，不影响主流程
-    }
-}
-
 module.exports = {
     START: START,
     END: END,
     dayKey: dayKey,
     inWindow: inWindow,
     enabled: enabled,
-    welcomePending: welcomePending,
-    markWelcomeSeen: markWelcomeSeen,
 };
