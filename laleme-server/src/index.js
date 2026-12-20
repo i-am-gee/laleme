@@ -382,6 +382,20 @@ async function handle(req, res) {
     fail(res, 401, 'unauthorized', '登录已失效，请重新进入小程序');
     return;
   }
+  // 账号世代全局校验：旧会话令牌（注销重建前签发 / 无世代旧令牌）不得操作重建后的账号或任何受保护接口
+  const authInfo = tokenInfoOf(req);
+  if (authInfo) {
+    if (!authInfo.gen) {
+      fail(res, 401, 'reauth_required', '登录已升级，请重新进入');
+      return;
+    }
+    const curGen = await db.getAccountGen(openid);
+    const isIdempotentDelete = path === '/api/account' && req.method === 'DELETE' && curGen === null;
+    if (!isIdempotentDelete && (!curGen || curGen !== authInfo.gen)) {
+      fail(res, 401, 'session_stale', '登录会话已失效，请重新进入');
+      return;
+    }
+  }
 
   if (rateLimited(openid)) {
     fail(res, 429, 'too_many_requests', '操作太频繁，请稍后再试');
@@ -431,9 +445,9 @@ async function handle(req, res) {
     return;
   }
 
-  // 注销：删除该用户的全部云端数据（隐私指引里承诺过的能力）
+  // 注销：删除该用户的全部云端数据（隐私指引里承诺过的能力）；认证令牌携带账号世代，事务内再核一次
   if (path === '/api/account' && req.method === 'DELETE') {
-    await db.purgeUser(openid);
+    await db.purgeUser(openid, authInfo && authInfo.gen ? authInfo.gen : null);
     console.log('[account:purge]', openid);
     send(res, 200, { ok: true });
     return;

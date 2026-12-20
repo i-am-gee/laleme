@@ -146,11 +146,22 @@ export async function notifyMembersOnRecord(db, pusher, openid, gen) {
       if (claimed !== 'ok') {
         return false;
       }
-      const res = await pusher.sendSubscribe({
-        openid: fid,
-        templateId: pusher.TPL.friend,
-        data: pusher.friendData({ nick: me.nick, streak: me.streak }),
-      });
+      let res;
+      try {
+        res = await pusher.sendSubscribe({
+          openid: fid,
+          templateId: pusher.TPL.friend,
+          data: pusher.friendData({ nick: me.nick, streak: me.streak }),
+        });
+      } catch (sendErr) {
+        if (sendErr && sendErr.stage === 'token') {
+          // 明确发生在调用微信发送接口之前（获取凭据失败）：释放当天占位
+          await db.clearPushed(fid, 'pk', day);
+          return false;
+        }
+        // 投递结果未知（发送请求超时/网络异常）：保留占位去重，避免同日重复打扰
+        throw sendErr;
+      }
       if (res && res.ok) {
         await db.consumeQuota(fid, pusher.TPL.friend);
         return true;

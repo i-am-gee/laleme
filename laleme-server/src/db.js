@@ -476,50 +476,47 @@ export async function openDb() {
     };
   };
 
-  // 登录：同一事务内建档/更新资料并取得（或创建）账号世代；注销交错时不会留下孤立世代行
+  // 登录：同一事务内建档/更新资料并取得（或创建）账号世代；MySQL 先锁账号行再写，
+  // 首次并发插入遇死锁时有界重试（SQLite 串行事务天然无死锁）
   base.loginAccount = async function loginAccount(openid, patch = {}) {
-    return base.tx(async (q) => {
+    const runOnce = () => base.tx(async (q) => {
       const now = Date.now();
-      const nick0 = patch.nick || null;
-      const avatar0 = patch.avatar || null;
-      const settings0 = JSON.stringify(patch.settings || {});
+      let existing;
       if (base.driver === 'mysql') {
-        await q.run(
-          'INSERT IGNORE INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-          [openid, nick0, avatar0, settings0, now, now]
-        );
+        existing = await q.one('SELECT * FROM users WHERE openid = ? FOR UPDATE', [openid]);
       } else {
+        existing = await q.one('SELECT * FROM users WHERE openid = ?', [openid]);
+      }
+      if (!existing) {
+        const nick0 = patch.nick || null;
+        const avatar0 = patch.avatar || null;
+        const settings0 = JSON.stringify(patch.settings || {});
         await q.run(
-          'INSERT OR IGNORE INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
           [openid, nick0, avatar0, settings0, now, now]
         );
-      }
-      const existing = base.driver === 'mysql'
-        ? await q.one('SELECT * FROM users WHERE openid = ? FOR UPDATE', [openid])
-        : await q.one('SELECT * FROM users WHERE openid = ?', [openid]);
-      if (!existing) {
-        const err = new Error('账号不存在');
-        err.status = 500;
-        throw err;
-      }
-      let nick = existing.nick;
-      let avatar = existing.avatar;
-      let settings = existing.settings;
-      let changed = false;
-      if (patch.nick !== undefined && patch.nick !== '' && patch.nick !== null && patch.nick !== existing.nick) {
-        nick = patch.nick;
-        changed = true;
-      }
-      if (patch.avatar !== undefined && patch.avatar !== existing.avatar) {
-        avatar = patch.avatar;
-        changed = true;
-      }
-      if (patch.settings !== undefined) {
-        settings = JSON.stringify(patch.settings);
-        changed = true;
-      }
-      if (changed) {
-        await q.run('UPDATE users SET nick = ?, avatar = ?, settings = ?, updated_at = ? WHERE openid = ?', [nick, avatar, settings, now, openid]);
+        existing = { openid, nick: nick0, avatar: avatar0, settings: settings0 };
+      } else {
+        let nick = existing.nick;
+        let avatar = existing.avatar;
+        let settings = existing.settings;
+        let changed = false;
+        if (patch.nick !== undefined && patch.nick !== '' && patch.nick !== null && patch.nick !== existing.nick) {
+          nick = patch.nick;
+          changed = true;
+        }
+        if (patch.avatar !== undefined && patch.avatar !== existing.avatar) {
+          avatar = patch.avatar;
+          changed = true;
+        }
+        if (patch.settings !== undefined) {
+          settings = JSON.stringify(patch.settings);
+          changed = true;
+        }
+        if (changed) {
+          await q.run('UPDATE users SET nick = ?, avatar = ?, settings = ?, updated_at = ? WHERE openid = ?', [nick, avatar, settings, now, openid]);
+          existing = { openid, nick, avatar, settings };
+        }
       }
       let authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
       if (!authRow) {
@@ -531,15 +528,30 @@ export async function openDb() {
         }
         authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
       }
-      let settingsObj = settings;
-      if (typeof settings === 'string') {
-        try { settingsObj = JSON.parse(settings || '{}'); } catch (e) { settingsObj = {}; }
+      let settingsObj = existing.settings;
+      if (typeof settingsObj === 'string') {
+        try { settingsObj = JSON.parse(settingsObj || '{}'); } catch (e) { settingsObj = {}; }
       }
       return {
-        profile: { openid, nick, avatar, settings: settingsObj },
+        profile: { openid, nick: existing.nick, avatar: existing.avatar, settings: settingsObj },
         gen: String(authRow.gen),
       };
     });
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await runOnce();
+      } catch (err) {
+        lastErr = err;
+        const code = err && (err.code || err.errno);
+        const deadlock = code === 'ER_LOCK_DEADLOCK' || code === 'ER_LOCK_WAIT_TIMEOUT' || code === 1213 || code === 1205;
+        if (!deadlock || attempt >= 2) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 20 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
   };
 
   // 幂等写入（事务内实现）：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜
@@ -1008,13 +1020,26 @@ export async function openDb() {
   };
 
   // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）
-  base.purgeUser = async function purgeUser(openid) {
+  base.purgeUser = async function purgeUser(openid, expectedGen) {
     // 与提醒派发等进程内异步任务串行；随后事务再与同步批次/退榜串行
     return base.withUserLock(openid, () => base.tx(async (q) => {
       if (base.driver === 'mysql') {
         // 先锁 users 行：与 syncPushBatch 的整批写入串行，保证注销确认后旧同步批次无法再提交
         await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
         await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
+      }
+      if (expectedGen) {
+        // 持锁后再核一次账号世代：旧令牌不得清理重建后的新账号；账号已不存在则幂等返回
+        const authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+        if (!authRow) {
+          return { alreadyDeleted: true };
+        }
+        if (String(authRow.gen) !== String(expectedGen)) {
+          const err = new Error('登录会话已失效，请重新进入');
+          err.status = 401;
+          err.code = 'session_stale';
+          throw err;
+        }
       }
       await q.run('DELETE FROM records WHERE openid = ?', [openid]);
       await q.run('DELETE FROM seq_counters WHERE openid = ?', [openid]);
@@ -1032,6 +1057,7 @@ export async function openDb() {
       await q.run('DELETE FROM pk_cheer_limits WHERE sender_openid = ? OR target_openid = ?', [openid, openid]);
       await q.run('DELETE FROM user_auth WHERE openid = ?', [openid]);
       await q.run('DELETE FROM users WHERE openid = ?', [openid]);
+      return { deleted: true };
     }));
   };
 

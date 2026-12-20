@@ -54,7 +54,15 @@ export async function sendSubscribe({ openid, templateId, data, page = 'pages/in
     console.log('[push:dry-run]', openid, templateId, JSON.stringify(data));
     return { ok: true, dryRun: true };
   }
-  const token = await accessToken();
+  let token;
+  try {
+    token = await accessToken();
+  } catch (err) {
+    // 明确发生在调用微信发送接口之前（获取凭据失败）：调用方应释放当天占位
+    const e = new Error(err && err.message ? err.message : '获取 access_token 失败');
+    e.stage = 'token';
+    throw e;
+  }
   const res = await fetch(`https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${token}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
