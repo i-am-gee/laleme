@@ -1,15 +1,20 @@
 // 一起蹲 + 祈愿加油：服务端完整链路（全员展示、状态机、隐身、冷却/限额、收件箱游标、退榜/注销清理）。
-process.env.DB_DRIVER = 'sqlite';
-process.env.SQLITE_FILE = ':memory:';
-process.env.ALLOW_DEBUG_AUTH = '1';
+// 默认 SQLite 内存库；设置 DB_DRIVER=mysql 时可在隔离 MySQL 库上验证事务与行锁
+process.env.DB_DRIVER = process.env.DB_DRIVER || 'sqlite';
+if (process.env.DB_DRIVER === 'sqlite') {
+  process.env.SQLITE_FILE = process.env.SQLITE_FILE || ':memory:';
+}
+process.env.ALLOW_DEBUG_AUTH = process.env.ALLOW_DEBUG_AUTH || '1';
 process.env.NODE_ENV = 'test';
-process.env.PORT = '3196';
-process.env.TOKEN_SECRET = 'test-secret-not-for-prod';
+const TEST_PORT = Number(process.env.PORT || 3196);
+process.env.PORT = String(TEST_PORT);
+process.env.TOKEN_SECRET = process.env.TOKEN_SECRET || 'test-secret-not-for-prod';
 
 const { server, db } = await import('../src/index.js');
+const { memberId } = await import('../src/squat.js');
 
-await new Promise((r) => server.listen(3196, r));
-const base = 'http://127.0.0.1:3196';
+await new Promise((r) => server.listen(TEST_PORT, r));
+const base = 'http://127.0.0.1:' + TEST_PORT;
 
 let pass = 0;
 let fail = 0;
@@ -58,6 +63,7 @@ check('榜单新增 memberId 且旧字段仍在', board.data.list.length === 3
 const st1 = await j('GET', '/api/pk/squat/state', null, A);
 check('全员展示：3 人都未开蹲也在列表里', st1.data.joined === true && st1.data.members.length === 3
   && st1.data.members.every((m) => m.state === 'IDLE') && st1.data.activeCount === 0, st1.data);
+check('状态返回整合能力版本号 boardSquatVersion=1', st1.data.boardSquatVersion === 1, st1.data.boardSquatVersion);
 
 // 3. 开蹲 + 幂等 + 重复开蹲冲突
 const startReq = rid('start');
@@ -104,7 +110,10 @@ check('同目标隐身幂等（不因旧 revision 失败）', hideAgain.status =
 
 // 5. 公开恢复 + 租约过期
 const show = await j('POST', '/api/pk/squat/visibility', { sessionId: sesA, visibility: 'PUBLIC', expectedRevision: hide.data.revision }, A);
-check('恢复公开成功并下发租约', show.status === 200 && show.data.state === 'ACTIVE' && show.data.revision === hide.data.revision + 1, show.data);
+check('恢复公开成功并下发租约', show.status === 200 && show.data.state === 'ACTIVE' && show.data.revision === hide.data.revision + 1
+  && show.data.leaseUntil > show.data.serverTime, show.data);
+const showAgain = await j('POST', '/api/pk/squat/visibility', { sessionId: sesA, visibility: 'PUBLIC', expectedRevision: 1 }, A);
+check('同目标重放也返回当前租约', showAgain.status === 200 && showAgain.data.leaseUntil === show.data.leaseUntil, showAgain.data);
 await db.run('UPDATE pk_squat_sessions SET lease_until = ? WHERE id = ?', [Date.now() - 1000, sesA]);
 const stStale = await j('GET', '/api/pk/squat/state', null, B);
 check('租约过期后不再对外公开', stStale.data.members.find((m) => m.memberId === aRow.memberId).state === 'IDLE', stStale.data);
@@ -140,6 +149,20 @@ const asyncCheer = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid
 const inboxC = await j('GET', '/api/pk/squat/cheers/inbox', null, C);
 check('未开蹲成员也能收到异步祈愿（sessionId=null）', asyncCheer.status === 200
   && inboxC.data.items.length === 1 && inboxC.data.items[0].sessionId === null && inboxC.data.items[0].code === 'WATER', inboxC.data);
+check('收件箱条目带 senderMemberId 供回赠', inboxC.data.items[0] && inboxC.data.items[0].senderMemberId === bRow.memberId, inboxC.data.items[0]);
+
+// 同请求编号并发发送：只插一条、只扣一份额度
+const concReq = rid('conc');
+const [cc1, cc2] = await Promise.all([
+  j('POST', '/api/pk/squat/cheers/send', { requestId: concReq, targetMemberId: bRow.memberId, code: 'FLOW' }, C),
+  j('POST', '/api/pk/squat/cheers/send', { requestId: concReq, targetMemberId: bRow.memberId, code: 'FLOW' }, C),
+]);
+const concRows = await db.all('SELECT * FROM pk_cheers WHERE request_id = ?', [concReq]);
+check('并发同编号发送幂等：同一 cheerId 且仅一条记录', cc1.status === 200 && cc2.status === 200
+  && cc1.data.cheerId === cc2.data.cheerId && concRows.length === 1, { cc1: cc1.data, cc2: cc2.data, n: concRows.length });
+const concConflict = await j('POST', '/api/pk/squat/cheers/send', { requestId: concReq, targetMemberId: bRow.memberId, code: 'REST' }, C);
+check('同编号换签面返回 409 idempotency_conflict', concConflict.status === 409
+  && concConflict.data.error.code === 'idempotency_conflict', concConflict.data);
 
 // A 的收件箱与祝福墙
 const inboxA = await j('GET', '/api/pk/squat/cheers/inbox', null, A);
@@ -160,6 +183,17 @@ const ackClamp = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 99999
 check('ACK 不能超过服务端已分配序号', ackClamp.data.ackedSeq === 1, ackClamp.data);
 const ackBad = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: -1 }, A);
 check('非法游标返回 400 invalid_cursor', ackBad.status === 400 && ackBad.data.error.code === 'invalid_cursor', ackBad.data);
+// 超过 7 天的签不可读、不计未读
+await db.run(
+  `INSERT INTO pk_cheers (id, sender_openid, receiver_openid, receiver_seq, session_id, code, request_id, created_at)
+   VALUES ('c_old_test', ?, ?, 99, NULL, 'FLOW', 'old_req_test', ?)`,
+  [B, A, Date.now() - 8 * 24 * 3600 * 1000]
+);
+const inboxOld = await j('GET', '/api/pk/squat/cheers/inbox?afterSeq=0&limit=50', null, A);
+const stOldCheer = await j('GET', '/api/pk/squat/state', null, A);
+check('超过 7 天的签不再出现在收件箱与未读数', inboxOld.data.items.every((it) => it.id !== 'c_old_test')
+  && stOldCheer.data.me.unreadCount === 0, { inbox: inboxOld.data.items.map((it) => it.id), unread: stOldCheer.data.me.unreadCount });
+await db.run("DELETE FROM pk_cheers WHERE id = 'c_old_test'");
 
 // 每日 3 次上限（同一对象）：把冷却时间拨回过去
 await db.run('UPDATE pk_cheer_limits SET last_sent_at = ? WHERE sender_openid = ? AND target_openid = ?', [Date.now() - 61000, B, A]);
@@ -170,6 +204,8 @@ await db.run('UPDATE pk_cheer_limits SET last_sent_at = ? WHERE sender_openid = 
 const cheer4 = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'WATER' }, B);
 check('同一对象每日第 4 次返回 429 cheer_daily_limit', cheer2.status === 200 && cheer3.status === 200
   && cheer4.status === 429 && cheer4.data.error.code === 'cheer_daily_limit', { cheer2: cheer2.data, cheer3: cheer3.data, cheer4: cheer4.data });
+check('每日用尽错误带 resetAt（北京时间次日零点）', typeof cheer4.data.error.resetAt === 'number'
+  && cheer4.data.error.resetAt > Date.now() && cheer4.data.error.resetAt - Date.now() <= 24 * 3600 * 1000, cheer4.data.error);
 // 不同对象额度独立：重置 B→C 的冷却后再发，B→A 已满不影响 B→C
 await db.run('UPDATE pk_cheer_limits SET last_sent_at = ? WHERE sender_openid = ? AND target_openid = ?', [Date.now() - 61000, B, C]);
 const cheerToC = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: cRow.memberId, code: 'RELIEF' }, B);
@@ -184,6 +220,7 @@ check('跨日次数重置但未完成冷却仍受限', crossCool.status === 429 
 const beforeRecs = await db.countRecords(A);
 const ended = await j('POST', '/api/pk/squat/end', { sessionId: sesA, requestId: rid('end'), elapsedSec: 999999 }, A);
 check('结束返回小结与祝福统计', ended.status === 200 && ended.data.state === 'ENDED'
+  && ended.data.endReason === 'MANUAL'
   && ended.data.durationMin >= 1 && ended.data.durationMin <= 60 && ended.data.cheerCount >= 1
   && ended.data.wall.length >= 1 && ended.data.wall.some((w) => w.code === 'SMOOTH'), ended.data);
 const endedAgain = await j('POST', '/api/pk/squat/end', { sessionId: sesA, requestId: rid('end') }, A);
@@ -213,8 +250,14 @@ await db.run('UPDATE pk_squat_sessions SET started_at = ?, expires_at = ? WHERE 
 const hbExpired = await j('POST', '/api/pk/squat/heartbeat', { sessionId: bSid }, B);
 check('过期后心跳返回 active=false expired', hbExpired.status === 200 && hbExpired.data.active === false && hbExpired.data.expired === true, hbExpired.data);
 const sumExpired = await j('GET', `/api/pk/squat/summary?sessionId=${bSid}`, null, B);
-check('超时小结可恢复，时长 60 分钟', sumExpired.status === 200 && sumExpired.data.durationMin === 60
-  && sumExpired.data.state === 'ENDED', sumExpired.data);
+check('超时小结可恢复，时长 60 分钟且 endReason=EXPIRED', sumExpired.status === 200 && sumExpired.data.durationMin === 60
+  && sumExpired.data.state === 'ENDED' && sumExpired.data.endReason === 'EXPIRED', sumExpired.data);
+const stExpiredView = await j('GET', '/api/pk/squat/state', null, A);
+const bAfterExpired = stExpiredView.data.members.find((m) => m.memberId === memberId(B));
+check('60 分钟超时收尾不产生公开「刚结束」余波', bAfterExpired && bAfterExpired.state === 'IDLE', bAfterExpired);
+const stSelfAfterExpired = await j('GET', '/api/pk/squat/state', null, B);
+check('本人视图带 latestEndedSessionId 供崩溃恢复', stSelfAfterExpired.data.me.state === 'IDLE'
+  && stSelfAfterExpired.data.me.latestEndedSessionId === bSid, stSelfAfterExpired.data.me);
 const sumOther = await j('GET', `/api/pk/squat/summary?sessionId=${bSid}`, null, A);
 check('他人不能读取本人小结（403）', sumOther.status === 403 && sumOther.data.error.code === 'session_forbidden', sumOther.data);
 
@@ -233,6 +276,44 @@ const dCheers = await db.all('SELECT * FROM pk_cheers WHERE sender_openid = ? OR
 check('退榜事务撤销场次并清理关联祈愿', dSessions.length === 0 && dCheers.length === 0, { dSessions, dCheers });
 const sendLeft = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: dMember, code: 'SMOOTH' }, A);
 check('向已退榜成员祈愿返回 404 target_unavailable', sendLeft.status === 404 && sendLeft.data.error.code === 'target_unavailable', sendLeft.data);
+
+// 失租后主动收工不产生公开「刚结束」
+const cLeaseReq = rid('cleases');
+const cLease = await j('POST', '/api/pk/squat/start', { requestId: cLeaseReq, visibility: 'PUBLIC' }, C);
+await db.run('UPDATE pk_squat_sessions SET lease_until = ? WHERE id = ?', [Date.now() - 1000, cLease.data.sessionId]);
+await j('POST', '/api/pk/squat/end', { sessionId: cLease.data.sessionId, requestId: rid('cleaseend') }, C);
+const stLeaseEnd = await j('GET', '/api/pk/squat/state', null, B);
+check('有效租约外收工不展示 RECENT', stLeaseEnd.data.members.find((m) => m.memberId === memberId(C)).state === 'IDLE', stLeaseEnd.data);
+
+// 发送与退榜并发：结束后无残留
+await j('POST', '/api/pk/join', {}, D).catch(() => {});
+const [, raceCheer] = await Promise.all([
+  j('POST', '/api/pk/leave', {}, D),
+  j('POST', '/api/pk/squat/cheers/send', { requestId: rid('racehelp'), targetMemberId: memberId(D), code: 'SMOOTH' }, C),
+]);
+const dLeftCheers = await db.all('SELECT * FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [D, D]);
+const dLeftSessions = await db.all('SELECT * FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL', [D]);
+check('发送与退榜并发后无残留祈愿或在线场次', dLeftCheers.length === 0 && dLeftSessions.length === 0, { status: raceCheer.status, dLeftCheers: dLeftCheers.length });
+
+// 有效成员超过榜单快照 100 人：必须仍可见、可被送签
+const bulkIds = [];
+for (let i = 0; i < 105; i += 1) {
+  const id = `u_bulk_${i}`;
+  bulkIds.push(id);
+  await db.run('INSERT INTO pk_members (openid, joined_at, active) VALUES (?, ?, 1)', [id, Date.now() + i]);
+}
+const stWide = await j('GET', '/api/pk/squat/state', null, B);
+const lastBulk = stWide.data.members.find((m) => m.memberId === memberId('u_bulk_104'));
+check('超过榜单快照 100 人的有效成员也进入顺气池名单并补齐资料', stWide.data.members.length >= 105
+  && lastBulk && typeof lastBulk.nick === 'string' && typeof lastBulk.tierLevel === 'number', { len: stWide.data.members.length, lastBulk });
+const wideCheer = await j('POST', '/api/pk/squat/cheers/send', {
+  requestId: rid('wide'), targetMemberId: memberId('u_bulk_104'), code: 'SMOOTH',
+}, C);
+check('可向榜单快照之外的有效成员送签', wideCheer.status === 200 && wideCheer.data.ok === true, wideCheer.data);
+await db.run("DELETE FROM pk_cheer_limits WHERE sender_openid LIKE 'u_bulk_%' OR target_openid LIKE 'u_bulk_%'");
+await db.run("DELETE FROM pk_cheers WHERE sender_openid LIKE 'u_bulk_%' OR receiver_openid LIKE 'u_bulk_%'");
+await db.run("DELETE FROM pk_cheer_counters WHERE openid LIKE 'u_bulk_%'");
+await db.run("DELETE FROM pk_members WHERE openid LIKE 'u_bulk_%'");
 
 // 9. 注销清理新增数据
 await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'FLOW' }, C).catch(() => {});

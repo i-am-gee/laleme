@@ -656,6 +656,10 @@ export async function openDb() {
     const now = Date.now();
     // 退榜与一起蹲清理放在同一事务：旧客户端只调 /api/pk/leave 也会立即下线并清掉待收祈愿
     return base.tx(async (q) => {
+      if (base.driver === 'mysql') {
+        // 与发送/开蹲/注销统一先锁成员行，避免资格检查与退榜之间插入写入
+        await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
+      }
       await q.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
       await q.run(
         "UPDATE pk_squat_sessions SET ended_at = ?, end_reason = 'LEFT', revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL",
@@ -675,6 +679,13 @@ export async function openDb() {
     return base.all(
       'SELECT openid FROM pk_members WHERE active = 1 ORDER BY joined_at ASC LIMIT ?',
       [limit]
+    );
+  };
+
+  // 全部有效成员：发送资格与一起蹲视图以实际有效成员行为准，不受榜单前 100 快照限制
+  base.pkActiveMembers = async function pkActiveMembers() {
+    return base.all(
+      'SELECT openid FROM pk_members WHERE active = 1 ORDER BY joined_at ASC, openid ASC'
     );
   };
 
@@ -764,6 +775,9 @@ export async function openDb() {
   // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）
   base.purgeUser = async function purgeUser(openid) {
     return base.tx(async (q) => {
+      if (base.driver === 'mysql') {
+        await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
+      }
       await q.run('DELETE FROM records WHERE openid = ?', [openid]);
       await q.run('DELETE FROM seq_counters WHERE openid = ?', [openid]);
       await q.run('DELETE FROM friends WHERE a = ? OR b = ?', [openid, openid]);
