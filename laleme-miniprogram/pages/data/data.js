@@ -52,7 +52,7 @@ Page({
         const that = this;
         wx.showModal({
             title: '删除云端数据',
-            content: '服务器上的记录、PK 榜成员身份、线上蹲坑状态与好运签、提醒额度都会被删除，且无法恢复。本机记录不受影响。',
+            content: '服务器上的记录、PK 榜成员身份、收到的好运签、提醒额度都会被删除，且无法恢复。本机记录不受影响。',
             confirmText: '删除',
             confirmColor: '#ff3b30',
             success(res) {

@@ -19,15 +19,6 @@ const TIER_ICON_BY_LEVEL = [
 const CHEER_TAG = {};
 squat.CHEER_OPTIONS.forEach(function (o) { CHEER_TAG[o.code] = o.tag; });
 
-function pad2(n) {
-    return n < 10 ? '0' + n : '' + n;
-}
-
-function shortNick(nick) {
-    const s = String(nick || '拉友');
-    return s.length > 4 ? s.slice(0, 4) + '…' : s;
-}
-
 function cheerOptionsOf(selected) {
     return squat.CHEER_OPTIONS.map(function (o) {
         return { code: o.code, label: o.label, tag: o.tag, selected: o.code === selected };
@@ -58,24 +49,12 @@ Page({
         sheetNick: '',
         sheetReady: false,
 
-        /* ---------- 顺气池 ---------- */
-        squatOk: false,
-        poolReady: false,
-        poolUnavailable: false,
-        poolError: '',
-        poolExpanded: false,
-        poolPage: 0,
-        poolPages: 1,
-        poolCanExpand: false,
-        poolHasMorePages: false,
-        poolUnread: 0,
-        poolTodayCheers: 0,
-        poolQuote: '',
-        poolOthers: [],
-        own: { cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00', hasSummary: false, canManage: false },
+        /* ---------- 好运签（榜单行尾「签」） ---------- */
+        cheerOk: false,
+        cheerUnavailable: false,
+        receivedCount: 0,
+        inboxUnread: 0,
 
-        startSheet: false,
-        ownSheet: false,
         cheerSheet: false,
         cheerTarget: null,
         cheerOptions: cheerOptionsOf(''),
@@ -87,6 +66,7 @@ Page({
 
         inboxSheet: false,
         inboxLoading: false,
+        inboxError: '',
         inboxItems: [],
         inboxHasMore: false,
         inboxCanAck: false,
@@ -95,8 +75,6 @@ Page({
         inboxAcking: false,
         inboxUnreadHint: '',
 
-        summarySheet: false,
-        summary: null,
         wishFlight: { show: false, label: '', nick: '' },
     },
 
@@ -105,8 +83,7 @@ Page({
         const rawSetData = this.setData.bind(this);
         this.setData = function (patch, cb) {
             return rawSetData(patch, function () {
-                if (patch && ('sheetOpen' in patch || 'startSheet' in patch || 'ownSheet' in patch
-                    || 'cheerSheet' in patch || 'inboxSheet' in patch || 'summarySheet' in patch)) {
+                if (patch && ('sheetOpen' in patch || 'cheerSheet' in patch || 'inboxSheet' in patch)) {
                     self._syncTabBar();
                 }
                 if (typeof cb === 'function') {
@@ -117,26 +94,12 @@ Page({
         this.setData({ navTop: getNavTop() });
         this._visible = false;
         this._stateMap = {};
+        this._cheerMeta = {};
         this._stateSeenAt = 0;
         this._serverTime = 0;
-        this._othersFull = [];
-        this._order = [];
-        this._recoverTried = {};
         this._inboxGen = 0;
         this._inboxAcked = 0;
         this._stateEpoch = undefined;
-        const that = this;
-        // 待确认结束重试成功后更新小结（只在当前页可见且同一场时刷新）
-        this._summaryListener = function (sum) {
-            if (!that._visible || !sum) {
-                return;
-            }
-            if (that.data.summarySheet && that.data.summary && that.data.summary.sessionId === sum.sessionId) {
-                that.showSummary(sum);
-            }
-            that.renderPool();
-        };
-        squat.setSummaryListener(this._summaryListener);
     },
 
     onShow() {
@@ -150,16 +113,22 @@ Page({
         this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn });
         if (!cloudOn) {
             this.stopTimers();
+            this.stopInboxPoll();
+            this._stateMap = {};
+            this._cheerMeta = {};
             this.setData({
                 ready: true,
                 boardError: false,
                 joined: false,
                 list: [],
-                squatOk: false,
-                poolReady: false,
-                poolUnavailable: false,
-                poolError: '',
-                poolOthers: [],
+                cheerOk: false,
+                cheerUnavailable: false,
+                receivedCount: 0,
+                inboxUnread: 0,
+                cheerSheet: false,
+                inboxSheet: false,
+                cheerTarget: null,
+                cheerCode: '',
             });
             return;
         }
@@ -168,12 +137,6 @@ Page({
             wx.removeStorageSync('laleme_pk_join_pending');
             this._autoJoin = true;
         }
-        // 回页不强弹小结；已保存的旧小结顺手清掉，只刷新待看标记
-        const pend = squat.readPendingSummary();
-        if (pend && pend.sessionId && squat.isSaved(pend.sessionId)) {
-            squat.clearSummary();
-        }
-        this.renderPool();
         this.load();
     },
 
@@ -189,7 +152,6 @@ Page({
         this.stopTimers();
         this.stopInboxPoll();
         this._stopWishTimer();
-        squat.setSummaryListener(null);
     },
 
     /* ================= 榜单加载 ================= */
@@ -240,27 +202,25 @@ Page({
                     myRank: res.myRank || 0,
                     me: me || that.data.me,
                     meIcon: me ? iconOf(me) : that.data.meIcon,
-                    poolExpanded: false,
-                    poolPage: 0,
                 });
                 that.setData({ canShare: profileReady(that.data.me) });
                 if (res.joined) {
                     that.refreshRemind();
-                    that.renderPool();
                     that.refreshState().catch(function () {});
                     that.startTimers();
                 } else {
                     that.stopTimers();
                     that._stateMap = {};
-                    that._othersFull = [];
+                    that._cheerMeta = {};
                     that.setData({
-                        poolReady: false,
-                        poolUnavailable: false,
-                        poolError: '',
-                        poolOthers: [],
-                        poolUnread: 0,
-                        poolTodayCheers: 0,
-                        own: { cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00', hasSummary: false, canManage: false },
+                        cheerOk: false,
+                        cheerUnavailable: false,
+                        receivedCount: 0,
+                        inboxUnread: 0,
+                        cheerSheet: false,
+                        inboxSheet: false,
+                        cheerTarget: null,
+                        cheerCode: '',
                     });
                 }
                 if (that._autoJoin) {
@@ -280,7 +240,7 @@ Page({
             });
     },
 
-    /* ================= 加入 / 昵称 / 提醒 / 退出（沿用原逻辑） ================= */
+    /* ================= 加入 / 昵称 / 提醒 / 退出 ================= */
 
     onJoin() {
         const that = this;
@@ -335,14 +295,9 @@ Page({
 
     noop() {},
 
-    onPageScroll(e) {
-        this._scrollTop = Number(e && e.scrollTop) || 0;
-    },
-
     // 底部导航是自定义组件，任一底部浮层打开时先隐藏，避免遮挡
     _syncTabBar() {
-        const any = !!(this.data.sheetOpen || this.data.startSheet || this.data.ownSheet
-            || this.data.cheerSheet || this.data.inboxSheet || this.data.summarySheet);
+        const any = !!(this.data.sheetOpen || this.data.cheerSheet || this.data.inboxSheet);
         if (typeof this.getTabBar !== 'function') {
             return;
         }
@@ -377,7 +332,7 @@ Page({
         haptics.tap();
         wx.showModal({
             title: '退出 PK 榜',
-            content: '退出后立即从榜单消失，也看不到他人的排名；你的一起蹲状态与好运签会一并清除。你的记录不受影响。',
+            content: '退出后立即从榜单消失，也看不到他人的排名；收到的好运签会一并清除。你的记录不受影响。',
             confirmText: '退出',
             cancelText: '再想想',
             confirmColor: '#8E8E93',
@@ -391,7 +346,7 @@ Page({
                         wx.hideLoading();
                         haptics.tap();
                         wx.showToast({ title: '已退出', icon: 'none' });
-                        that.resetPoolUi();
+                        that.resetBoardUi();
                         that.load();
                     })
                     .catch(function (err) {
@@ -406,26 +361,24 @@ Page({
         });
     },
 
-    resetPoolUi() {
+    resetBoardUi() {
         this.stopTimers();
         this.stopInboxPoll();
         this._stateMap = {};
-        this._othersFull = [];
-        this._order = [];
+        this._cheerMeta = {};
+        this._inboxGen = (this._inboxGen || 0) + 1;
         this.setData({
-            poolReady: false,
-            poolUnavailable: false,
-            poolError: '',
-            poolOthers: [],
-            poolUnread: 0,
-            poolTodayCheers: 0,
-            poolExpanded: false,
-            poolPage: 0,
-            startSheet: false,
-            ownSheet: false,
+            cheerOk: false,
+            cheerUnavailable: false,
+            receivedCount: 0,
+            inboxUnread: 0,
             cheerSheet: false,
             inboxSheet: false,
-            summarySheet: false,
+            cheerTarget: null,
+            cheerCode: '',
+            inboxItems: [],
+            inboxHasMore: false,
+            inboxCanAck: false,
         });
     },
 
@@ -531,7 +484,7 @@ Page({
         wx.switchTab({ url: '/pages/me/me' });
     },
 
-    /* ================= 顺气池：状态轮询与本地渲染 ================= */
+    /* ================= 好运签状态：轮询收件数 / 送签额度 ================= */
 
     refreshState() {
         if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
@@ -552,31 +505,15 @@ Page({
             }
             if (!st || st.joined === false) {
                 that._stateMap = {};
-                that._othersFull = [];
-                that.setData({ poolReady: false, joined: false, poolOthers: [] });
+                that._cheerMeta = {};
+                that.setData({ cheerOk: false, joined: false, receivedCount: 0, inboxUnread: 0 });
                 squat.setJoined(false);
                 that.stopTimers();
                 return st;
             }
             if (st.boardSquatVersion === undefined) {
-                // 旧服务端：保留榜单，一起蹲区域提示暂不可用
-                that._stateMap = {};
-                that._othersFull = [];
-                that.setData({
-                    poolReady: false,
-                    poolUnavailable: true,
-                    squatOk: false,
-                    poolError: '',
-                    poolOthers: [],
-                    startSheet: false,
-                    ownSheet: false,
-                    cheerSheet: false,
-                    cheerTarget: null,
-                    cheerCode: '',
-                    inboxSheet: false,
-                });
-                that.stopTimers();
-                that.stopInboxPoll();
+                // 旧服务端：保留榜单，只隐藏行尾「签」
+                that.degradeCheers();
                 return st;
             }
             that._stateEpoch = myEpoch;
@@ -588,34 +525,31 @@ Page({
                 return null;
             }
             if (err && err.httpStatus === 404) {
-                // 旧服务端无该路由：只降级顺气池，保留原榜功能
-                that._stateMap = {};
-                that._othersFull = [];
-                that.setData({
-                    poolReady: false,
-                    poolUnavailable: true,
-                    squatOk: false,
-                    poolError: '',
-                    poolOthers: [],
-                    startSheet: false,
-                    ownSheet: false,
-                    cheerSheet: false,
-                    cheerTarget: null,
-                    cheerCode: '',
-                    inboxSheet: false,
-                });
-                that.stopTimers();
-                that.stopInboxPoll();
+                // 旧服务端无该路由：降级为只有榜单
+                that.degradeCheers();
                 throw err;
             }
-            that.setData({
-                poolReady: false,
-                poolError: (err && err.message) || '暂时连不上顺气池',
-            });
-            that.renderPool();
             throw err;
         });
         return this._statePromise;
+    },
+
+    degradeCheers() {
+        this._stateMap = {};
+        this._cheerMeta = {};
+        this._inboxGen = (this._inboxGen || 0) + 1;
+        this.setData({
+            cheerOk: false,
+            cheerUnavailable: true,
+            receivedCount: 0,
+            inboxUnread: 0,
+            cheerSheet: false,
+            inboxSheet: false,
+            cheerTarget: null,
+            cheerCode: '',
+        });
+        this.stopTimers();
+        this.stopInboxPoll();
     },
 
     applyState(st) {
@@ -626,265 +560,40 @@ Page({
             return;
         }
         const now = Date.now();
+        const serverTime = Number(st.serverTime || now);
         const map = {};
+        const meta = {};
         (st.members || []).forEach(function (m) {
             map[m.memberId] = m;
-        });
-        this._stateMap = map;
-        this._stateSeenAt = now;
-        this._serverTime = Number(st.serverTime || now);
-        this._activeCount = Number(st.activeCount || 0);
-        this._memberCount = Number(st.memberCount || (st.members || []).length);
-
-        const me = st.me || {};
-        const local = squat.readSession();
-        const pending = squat.readPendingSummary();
-        const endingId = pending && pending.pendingEnd ? pending.sessionId : '';
-        if (me.sessionId && me.sessionId !== endingId && (me.state === 'ACTIVE' || me.state === 'HIDDEN')) {
-            if (!local || local.sessionId !== me.sessionId) {
-                if (!squat.adoptFromMe(me, this._serverTime, this._stateEpoch)) {
-                    return; // 代次已变，放弃接管
-                }
-            } else {
-                local.revision = Number(me.revision || local.revision);
-                local.visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
-                local.startedAt = Number(me.startedAt);
-                local.expiresAt = Number(me.expiresAt);
-                local.cheerCount = Number(me.cheerCount || 0);
-                local.ending = false;
-                if (local.visibility === 'PUBLIC') {
-                    local.leaseUntil = Number(me.leaseUntil || 0);
-                    local.leaseRemainMs = Math.max(0, Number(me.leaseUntil || 0) - this._serverTime);
-                    local.leaseSeenAt = now;
-                } else {
-                    local.leaseUntil = 0;
-                    local.leaseRemainMs = 0;
-                }
-                wx.setStorageSync('laleme_squat', local);
-            }
-        } else if (!me.sessionId && local && (local.ending || now >= Number(local.expiresAt || 0))) {
-            squat.clearLocalSession();
-        }
-
-        this.setData({
-            poolReady: true,
-            poolUnavailable: false,
-            poolError: '',
-            squatOk: true,
-            poolUnread: Number(me.unreadCount || 0),
-            poolTodayCheers: Number(st.todayCheers || 0),
-        });
-
-        // 崩溃恢复：服务端标记的最近一场已结束会话，转成「待看小结」折角卡（不自动弹窗）
-        if (!squat.readSession() && !squat.readPendingSummary() && me.latestEndedSessionId) {
-            this.tryRecoverSummary(me.latestEndedSessionId);
-        }
-        this.renderPool();
-    },
-
-    tryRecoverSummary(sid) {
-        if (!sid || this._recoverTried[sid]) {
-            return;
-        }
-        if (squat.isSaved(sid) || squat.isSummaryClosed(sid)) {
-            return;
-        }
-        this._recoverTried[sid] = true;
-        const that = this;
-        const myEpoch = squat.cleanupEpoch();
-        cloud.call('/api/pk/squat/summary?sessionId=' + encodeURIComponent(sid), 'GET')
-            .then(function (sum) {
-                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                    return; // 清理前发出的恢复回包不得写回本机小结缓存
-                }
-                if (sum && sum.sessionId && !squat.isSaved(sum.sessionId) && !squat.isSummaryClosed(sum.sessionId)) {
-                    squat.cacheSummary(sum);
-                    that.renderPool();
-                }
-            })
-            .catch(function (err) {
-                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                    return;
-                }
-                // 仅 404 视为永久不可取；网络/5xx 临时失败允许下一次轮询重试
-                if (!(err && Number(err.httpStatus) === 404)) {
-                    delete that._recoverTried[sid];
-                }
-            });
-    },
-
-    renderPool(done) {
-        const now = Date.now();
-        const boardList = this._boardList || [];
-        const stateMap = this._stateMap || {};
-        const seenAt = this._stateSeenAt || now;
-        const serverTime = this._serverTime || seenAt;
-
-        /* ----- 我的圆岛 ----- */
-        const local = squat.readSession();
-        const pending = squat.readPendingSummary();
-        const pendingVisible = !!(pending && pending.sessionId
-            && !squat.isSaved(pending.sessionId) && !squat.isSummaryClosed(pending.sessionId));
-        let own = {
-            cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00',
-            hasSummary: pendingVisible, canManage: false, paused: false, hidden: false,
-        };
-        if (local && local.ending) {
-            own.running = true;
-            own.canManage = true;
-            own.cls = 'ending';
-            own.statusText = '正在收工…';
-            own.hasSummary = false;
-        } else if (local && now < Number(local.expiresAt || 0)) {
-            const timeText = squat.elapsedText(local);
-            own.running = true;
-            own.canManage = true;
-            own.timeText = timeText;
-            own.hasSummary = false;
-            if (local.visibility === 'HIDDEN') {
-                own.cls = 'hidden';
-                own.hidden = true;
-                own.statusText = '隐身中 ' + timeText;
-            } else {
-                const leaseEnd = squat.leaseEndsAt(local);
-                if (leaseEnd && now < leaseEnd) {
-                    own.cls = 'active';
-                    own.statusText = '正在蹲 ' + timeText;
-                } else {
-                    own.cls = 'paused';
-                    own.paused = true;
-                    own.statusText = '暂未公开 ' + timeText;
-                }
-            }
-        }
-
-        /* ----- 榜友圆岛 ----- */
-        const boardById = {};
-        boardList.forEach(function (u) { boardById[u.memberId] = u; });
-        const meMemberId = ((boardList.filter(function (u) { return u.isMe; })[0]) || {}).memberId || '';
-        const candidates = [];
-        const seen = {};
-        boardList.forEach(function (u, idx) {
-            if (u.isMe || u.memberId === meMemberId) {
-                return;
-            }
-            seen[u.memberId] = true;
-            candidates.push({ mid: u.memberId, board: u, order: idx });
-        });
-        Object.keys(stateMap).forEach(function (mid) {
-            if (mid === meMemberId || seen[mid]) {
-                return;
-            }
-            seen[mid] = true;
-            candidates.push({ mid: mid, board: null, order: 1000 + candidates.length });
-        });
-
-        const list = candidates.map(function (c) {
-            const sm = stateMap[c.mid] || { state: 'IDLE', cheersRemaining: 3, nextCheerAt: 0 };
-            const b = c.board;
-            let st = sm.state === 'ACTIVE' || sm.state === 'RECENT' ? sm.state : 'IDLE';
-            let validUntil = 0;
-            let recentUntil = 0;
-            if (st === 'ACTIVE') {
-                validUntil = seenAt + Math.max(0, Number(sm.publicValidForSec || 0)) * 1000;
-                if (now >= validUntil) {
-                    st = 'IDLE';
-                }
-            } else if (st === 'RECENT') {
-                recentUntil = seenAt + Math.max(0, 30 * 60 - Number(sm.endedAgoSec || 0)) * 1000;
-                if (now >= recentUntil) {
-                    st = 'IDLE';
-                }
-            }
-            const cls = st === 'ACTIVE' ? 'active' : (st === 'RECENT' ? 'recent' : 'idle');
-            const statusText = st === 'ACTIVE' ? '正在蹲' : (st === 'RECENT' ? '刚结束' : '在岸边');
-            const nick = (b && b.nick) || sm.nick || ('拉友' + c.mid.slice(-3));
-            const tierLevel = b ? b.tierLevel : (typeof sm.tierLevel === 'number' ? sm.tierLevel : -1);
-            const nextAtLocal = Number(sm.nextCheerAt || 0) > 0
-                ? seenAt + Math.max(0, Number(sm.nextCheerAt) - serverTime)
+            const nextAt = Number(m.nextCheerAt || 0) > 0
+                ? now + Math.max(0, Number(m.nextCheerAt) - serverTime)
                 : 0;
-            return {
-                memberId: c.mid,
-                nick: nick,
-                shortNick: shortNick(nick),
-                tierIcon: b ? b.tierIcon : (TIER_ICON_BY_LEVEL[tierLevel] || '/assets/rank/none.png'),
-                tierLevel: tierLevel,
-                todayDone: b ? !!b.todayDone : !!sm.todayDone,
-                state: st,
-                cls: cls,
-                statusText: statusText,
-                cheersRemaining: sm.cheersRemaining === undefined ? 3 : Number(sm.cheersRemaining),
-                nextAtLocal: nextAtLocal,
-                validUntil: validUntil,
-                recentUntil: recentUntil,
-                order: c.order,
+            meta[m.memberId] = {
+                memberId: m.memberId,
+                nick: m.nick || '',
+                tierLevel: typeof m.tierLevel === 'number' ? m.tierLevel : -1,
+                cheersRemaining: m.cheersRemaining === undefined ? 3 : Number(m.cheersRemaining),
+                nextAtLocal: nextAt,
             };
         });
+        this._stateMap = map;
+        this._cheerMeta = meta;
+        this._stateSeenAt = now;
+        this._serverTime = serverTime;
 
-        // 选签期间保持槽位稳定，不让正在看的目标换位置
-        const rankCls = { active: 0, recent: 1, idle: 2 };
-        let ordered;
-        if (this.data.cheerSheet && this._order && this._order.length) {
-            const prev = {};
-            this._order.forEach(function (id) { prev[id] = 1; });
-            ordered = [];
-            this._order.forEach(function (id) {
-                const hit = list.filter(function (x) { return x.memberId === id; })[0];
-                if (hit) {
-                    ordered.push(hit);
-                }
-            });
-            list.forEach(function (x) {
-                if (!prev[x.memberId]) {
-                    ordered.push(x);
-                }
-            });
-        } else {
-            ordered = list.slice().sort(function (a, b) {
-                return (rankCls[a.cls] - rankCls[b.cls]) || (a.order - b.order);
-            });
-        }
-        this._othersFull = ordered;
-        this._order = ordered.map(function (x) { return x.memberId; });
-
-        const collapsedCount = 4;
-        const pageSize = 6;
-        const expanded = !!this.data.poolExpanded;
-        const total = ordered.length;
-        // 展开最多两批（每批 6 人），避免无限轮换
-        const pages = Math.min(2, Math.max(1, Math.ceil(total / pageSize)));
-        let page = Math.min(Number(this.data.poolPage) || 0, pages - 1);
-        if (page < 0) {
-            page = 0;
-        }
-        const shown = expanded
-            ? ordered.slice(page * pageSize, page * pageSize + pageSize)
-            : ordered.slice(0, collapsedCount);
-        const activeCount = Number(this._activeCount || 0);
-        const todayCheers = Number(this.data.poolTodayCheers || 0);
-        let quote = activeCount > 0 ? (activeCount + ' 人正在蹲') : (total ? '池边很安静，递张签等 TA 回来' : '先坐一会儿，等榜友路过');
-        if (todayCheers > 0) {
-            quote += ' · 今日已递出 ' + todayCheers + ' 张签';
-        }
+        const me = st.me || {};
         this.setData({
-            own: own,
-            poolOthers: shown.map(function (x) {
-                return {
-                    memberId: x.memberId,
-                    shortNick: x.shortNick,
-                    tierIcon: x.tierIcon,
-                    todayDone: x.todayDone,
-                    cls: x.cls,
-                    statusText: x.statusText,
-                };
-            }),
-            poolPage: page,
-            poolPages: pages,
-            poolHasMorePages: pages > 1,
-            poolCanExpand: total > collapsedCount,
-            poolQuote: quote,
-        }, typeof done === 'function' ? done : undefined);
+            cheerOk: true,
+            cheerUnavailable: false,
+            receivedCount: Number(me.receivedCount !== undefined ? me.receivedCount : (this.data.receivedCount || 0)),
+            inboxUnread: Number(me.unreadCount || 0),
+        });
+        if (this.data.cheerSheet) {
+            this.refreshCheerSheet();
+        }
     },
+
+    /* ================= 计时与轮询 ================= */
 
     startTimers() {
         this.stopTimers();
@@ -911,13 +620,10 @@ Page({
             clearTimeout(this._pollTimer);
             this._pollTimer = null;
         }
-        if (this._expiring) {
-            this._expiring = false;
-        }
     },
 
     pollBase() {
-        const busy = this.data.poolExpanded || this.data.inboxSheet || this.data.cheerSheet;
+        const busy = this.data.inboxSheet || this.data.cheerSheet;
         return busy ? 8000 : 15000;
     },
 
@@ -926,7 +632,7 @@ Page({
             clearTimeout(this._pollTimer);
             this._pollTimer = null;
         }
-        if (!this._visible || !this.data.joined || !this.data.cloudEnabled) {
+        if (!this._visible || !this.data.joined || !this.data.cloudEnabled || this.data.cheerUnavailable) {
             return;
         }
         const that = this;
@@ -937,12 +643,12 @@ Page({
             }
             that.refreshState().then(function () {
                 that._pollFail = 0;
-                if (that.data.poolUnavailable || !that.data.squatOk) {
+                if (that.data.cheerUnavailable) {
                     return;
                 }
                 that.schedulePoll(that.pollBase());
             }, function (err) {
-                if (that.data.poolUnavailable) {
+                if (that.data.cheerUnavailable) {
                     return;
                 }
                 that._pollFail = Number(that._pollFail || 0) + 1;
@@ -958,254 +664,12 @@ Page({
     },
 
     onTick() {
-        const now = Date.now();
-        const s = squat.readSession();
-        if (s && !s.ending && now >= Number(s.expiresAt || 0) && !this._expiring) {
-            this._expiring = true;
-            const that = this;
-            const myEpoch = squat.cleanupEpoch();
-            squat.handleExpired().then(function (sum) {
-                that._expiring = false;
-                if (that._visible && sum && myEpoch === squat.cleanupEpoch() && !squat.hasPendingCleanup()) {
-                    that.showSummary(sum);
-                }
-                that.refreshState().catch(function () {});
-            }).catch(function () {
-                that._expiring = false;
-            });
-        }
-        this.renderPool();
         if (this.data.cheerSheet) {
             this.refreshCheerSheet();
         }
     },
 
-    onPoolRetry() {
-        haptics.light();
-        this.setData({ poolError: '' });
-        const that = this;
-        this.refreshState().then(function () {
-            that.schedulePoll(that.pollBase());
-        }, function () {});
-    },
-
-    _keepScrollAfterRender() {
-        const top = Number(this._scrollTop || 0);
-        if (top > 0) {
-            wx.pageScrollTo({ scrollTop: top, duration: 0 });
-        }
-    },
-
-    onPoolToggleExpand() {
-        haptics.light();
-        const next = !this.data.poolExpanded;
-        this.setData({ poolExpanded: next, poolPage: 0 });
-        const that = this;
-        this.renderPool(function () {
-            that._keepScrollAfterRender();
-        });
-    },
-
-    onPoolNextPage() {
-        haptics.light();
-        const pages = Math.max(1, Number(this.data.poolPages) || 1);
-        const next = ((Number(this.data.poolPage) || 0) + 1) % pages;
-        this.setData({ poolPage: next });
-        const that = this;
-        this.renderPool(function () {
-            that._keepScrollAfterRender();
-        });
-    },
-
-    /* ================= 开蹲 / 隐身 / 收工 ================= */
-
-    onPoolOwnTap() {
-        if (!this.data.squatOk || this.data.poolUnavailable) {
-            if (this.data.poolUnavailable) {
-                wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
-            }
-            return;
-        }
-        const own = this.data.own || {};
-        if (own.canManage) {
-            haptics.light();
-            this.setData({ ownSheet: true, startSheet: false });
-            return;
-        }
-        if (own.hasSummary) {
-            this.onPoolOpenSummary();
-            return;
-        }
-        haptics.light();
-        this.setData({ startSheet: true, ownSheet: false, cheerSheet: false, inboxSheet: false });
-    },
-
-    closeStartSheet() {
-        haptics.light();
-        this.setData({ startSheet: false });
-    },
-
-    onStartPublic() {
-        haptics.tap();
-        this.doStart('PUBLIC');
-    },
-
-    onStartHidden() {
-        haptics.tap();
-        this.doStart('HIDDEN');
-    },
-
-    doStart(visibility) {
-        if (this._starting) {
-            return;
-        }
-        if (!this.data.squatOk || this.data.poolUnavailable) {
-            wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
-            return;
-        }
-        if (squat.hasPendingCleanup()) {
-            wx.showToast({ title: '正在处理退出确认，请稍后再试', icon: 'none' });
-            return;
-        }
-        this._starting = true;
-        const that = this;
-        const myEpoch = squat.cleanupEpoch();
-        const aborted = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
-        };
-        const cfg = cloud.readConfig();
-        const prep = cfg.token ? Promise.resolve() : cloud.ensureToken(aborted);
-        prep.then(function () {
-            if (aborted()) {
-                const e = new Error('操作已取消');
-                e.aborted = true;
-                throw e;
-            }
-            return squat.start(visibility);
-        }).then(function (res) {
-            that._starting = false;
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return; // 清理已开始：不写 consent、不提示开蹲成功
-            }
-            squat.markConsent();
-            haptics.tap();
-            that.setData({ startSheet: false });
-            if (res && res.state === 'ENDED') {
-                wx.showToast({ title: '上一场已结束，再开一次吧', icon: 'none' });
-            } else {
-                wx.showToast({
-                    title: visibility === 'HIDDEN' ? '悄悄占坑中' : '公开占坑成功',
-                    icon: 'none',
-                });
-            }
-            that.renderPool();
-            that.refreshState().catch(function () {});
-        }).catch(function (err) {
-            that._starting = false;
-            if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return; // 被清理中止的操作静默结束
-            }
-            wx.showToast({ title: (err && err.message) || '暂时没能开蹲，请重试', icon: 'none' });
-            that.refreshState().catch(function () {});
-        });
-    },
-
-    closeOwnSheet() {
-        haptics.light();
-        this.setData({ ownSheet: false });
-    },
-
-    onToggleVisibility() {
-        if (this._toggling) {
-            return;
-        }
-        const own = this.data.own || {};
-        const s = squat.readSession();
-        if (!s) {
-            this.closeOwnSheet();
-            return;
-        }
-        this._toggling = true;
-        const that = this;
-        haptics.light();
-        let task;
-        let msg;
-        if (own.paused) {
-            task = squat.heartbeatNow();
-            msg = '已恢复公开';
-        } else if (s.visibility === 'PUBLIC') {
-            task = squat.setVisibility('HIDDEN');
-            msg = '已隐身，偷偷蹲';
-        } else {
-            task = squat.setVisibility('PUBLIC');
-            msg = '已公开，光明正大蹲';
-        }
-        const myEpoch = squat.cleanupEpoch();
-        Promise.resolve(task).then(function () {
-            that._toggling = false;
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return;
-            }
-            haptics.tap();
-            wx.showToast({ title: msg, icon: 'none' });
-            that.setData({ ownSheet: false });
-            that.renderPool();
-            that.refreshState().catch(function () {});
-        }).catch(function (err) {
-            that._toggling = false;
-            if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return;
-            }
-            wx.showToast({ title: (err && err.message) || '操作没成功，请重试', icon: 'none' });
-            that.refreshState().catch(function () {});
-        });
-    },
-
-    onOwnEnd() {
-        if (this._ending) {
-            return;
-        }
-        if (!squat.readSession()) {
-            this.setData({ ownSheet: false });
-            this.refreshState().catch(function () {});
-            return;
-        }
-        this._ending = true;
-        haptics.tap();
-        const that = this;
-        const myEpoch = squat.cleanupEpoch();
-        squat.endCurrent().then(function (sum) {
-            that._ending = false;
-            that.setData({ ownSheet: false });
-            if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
-                return;
-            }
-            that.showSummary(sum);
-            that.renderPool();
-            that.refreshState().catch(function () {});
-        }).catch(function (err) {
-            that._ending = false;
-            that.setData({ ownSheet: false });
-            if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
-                return;
-            }
-            if (err && err.pendingSummary) {
-                that.showSummary(err.pendingSummary);
-                wx.showToast({ title: '已停止本机计时，正在确认下线', icon: 'none' });
-            } else {
-                wx.showToast({ title: (err && err.message) || '结束失败，请重试', icon: 'none' });
-            }
-            that.renderPool();
-            that.refreshState().catch(function () {});
-        });
-    },
-
     /* ================= 递好运签 ================= */
-
-    onIslandTap(e) {
-        const mid = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mid : '';
-        this.openCheerByMember(mid);
-    },
 
     onRowCheer(e) {
         const mid = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mid : '';
@@ -1213,34 +677,21 @@ Page({
     },
 
     openCheerByMember(mid) {
-        if (!mid || !this.data.squatOk || this.data.poolUnavailable) {
+        if (!mid || !this.data.cheerOk || this.data.cheerUnavailable) {
             return;
         }
-        let hit = (this._othersFull || []).filter(function (x) { return x.memberId === mid; })[0];
-        if (!hit) {
-            // 状态还没回来或成员只在榜单里：用榜单资料补齐目标，额度以服务端返回为准
-            const b = (this._boardList || []).filter(function (u) { return u.memberId === mid && !u.isMe; })[0];
-            if (!b) {
-                return;
-            }
-            hit = {
-                memberId: b.memberId,
-                nick: b.nick || '拉友',
-                statusText: '在岸边',
-                cheersRemaining: 3,
-                nextAtLocal: 0,
-            };
+        const b = (this._boardList || []).filter(function (u) { return u.memberId === mid && !u.isMe; })[0];
+        const meta = (this._cheerMeta || {})[mid];
+        if (!b && !meta) {
+            return;
         }
         haptics.light();
         this.setData({
             cheerSheet: true,
-            startSheet: false,
-            ownSheet: false,
             inboxSheet: false,
             cheerTarget: {
-                memberId: hit.memberId,
-                nick: hit.nick,
-                statusText: hit.statusText,
+                memberId: mid,
+                nick: (b && b.nick) || (meta && meta.nick) || '拉友',
             },
             cheerCode: '',
             cheerOptions: cheerOptionsOf(''),
@@ -1258,16 +709,10 @@ Page({
         haptics.light();
         this._inboxGen = (this._inboxGen || 0) + 1;
         this.stopInboxPoll();
-        let hit = (this._othersFull || []).filter(function (x) { return x.memberId === mid; })[0];
-        if (!hit) {
-            hit = { memberId: mid, nick: nick || '拉友', statusText: '在岸边' };
-        }
         this.setData({
             inboxSheet: false,
             cheerSheet: true,
-            startSheet: false,
-            ownSheet: false,
-            cheerTarget: { memberId: hit.memberId, nick: hit.nick, statusText: hit.statusText },
+            cheerTarget: { memberId: mid, nick: nick || '拉友' },
             cheerCode: '',
             cheerOptions: cheerOptionsOf(''),
             cheerSending: false,
@@ -1294,7 +739,7 @@ Page({
             return;
         }
         const now = Date.now();
-        const hit = (this._othersFull || []).filter(function (x) { return x.memberId === target.memberId; })[0];
+        const hit = (this._cheerMeta || {})[target.memberId];
         const remaining = hit ? hit.cheersRemaining : 3;
         const nextAt = hit ? hit.nextAtLocal : 0;
         const sending = !!this.data.cheerSending;
@@ -1322,16 +767,15 @@ Page({
         }
         haptics.light();
         this.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
-        this.renderPool();
     },
 
     onSendCheer() {
         if (this.data.cheerSending || !this.data.cheerCanSend) {
             return;
         }
-        if (!this.data.squatOk || this.data.poolUnavailable) {
+        if (!this.data.cheerOk || this.data.cheerUnavailable) {
             this.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
-            wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
+            wx.showToast({ title: '好运签暂不可用', icon: 'none' });
             return;
         }
         if (squat.hasPendingCleanup()) {
@@ -1370,7 +814,6 @@ Page({
                 that._wishTimer = null;
                 that.setData({ wishFlight: { show: false, label: '', nick: '' } });
             }, 1500);
-            that.renderPool();
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that.setData({ cheerSending: false });
@@ -1406,20 +849,19 @@ Page({
         }
     },
 
-    /* ================= 收件箱（显式已读） ================= */
+    /* ================= 收到的签：明细（显式已读） ================= */
 
-    onPoolEnvelope() {
-        if (!this.data.poolReady || !this.data.joined) {
-            return;
+    openInbox() {
+        if (!this.data.joined || !this.data.cheerOk || this.data.cheerUnavailable) {
+            return Promise.resolve();
         }
         haptics.light();
         this._inboxGen = (this._inboxGen || 0) + 1;
         this._inboxAcked = 0;
         this.setData({
             inboxSheet: true,
-            startSheet: false,
-            ownSheet: false,
             cheerSheet: false,
+            inboxError: '',
             inboxLoading: true,
             inboxItems: [],
             inboxHasMore: false,
@@ -1431,6 +873,7 @@ Page({
         });
         this.loadInboxFirst(this._inboxGen);
         this.scheduleInboxPoll();
+        return Promise.resolve();
     },
 
     loadInboxFirst(gen) {
@@ -1486,7 +929,10 @@ Page({
         const acked = Number((res && res.ackedSeq) || 0);
         this._inboxAcked = Math.max(Number(this._inboxAcked || 0), acked);
         const lastSeq = list.length ? list[list.length - 1].seq : acked;
-        const unread = res && res.unreadCount !== undefined ? Number(res.unreadCount) : Number(this.data.poolUnread || 0);
+        const unread = res && res.unreadCount !== undefined ? Number(res.unreadCount) : Number(this.data.inboxUnread || 0);
+        const received = res && res.receivedCount !== undefined
+            ? Number(res.receivedCount)
+            : Number(this.data.receivedCount || 0);
         const canAck = list.length > 0 && lastSeq > this._inboxAcked;
         this.setData({
             inboxItems: list,
@@ -1497,7 +943,8 @@ Page({
             inboxAckSeq: lastSeq,
             inboxAckText: canAck ? '本页标为已读' : (list.length ? '已标为已读' : '收起'),
             inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
-            poolUnread: unread,
+            inboxUnread: unread,
+            receivedCount: received,
         });
     },
 
@@ -1628,9 +1075,13 @@ Page({
                 } else {
                     const unread = res && res.unreadCount !== undefined
                         ? Number(res.unreadCount)
-                        : Number(that.data.poolUnread || 0);
+                        : Number(that.data.inboxUnread || 0);
+                    const received = res && res.receivedCount !== undefined
+                        ? Number(res.receivedCount)
+                        : Number(that.data.receivedCount || 0);
                     that.setData({
-                        poolUnread: unread,
+                        inboxUnread: unread,
+                        receivedCount: received,
                         inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
                     });
                 }
@@ -1644,109 +1095,6 @@ Page({
             clearTimeout(this._inboxPollTimer);
             this._inboxPollTimer = null;
         }
-    },
-
-    /* ================= 收工小结 ================= */
-
-    onPoolOpenSummary() {
-        const sum = squat.readPendingSummary();
-        if (!sum) {
-            this.renderPool();
-            return;
-        }
-        haptics.light();
-        this.showSummary(sum);
-    },
-
-    showSummary(sum) {
-        if (!sum) {
-            return;
-        }
-        const wall = (sum.wall || []).map(function (w) {
-            const lvl = typeof w.tierLevel === 'number' ? w.tierLevel : -1;
-            return {
-                id: w.id,
-                nick: w.nick || '拉友',
-                label: squat.cheerLabel(w.code),
-                tag: CHEER_TAG[w.code] || '好运签',
-                icon: TIER_ICON_BY_LEVEL[lvl] || '/assets/rank/none.png',
-            };
-        });
-        const sec = Math.max(0, Number(sum.durationSec || 0));
-        const durationMin = Number(sum.durationMin) || Math.max(1, Math.min(60, Math.round(sec / 60)));
-        const expired = sum.endReason === 'EXPIRED';
-        this.setData({
-            summarySheet: true,
-            startSheet: false,
-            ownSheet: false,
-            cheerSheet: false,
-            inboxSheet: false,
-            summary: {
-                sessionId: sum.sessionId,
-                endedAt: Number(sum.endedAt || Date.now()),
-                durationSec: sec,
-                durationMin: durationMin,
-                timeText: pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60),
-                cheerCount: Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length),
-                wall: wall,
-                pendingEnd: !!sum.pendingEnd,
-                expired: expired,
-                headline: expired
-                    ? '本次已到 60 分钟，已收工 · 收到 ' + Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length) + ' 张好运签'
-                    : '本次奋战 ' + pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60) + ' · 收到 ' + Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length) + ' 张好运签',
-            },
-        });
-        if (sum.sessionId) {
-            squat.markSummaryShown(sum);
-        }
-        this.renderPool();
-    },
-
-    onSummarySave() {
-        const sum = this.data.summary;
-        if (!sum) {
-            return;
-        }
-        haptics.tap();
-        this.setData({ summarySheet: false });
-        const that = this;
-        wx.navigateTo({
-            url: '/pages/record/record?durationMin=' + sum.durationMin
-                + '&timestamp=' + sum.endedAt
-                + '&sessionId=' + encodeURIComponent(sum.sessionId || ''),
-            fail: function () {
-                wx.showToast({ title: '打开记录表单失败', icon: 'none' });
-                that.setData({ summarySheet: true });
-            },
-        });
-    },
-
-    onSummaryClose() {
-        haptics.light();
-        const sum = this.data.summary;
-        if (sum && sum.sessionId) {
-            squat.markSummaryClosed(sum.sessionId);
-            if (sum.pendingEnd) {
-                // 保留待确认结束的重试凭据，联网后由全局重试补交，不再弹小结
-                const myEpoch = squat.cleanupEpoch();
-                cloud.call('/api/pk/squat/end', 'POST', {
-                    sessionId: sum.sessionId,
-                    requestId: sum.retryRequestId || squat.genRequestId(),
-                    reason: 'MANUAL',
-                    elapsedSec: sum.durationSec || 0,
-                }).then(function (serverSum) {
-                    if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
-                        return; // 清理已开始：晚到的小结回包不得重新写回本机缓存
-                    }
-                    squat.cacheSummary(serverSum);
-                }).catch(function () {});
-            } else {
-                squat.clearSummary();
-            }
-        }
-        this.setData({ summarySheet: false, summary: null });
-        this.renderPool();
-        this.refreshState().catch(function () {});
     },
 });
 

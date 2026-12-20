@@ -150,6 +150,10 @@ const inboxC = await j('GET', '/api/pk/squat/cheers/inbox', null, C);
 check('未开蹲成员也能收到异步祈愿（sessionId=null）', asyncCheer.status === 200
   && inboxC.data.items.length === 1 && inboxC.data.items[0].sessionId === null && inboxC.data.items[0].code === 'WATER', inboxC.data);
 check('收件箱条目带 senderMemberId 供回赠', inboxC.data.items[0] && inboxC.data.items[0].senderMemberId === bRow.memberId, inboxC.data.items[0]);
+const stC = await j('GET', '/api/pk/squat/state', null, C);
+check('state 与收件箱返回近 7 天收到好运签总数 receivedCount', stC.status === 200
+  && stC.data.me.receivedCount === 1 && stC.data.me.unreadCount === 1
+  && inboxC.data.receivedCount === 1, { me: stC.data.me, inbox: inboxC.data.receivedCount });
 
 // 同请求编号并发发送：只插一条、只扣一份额度
 const concReq = rid('conc');
@@ -178,7 +182,11 @@ const ack1 = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 1 }, A);
 const ackBack = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 0 }, A);
 check('已读游标只增不减', ack1.data.ackedSeq === 1 && ackBack.data.ackedSeq === 1, { ack1: ack1.data, ackBack: ackBack.data });
 const inboxAfter = await j('GET', '/api/pk/squat/cheers/inbox?afterSeq=1', null, A);
-check('游标之后无重复消息', inboxAfter.data.items.length === 0 && inboxAfter.data.unreadCount === 0, inboxAfter.data);
+check('游标之后无重复消息', inboxAfter.data.items.length === 0 && inboxAfter.data.unreadCount === 0
+  && inboxAfter.data.receivedCount === 1, inboxAfter.data);
+const stAfterAck = await j('GET', '/api/pk/squat/state', null, A);
+check('标为已读后 unreadCount 归零但 receivedCount 保留', stAfterAck.data.me.unreadCount === 0
+  && stAfterAck.data.me.receivedCount === 1, stAfterAck.data.me);
 const ackClamp = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 99999 }, A);
 check('ACK 不能超过服务端已分配序号', ackClamp.data.ackedSeq === 1, ackClamp.data);
 const ackBad = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: -1 }, A);
@@ -191,8 +199,9 @@ await db.run(
 );
 const inboxOld = await j('GET', '/api/pk/squat/cheers/inbox?afterSeq=0&limit=50', null, A);
 const stOldCheer = await j('GET', '/api/pk/squat/state', null, A);
-check('超过 7 天的签不再出现在收件箱与未读数', inboxOld.data.items.every((it) => it.id !== 'c_old_test')
-  && stOldCheer.data.me.unreadCount === 0, { inbox: inboxOld.data.items.map((it) => it.id), unread: stOldCheer.data.me.unreadCount });
+check('超过 7 天的签不再出现在收件箱、未读数与 receivedCount', inboxOld.data.items.every((it) => it.id !== 'c_old_test')
+  && stOldCheer.data.me.unreadCount === 0 && stOldCheer.data.me.receivedCount === 1,
+  { inbox: inboxOld.data.items.map((it) => it.id), me: stOldCheer.data.me });
 await db.run("DELETE FROM pk_cheers WHERE id = 'c_old_test'");
 
 // 每日 3 次上限（同一对象）：把冷却时间拨回过去

@@ -111,6 +111,15 @@ async function unreadCountQ(q, openid, now = Date.now()) {
   return Number(row?.n || 0);
 }
 
+// 近 7 天收到的好运签总数（不受已读游标影响）：用于榜单上「签」的数量角标
+async function receivedCountQ(q, openid, now = Date.now()) {
+  const row = await q.one(
+    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND created_at >= ?',
+    [openid, now - CHEER_RETAIN_MS]
+  );
+  return Number(row?.n || 0);
+}
+
 async function cheerQuotaMap(db, senderOpenid, now) {
   const rows = await db.all(
     'SELECT target_openid, day, count, last_sent_at FROM pk_cheer_limits WHERE sender_openid = ?',
@@ -302,6 +311,7 @@ export async function state(db, openid, now = Date.now()) {
     ownRow = null;
   }
   const unread = await unreadCountQ(db, openid, now);
+  const received = await receivedCountQ(db, openid, now);
   let latestEndedSessionId = null;
   if (!ownRow) {
     const lastEnded = await db.one(
@@ -327,12 +337,14 @@ export async function state(db, openid, now = Date.now()) {
       revision: Number(ownRow.revision),
       cheerCount: Number(cnt?.n || 0),
       unreadCount: unread,
+      receivedCount: received,
     };
   } else {
     me = {
       memberId: memberId(openid),
       state: 'IDLE',
       unreadCount: unread,
+      receivedCount: received,
       latestEndedSessionId,
     };
   }
@@ -850,10 +862,12 @@ export async function inbox(db, openid, query = {}, now = Date.now()) {
     };
   });
   const unread = await unreadCountQ(db, openid, now);
+  const received = await receivedCountQ(db, openid, now);
   return {
     serverTime: now,
     ackedSeq: acked,
     unreadCount: unread,
+    receivedCount: received,
     items,
     nextSeq: items.length ? items[items.length - 1].seq : afterSeq,
     hasMore: rows.length === limit,
