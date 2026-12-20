@@ -95,6 +95,7 @@ Page({
         this._visible = false;
         this._stateMap = {};
         this._cheerMeta = {};
+        this._countMap = {};
         this._stateSeenAt = 0;
         this._serverTime = 0;
         this._inboxGen = 0;
@@ -116,6 +117,7 @@ Page({
             this.stopInboxPoll();
             this._stateMap = {};
             this._cheerMeta = {};
+            this._countMap = {};
             this.setData({
                 ready: true,
                 boardError: false,
@@ -161,57 +163,39 @@ Page({
         if (!this.data.cloudEnabled) {
             return Promise.resolve();
         }
+        if (this._loadPromise) {
+            return this._loadPromise;
+        }
         const myEpoch = squat.cleanupEpoch();
         const aborted = function () {
             return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
         };
-        return cloud.ensureToken(aborted)
-            // 榜单读的是服务端聚合数据：先把本地刚打的卡推上去，否则会显示成「今天还未打卡」
+        const p = cloud.ensureToken(aborted)
             .then(function () {
                 if (aborted()) {
                     return null;
                 }
-                return sync.syncAfterWrite().catch(function () {});
-            })
-            .then(function () {
-                if (aborted()) {
-                    return null;
-                }
+                // 先拿榜单首屏：不再等全量记录同步，避免进页转圈很久
                 return cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted });
             })
             .then(function (res) {
                 if (!res) {
                     return null;
                 }
-                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                    return null; // 清理前发出的榜单回包作废：不得写回 joined 等本机状态
+                if (aborted() || !that._visible) {
+                    return null;
                 }
-                const list = (res.list || []).map(function (u) {
-                    return Object.assign({}, u, { tierIcon: iconOf(u) });
-                });
-                const me = res.me || list.filter(function (u) { return u.isMe; })[0] || null;
-                that._boardList = list;
-                squat.setJoined(!!res.joined);
-                that.setData({
-                    ready: true,
-                    boardError: false,
-                    joined: !!res.joined,
-                    count: res.count || 0,
-                    limit: res.limit || 100,
-                    list: list,
-                    myRank: res.myRank || 0,
-                    me: me || that.data.me,
-                    meIcon: me ? iconOf(me) : that.data.meIcon,
-                });
-                that.setData({ canShare: profileReady(that.data.me) });
+                that.applyBoard(res);
                 if (res.joined) {
                     that.refreshRemind();
                     that.refreshState().catch(function () {});
                     that.startTimers();
+                    that.kickBackgroundSync(myEpoch, aborted);
                 } else {
                     that.stopTimers();
                     that._stateMap = {};
                     that._cheerMeta = {};
+                    that._countMap = {};
                     that.setData({
                         cheerOk: false,
                         cheerUnavailable: false,
@@ -232,12 +216,94 @@ Page({
                 return null;
             })
             .catch(function (err) {
-                if ((err && err.cancelled) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                if ((err && err.cancelled) || aborted()) {
+                    return;
+                }
+                if (!that._visible) {
                     return;
                 }
                 that.setData({ ready: true, boardError: true });
                 wx.showToast({ title: err.message || '加载失败', icon: 'none' });
             });
+        this._loadPromise = p;
+        const clear = function () {
+            if (that._loadPromise === p) {
+                that._loadPromise = null;
+            }
+        };
+        p.then(clear, clear);
+        return p;
+    },
+
+    applyBoard(res) {
+        const that = this;
+        const counts = this._countMap || {};
+        const list = (res.list || []).map(function (u) {
+            const count = u.isMe
+                ? Number(that.data.receivedCount || 0)
+                : Number(counts[u.memberId] || 0);
+            return Object.assign({}, u, { tierIcon: iconOf(u), cheerCount: count });
+        });
+        const me = res.me || list.filter(function (u) { return u.isMe; })[0] || null;
+        this._boardList = list;
+        squat.setJoined(!!res.joined);
+        this.setData({
+            ready: true,
+            boardError: false,
+            joined: !!res.joined,
+            count: res.count || 0,
+            limit: res.limit || 100,
+            list: list,
+            myRank: res.myRank || 0,
+            me: me || this.data.me,
+            meIcon: me ? iconOf(me) : this.data.meIcon,
+            canShare: profileReady(me || this.data.me),
+        });
+    },
+
+    // 首屏渲染后在后台补一轮同步（本地刚打的卡推上去），完成后静默刷新榜单一次修正「今天已拉」
+    kickBackgroundSync(myEpoch, aborted) {
+        const that = this;
+        const now = Date.now();
+        if (this._bgSyncAt && now - this._bgSyncAt < 12000) {
+            return;
+        }
+        this._bgSyncAt = now;
+        let task;
+        try {
+            task = sync.syncNow();
+        } catch (e) {
+            return;
+        }
+        if (!task || typeof task.then !== 'function') {
+            return;
+        }
+        task.then(function () {
+            if (aborted() || !that._visible || !that.data.joined) {
+                return;
+            }
+            that.refreshBoardQuiet(myEpoch);
+        }, function () {});
+    },
+
+    refreshBoardQuiet(myEpoch) {
+        if (this._boardQuietBusy) {
+            return;
+        }
+        this._boardQuietBusy = true;
+        const that = this;
+        const aborted = function () {
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+        };
+        cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted }).then(function (res) {
+            that._boardQuietBusy = false;
+            if (!res || aborted() || !that._visible || !that.data.joined || !res.joined) {
+                return;
+            }
+            that.applyBoard(res);
+        }, function () {
+            that._boardQuietBusy = false;
+        });
     },
 
     /* ================= 加入 / 昵称 / 提醒 / 退出 ================= */
@@ -366,6 +432,7 @@ Page({
         this.stopInboxPoll();
         this._stateMap = {};
         this._cheerMeta = {};
+        this._countMap = {};
         this._inboxGen = (this._inboxGen || 0) + 1;
         this.setData({
             cheerOk: false,
@@ -506,6 +573,7 @@ Page({
             if (!st || st.joined === false) {
                 that._stateMap = {};
                 that._cheerMeta = {};
+                that._countMap = {};
                 that.setData({ cheerOk: false, joined: false, receivedCount: 0, inboxUnread: 0 });
                 squat.setJoined(false);
                 that.stopTimers();
@@ -537,6 +605,7 @@ Page({
     degradeCheers() {
         this._stateMap = {};
         this._cheerMeta = {};
+        this._countMap = {};
         this._inboxGen = (this._inboxGen || 0) + 1;
         this.setData({
             cheerOk: false,
@@ -563,33 +632,72 @@ Page({
         const serverTime = Number(st.serverTime || now);
         const map = {};
         const meta = {};
+        const counts = {};
         (st.members || []).forEach(function (m) {
             map[m.memberId] = m;
             const nextAt = Number(m.nextCheerAt || 0) > 0
                 ? now + Math.max(0, Number(m.nextCheerAt) - serverTime)
                 : 0;
+            const received = Number(m.receivedCount || 0);
+            counts[m.memberId] = received;
             meta[m.memberId] = {
                 memberId: m.memberId,
                 nick: m.nick || '',
                 tierLevel: typeof m.tierLevel === 'number' ? m.tierLevel : -1,
                 cheersRemaining: m.cheersRemaining === undefined ? 3 : Number(m.cheersRemaining),
                 nextAtLocal: nextAt,
+                receivedCount: received,
             };
         });
         this._stateMap = map;
         this._cheerMeta = meta;
+        this._countMap = counts;
         this._stateSeenAt = now;
         this._serverTime = serverTime;
 
         const me = st.me || {};
+        const meReceived = Number(me.receivedCount !== undefined ? me.receivedCount : (this.data.receivedCount || 0));
+        if (me.memberId) {
+            counts[me.memberId] = meReceived;
+        }
         this.setData({
             cheerOk: true,
             cheerUnavailable: false,
-            receivedCount: Number(me.receivedCount !== undefined ? me.receivedCount : (this.data.receivedCount || 0)),
+            receivedCount: meReceived,
             inboxUnread: Number(me.unreadCount || 0),
         });
+        // 行尾「签」数量角标：仅变化时按路径更新，避免整表重绘
+        const patch = {};
+        let any = false;
+        (this.data.list || []).forEach(function (u, i) {
+            const want = u.isMe ? meReceived : Number(counts[u.memberId] || 0);
+            if (Number(u.cheerCount || 0) !== want) {
+                patch['list[' + i + '].cheerCount'] = want;
+                any = true;
+            }
+        });
+        if (any) {
+            this.setData(patch);
+        }
         if (this.data.cheerSheet) {
             this.refreshCheerSheet();
+        }
+    },
+
+    // 送签成功先本机 +1 更新对方「签」上的数量，随后 refreshState 以服务端为准
+    bumpCheerCount(mid) {
+        if (!mid) {
+            return;
+        }
+        const map = Object.assign({}, this._countMap || {});
+        map[mid] = Number(map[mid] || 0) + 1;
+        this._countMap = map;
+        const list = this.data.list || [];
+        const idx = list.findIndex(function (u) { return u.memberId === mid; });
+        if (idx >= 0) {
+            const patch = {};
+            patch['list[' + idx + '].cheerCount'] = map[mid];
+            this.setData(patch);
         }
     },
 
@@ -814,6 +922,7 @@ Page({
                 that._wishTimer = null;
                 that.setData({ wishFlight: { show: false, label: '', nick: '' } });
             }, 1500);
+            that.bumpCheerCount(target.memberId);
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that.setData({ cheerSending: false });

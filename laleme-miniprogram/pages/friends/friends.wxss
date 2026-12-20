@@ -506,6 +506,12 @@
     color: var(--bg-card);
 }
 
+/* 榜友的「签」：数字是 TA 近 7 天收到的好运签数 */
+.rank-sign-friend .sign-count {
+    background: var(--tint-soft);
+    color: var(--tint-strong);
+}
+
 /* ---------- 好运签选择 ---------- */
 .cheer-quota {
     margin-top: 18rpx;

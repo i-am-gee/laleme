@@ -74,7 +74,7 @@
                     <view class="sign-count" wx:if="{{receivedCount > 0}}">{{receivedCount > 99 ? '99+' : receivedCount}}</view>
                 </view>
                 <view
-                    class="rank-sign"
+                    class="rank-sign rank-sign-friend"
                     wx:if="{{cheerOk && !item.isMe}}"
                     data-mid="{{item.memberId}}"
                     catchtap="onRowCheer"
@@ -83,6 +83,7 @@
                     aria-label="给{{item.nick}}递好运签"
                 >
                     <view class="sign-tile"><text class="sign-char">签</text></view>
+                    <view class="sign-count" wx:if="{{item.cheerCount > 0}}">{{item.cheerCount > 99 ? '99+' : item.cheerCount}}</view>
                 </view>
             </view>
             <view class="rank-foot">你排在第 {{myRank}} 名 · 点榜友的「签」递好运签，点自己的「签」看收到的签</view>
@@ -113,7 +114,7 @@
             </view>
         </view>
 
-        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。当前榜友之间可互递预设好运签，收到的好运签只有自己能看。退出后立即从榜单消失，收到的好运签一并清除。</view>
+        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。当前榜友之间可互递预设好运签，签上的数字是近 7 天收到数量，赠送明细只有本人能看。退出后立即从榜单消失，收到的好运签一并清除。</view>
     </block>
 </view>
 
