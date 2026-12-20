@@ -70,7 +70,7 @@ Page({
         inboxItems: [],
         inboxHasMore: false,
         inboxCanAck: false,
-        inboxAckText: '收起',
+        inboxAckText: '已标为已读',
         inboxAckSeq: 0,
         inboxAcking: false,
         inboxUnreadHint: '',
@@ -1004,7 +1004,7 @@ Page({
             that.setData({
                 inboxLoading: false,
                 inboxError: (err && err.message) || '收件箱暂时打不开',
-                inboxAckText: '收起',
+                inboxAckText: '已标为已读',
             });
         });
     },
@@ -1050,7 +1050,7 @@ Page({
             inboxHasMore: !!(res && res.hasMore),
             inboxCanAck: canAck,
             inboxAckSeq: lastSeq,
-            inboxAckText: canAck ? '本页标为已读' : (list.length ? '已标为已读' : '收起'),
+            inboxAckText: canAck ? '本页标为已读' : '已标为已读',
             inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
             inboxUnread: unread,
             receivedCount: received,
@@ -1126,7 +1126,7 @@ Page({
             that.setData({
                 inboxAcking: false,
                 inboxCanAck: canAck,
-                inboxAckText: canAck ? '本页标为已读' : (items.length ? '已标为已读' : '收起'),
+                inboxAckText: canAck ? '本页标为已读' : '已标为已读',
                 inboxUnreadHint: canAck ? '还有新签未标读，再点一次标为已读' : '',
             });
             wx.showToast({ title: '已标为已读', icon: 'none' });
