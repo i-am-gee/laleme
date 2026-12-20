@@ -1435,8 +1435,10 @@ Page({
 
     loadInboxFirst(gen) {
         const that = this;
+        const myEpoch = squat.cleanupEpoch();
         const guard = function () {
-            return squat.hasPendingCleanup() || gen !== that._inboxGen || !that.data.inboxSheet;
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+                || gen !== that._inboxGen || !that.data.inboxSheet;
         };
         squat.fetchInbox(undefined, 50, { isCancelled: guard }).then(function (res) {
             if (guard()) {

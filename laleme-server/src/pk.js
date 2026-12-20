@@ -106,20 +106,26 @@ export async function notifyMembersOnRecord(db, pusher, openid, gen) {
 
   const me = (await profilesOf(db, [openid]))[0];
   let sent = 0;
+  let senderGone = false;
   for (const fid of others) {
     // 发起者已被注销或重建：立即停止后续派发（已发出的外部请求不可撤回，但不再新增）
-    if (!(await db.userExists(openid))) {
+    if (senderGone) {
       break;
     }
-    if (gen) {
-      const g = await db.getAccountGen(openid);
-      if (!g || g !== gen) {
-        break;
+    // 同时按字典序锁发起者与接收者：占位、实际发送（含等待 accessToken）与额度/日志结果更新都在锁内；
+    // 发起者/接收者任一注销都会排队或先行清空，注销提交后不会再发出新提醒或写回日志/额度
+    const delivered = await db.withUserLocks([openid, fid], async () => {
+      if (!(await db.userExists(openid))) {
+        senderGone = true;
+        return false;
       }
-    }
-    // 接收者维度按账号串行：占位、实际发送（含等待 accessToken）与额度/日志结果更新都在锁内，
-    // 注销要么在发送前排队并清空（跳过发送），要么等本次发送收尾后整体删除日志与额度
-    const delivered = await db.withUserLock(fid, async () => {
+      if (gen) {
+        const g = await db.getAccountGen(openid);
+        if (!g || g !== gen) {
+          senderGone = true;
+          return false;
+        }
+      }
       if (!(await db.userExists(fid))) {
         return false;
       }
@@ -131,8 +137,12 @@ export async function notifyMembersOnRecord(db, pusher, openid, gen) {
       if (quota <= 0) {
         return false;
       }
+      // 接收者必须具备有效账号世代（旧账号重新登录后获得）；缺失则本次不派发
       const receiverGen = await db.getAccountGen(fid);
-      const claimed = await db.markPushedAccount(fid, 'pk', day, receiverGen || null);
+      if (!receiverGen) {
+        return false;
+      }
+      const claimed = await db.markPushedAccount(fid, 'pk', day, receiverGen);
       if (claimed !== 'ok') {
         return false;
       }

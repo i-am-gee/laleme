@@ -157,12 +157,14 @@ function cancelledError() {
     return err;
 }
 
-function reloginThen(path, method, data, send, aborted) {
+function reloginThen(path, method, data, send, aborted, usedToken) {
     if (aborted && aborted()) {
         return Promise.reject(cancelledError());
     }
     if (!relogin) {
-        writeConfig({ token: '' });
+        if (readConfig().token === usedToken) {
+            writeConfig({ token: '' });
+        }
         relogin = new Promise(function (resolve, reject) {
             login({}, aborted).then(function () {
                 relogin = null;
@@ -188,17 +190,24 @@ function call(path, method, data, opts) {
     if (aborted && aborted()) {
         return Promise.reject(cancelledError());
     }
+    const usedToken = readConfig().token;
     const send = readConfig().mode === 'http' ? requestHttp : requestContainer;
     return send(path, method, data).catch(function (err) {
         if (!err || err.httpStatus !== 401 || path === '/api/login') {
             throw err;
         }
-        // 账号注销重建后的旧会话令牌：不得自动登录/重发；清掉失效令牌，由下一次正常操作重新登录
+        // 请求已被取消（清理代次变化）：迟到的响应不得清掉/改写令牌，也不再自动重登重发
+        if (aborted && aborted()) {
+            throw cancelledError();
+        }
+        // 账号注销重建后的旧会话令牌：不得自动登录/重发；仅当本地令牌仍是本次请求所用令牌时才清空
         if (err.serverCode === 'session_stale') {
-            writeConfig({ token: '' });
+            if (readConfig().token === usedToken) {
+                writeConfig({ token: '' });
+            }
             throw err;
         }
-        return reloginThen(path, method, data, send, aborted);
+        return reloginThen(path, method, data, send, aborted, usedToken);
     });
 }
 

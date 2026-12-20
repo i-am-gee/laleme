@@ -476,6 +476,72 @@ export async function openDb() {
     };
   };
 
+  // 登录：同一事务内建档/更新资料并取得（或创建）账号世代；注销交错时不会留下孤立世代行
+  base.loginAccount = async function loginAccount(openid, patch = {}) {
+    return base.tx(async (q) => {
+      const now = Date.now();
+      const nick0 = patch.nick || null;
+      const avatar0 = patch.avatar || null;
+      const settings0 = JSON.stringify(patch.settings || {});
+      if (base.driver === 'mysql') {
+        await q.run(
+          'INSERT IGNORE INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [openid, nick0, avatar0, settings0, now, now]
+        );
+      } else {
+        await q.run(
+          'INSERT OR IGNORE INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [openid, nick0, avatar0, settings0, now, now]
+        );
+      }
+      const existing = base.driver === 'mysql'
+        ? await q.one('SELECT * FROM users WHERE openid = ? FOR UPDATE', [openid])
+        : await q.one('SELECT * FROM users WHERE openid = ?', [openid]);
+      if (!existing) {
+        const err = new Error('账号不存在');
+        err.status = 500;
+        throw err;
+      }
+      let nick = existing.nick;
+      let avatar = existing.avatar;
+      let settings = existing.settings;
+      let changed = false;
+      if (patch.nick !== undefined && patch.nick !== '' && patch.nick !== null && patch.nick !== existing.nick) {
+        nick = patch.nick;
+        changed = true;
+      }
+      if (patch.avatar !== undefined && patch.avatar !== existing.avatar) {
+        avatar = patch.avatar;
+        changed = true;
+      }
+      if (patch.settings !== undefined) {
+        settings = JSON.stringify(patch.settings);
+        changed = true;
+      }
+      if (changed) {
+        await q.run('UPDATE users SET nick = ?, avatar = ?, settings = ?, updated_at = ? WHERE openid = ?', [nick, avatar, settings, now, openid]);
+      }
+      let authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+      if (!authRow) {
+        const gen = randomUUID();
+        if (base.driver === 'mysql') {
+          await q.run('INSERT IGNORE INTO user_auth (openid, gen) VALUES (?, ?)', [openid, gen]);
+        } else {
+          await q.run('INSERT OR IGNORE INTO user_auth (openid, gen) VALUES (?, ?)', [openid, gen]);
+        }
+        authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+      }
+      let settingsObj = settings;
+      if (typeof settings === 'string') {
+        try { settingsObj = JSON.parse(settings || '{}'); } catch (e) { settingsObj = {}; }
+      }
+      return {
+        profile: { openid, nick, avatar, settings: settingsObj },
+        gen: String(authRow.gen),
+      };
+    });
+  };
+
   // 幂等写入（事务内实现）：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜
   // 序号由独立的用户级计数器分配（事务内完成），不随记录物理删除回退，也不受客户端时钟影响
   async function ensureRecordIn(q, openid, rec) {
@@ -634,6 +700,18 @@ export async function openDb() {
       }
     });
     return next;
+  };
+
+  // 同时锁多个账号：按账号字典序依次加锁，避免交叉派发时形成锁环
+  base.withUserLocks = function withUserLocks(keys, fn) {
+    const list = Array.from(new Set((keys || []).filter(Boolean))).sort();
+    const run = (i) => {
+      if (i >= list.length) {
+        return Promise.resolve().then(fn);
+      }
+      return base.withUserLock(list[i], () => run(i + 1));
+    };
+    return run(0);
   };
 
   // 推送日志占位与注销串行：锁 users 行后校验账号世代/存在性再写 push_logs，注销后不会再写回日志
