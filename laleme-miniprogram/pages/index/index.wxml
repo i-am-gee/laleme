@@ -210,10 +210,14 @@
     <view class="si-dot d5"></view>
     <view class="si-dot d6"></view>
 
+    <!-- 拉了么平面图标作为背景水印，融入暖色底，不再单独悬在顶部 -->
+    <image class="si-mark" src="/assets/brand/app-mark.png" mode="aspectFit" />
+
     <view class="si-stage" catchtap="noopSignIntro">
         <view class="si-brand">
-            <image class="si-brand-icon" src="/assets/brand/app-icon.png" mode="aspectFill" />
+            <view class="si-brand-line"></view>
             <text class="si-brand-name">拉了么</text>
+            <view class="si-brand-line"></view>
         </view>
 
         <view class="si-hero">
