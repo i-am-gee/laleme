@@ -41,7 +41,8 @@ let pass = 0, fail = 0;
 const check = (n, c, x) => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ ' + n, x === undefined ? '' : JSON.stringify(x)); } };
 
 try {
-  const { server } = await import('../src/index.js');
+  const { server, db } = await import('../src/index.js');
+  await db.upsertUser('u_old', {});
   await new Promise((r) => server.listen(3196, r));
   const base = 'http://127.0.0.1:3196';
   const H = { 'content-type': 'application/json', 'x-debug-openid': 'u_old' };

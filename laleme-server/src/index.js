@@ -486,17 +486,28 @@ async function handle(req, res) {
       fail(res, 400, 'too_many', '单次最多 200 条');
       return;
     }
-    const accepted = [];
     const rejected = [];
+    const recs = [];
     for (const raw of list) {
       const rec = normalizeRecord(raw);
       if (!rec) {
         rejected.push(raw?.clientId || null);
         continue;
       }
-      await db.ensureRecord(openid, rec);
-      accepted.push(rec.clientId);
+      recs.push(rec);
     }
+    if (recs.length) {
+      try {
+        await db.syncPushBatch(openid, recs);
+      } catch (err) {
+        if (err && err.code === 'account_deleted') {
+          fail(res, 403, 'account_deleted', err.message);
+          return;
+        }
+        throw err;
+      }
+    }
+    const accepted = recs.map((rec) => rec.clientId);
     if (body.clientId) {
       await db.touchDevice(openid, String(body.clientId).slice(0, 64));
     }

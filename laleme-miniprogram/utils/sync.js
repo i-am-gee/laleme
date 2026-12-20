@@ -61,7 +61,30 @@ function toRemote(rec) {
 
 /* ------------------------------ 推送 ------------------------------ */
 
-function pushAll() {
+// 清理任务代次：退出/关云/注销开始后，在途同步必须停止发后续批次并丢弃旧结果
+function cleanupGen() {
+    try {
+        return require('./squat.js').cleanupEpoch();
+    } catch (e) {
+        return 0;
+    }
+}
+
+function cleanupAborted(gen) {
+    return cleanupPending() || cleanupGen() !== gen;
+}
+
+function abortError() {
+    const err = new Error('清理任务进行中，同步已中止');
+    err.cleanupAborted = true;
+    return err;
+}
+
+function pushAll(gen) {
+    const myGen = gen === undefined ? cleanupGen() : gen;
+    if (cleanupAborted(myGen)) {
+        return Promise.reject(abortError());
+    }
     const records = readRecords().map(toRemote);
     const tombs = readTombstones().map(function (t) {
         return { clientId: t.id, ts: t.updatedAt, durationMin: 1, updatedAt: t.updatedAt, deleted: true };
@@ -79,7 +102,20 @@ function pushAll() {
     let pushed = 0;
     return chunks.reduce(function (chain, chunk) {
         return chain.then(function () {
-            return cloud.call('/api/sync/push', 'POST', { records: chunk }).then(function (res) {
+            // 每个批次发出前都复核代次：清理开始后不再发下一批
+            if (cleanupAborted(myGen)) {
+                throw abortError();
+            }
+            return cloud.call('/api/sync/push', 'POST', { records: chunk }).catch(function (err) {
+                // 账号已注销：旧客户端/旧批次被服务端拒绝，按中止处理
+                if (err && err.serverCode === 'account_deleted') {
+                    throw abortError();
+                }
+                throw err;
+            }).then(function (res) {
+                if (cleanupAborted(myGen)) {
+                    throw abortError();
+                }
                 pushed += (res.accepted || []).length;
                 // 只清「本次快照里上传过的墓碑」：按 (id, updatedAt) 同时匹配。
                 // 否则请求在途期间新产生的同名墓碑（用户刚删除）会被这次普通记录的 accepted 误清。
@@ -173,7 +209,11 @@ function mergeRemote(rows) {
     return { added: added, updated: updated, removed: removed, total: merged.length };
 }
 
-function pullAll() {
+function pullAll(gen) {
+    const myGen = gen === undefined ? cleanupGen() : gen;
+    if (cleanupAborted(myGen)) {
+        return Promise.reject(abortError());
+    }
     const cfg = cloud.readConfig();
     // 新协议：服务端分配的变更序号 (seqCursor, seqCursorId)，和客户端时钟无关
     let seqCursor = cfg.seqCursor || 0;
@@ -212,10 +252,16 @@ function pullAll() {
     }
 
     function stepSeq() {
+        if (cleanupAborted(myGen)) {
+            return Promise.reject(abortError());
+        }
         const url = '/api/sync/pull?sinceSeq=' + seqCursor
             + '&sinceSeqId=' + encodeURIComponent(seqCursorId)
             + '&limit=' + BATCH;
         return cloud.call(url, 'GET').then(function (res) {
+            if (cleanupAborted(myGen)) {
+                throw abortError();
+            }
             // 服务端还不认识 sinceSeq（旧版服务端）：改走 since/cursor 分页。
             // 已收的行作废重来，避免把旧协议下「按 since=0 拉的第一页」混进来。
             if (res.seqCursor === undefined) {
@@ -239,10 +285,16 @@ function pullAll() {
     }
 
     function stepLegacy() {
+        if (cleanupAborted(myGen)) {
+            return Promise.reject(abortError());
+        }
         const url = '/api/sync/pull?since=' + legacyCursor
             + '&sinceId=' + encodeURIComponent(legacyCursorId)
             + '&limit=' + BATCH;
         return cloud.call(url, 'GET').then(function (res) {
+            if (cleanupAborted(myGen)) {
+                throw abortError();
+            }
             const prevSeq = legacyCursor;
             const prevId = String(legacyCursorId);
             if (typeof res.cursor === 'number') legacyCursor = res.cursor;
@@ -258,6 +310,9 @@ function pullAll() {
     }
 
     return stepSeq().then(function () {
+        if (cleanupAborted(myGen)) {
+            throw abortError();
+        }
         const stat = mergeRemote(rows);
         const patch = { lastSync: Date.now() };
         if (mode === 'seq') {
@@ -299,15 +354,25 @@ function syncNow() {
     if (running) {
         return running;
     }
-    running = pushAll()
+    const myGen = cleanupGen();
+    running = pushAll(myGen)
         .then(function () {
-            return pullAll();
+            if (cleanupAborted(myGen)) {
+                throw abortError();
+            }
+            return pullAll(myGen);
         })
         .then(function (stat) {
             running = null;
+            if (cleanupAborted(myGen)) {
+                return { skipped: true, reason: 'cleanup_pending' };
+            }
             return stat;
         }, function (err) {
             running = null;
+            if ((err && err.cleanupAborted) || cleanupAborted(myGen)) {
+                return { skipped: true, reason: 'cleanup_pending' };
+            }
             throw err;
         });
     return running;

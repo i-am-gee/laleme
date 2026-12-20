@@ -391,6 +391,10 @@ export async function start(db, openid, body = {}, now = Date.now()) {
         [openid, requestId]
       );
       if (existingReq) {
+        if (!sessionRetained(existingReq, now)) {
+          // 超过保留期的旧请求编号不能重放旧场次元数据
+          throw httpError(410, 'session_expired', '开蹲请求已过期，请重新开蹲');
+        }
         return startResult(existingReq, await unreadCountQ(q, openid, now), now);
       }
       const active = await rowForUpdate(
@@ -426,7 +430,10 @@ export async function start(db, openid, body = {}, now = Date.now()) {
       [openid, requestId]
     );
     if (existingReq) {
-      return startResult(existingReq, await unreadCountQ(db, openid), now);
+      if (!sessionRetained(existingReq, now)) {
+        throw httpError(410, 'session_expired', '开蹲请求已过期，请重新开蹲');
+      }
+      return startResult(existingReq, await unreadCountQ(db, openid, now), now);
     }
     const active = await db.one(
       'SELECT * FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',

@@ -7,7 +7,8 @@ process.env.NODE_ENV = 'test';
 process.env.PORT = '3198';
 process.env.TOKEN_SECRET = 'test-secret-not-for-prod';
 
-const { server } = await import('../src/index.js');
+const { server, db } = await import('../src/index.js');
+await db.upsertUser('u_aux', {});
 
 await new Promise((r) => server.listen(3198, r));
 const base = 'http://127.0.0.1:3198';
