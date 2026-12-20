@@ -1,8 +1,11 @@
-// 一起蹲（在线拉屎）+ 祈愿加油：客户端状态、请求封装与全局轮询。
-// 在线状态/祈愿走独立实时接口，不混入记录同步；健康记录仍走本地 record-store + syncAfterWrite。
+// 一起蹲（顺气池）+ 好运签：客户端状态、请求封装与全局心跳。
+// 在线状态/好运签走独立实时接口，不混入记录同步；健康记录仍走本地 record-store + syncAfterWrite。
+// 设计约定：
+//   - 一起蹲不计入普通 timer.js 计时，只用本人会话时间戳；
+//   - 收件箱不自动标读，只有用户明确点「本页标为已读」才提交 ack；
+//   - 退榜 / 关闭云同步 / 注销都先走服务端清理，再清本机状态，弱网留可重试任务。
 
 const cloud = require('./cloud.js');
-const timer = require('./timer.js');
 const haptics = require('./haptics.js');
 
 const SESSION_KEY = 'laleme_squat';
@@ -11,6 +14,10 @@ const ACK_KEY = 'laleme_squat_ack';
 const CONSENT_KEY = 'laleme_squat_consent';
 const JOINED_KEY = 'laleme_pk_joined';
 const SAVED_PREFIX = 'laleme_squat_saved_';
+const REC_PREFIX = 'laleme_squat_rec_';
+const PENDING_LEAVE_KEY = 'laleme_squat_pending_leave';
+const PENDING_START_KEY = 'laleme_squat_pending_start';
+const PENDING_CHEER_KEY = 'laleme_squat_pending_cheer';
 
 const CHEER_OPTIONS = [
     { code: 'FLOW', label: '一泻千里', tag: '畅通上上签' },
@@ -29,6 +36,10 @@ function pad2(n) {
 
 function genRequestId() {
     return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+function genRecordId() {
+    return 'q' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
 function cheerLabel(code) {
@@ -114,6 +125,46 @@ function markSummaryShown(summary) {
     }
 }
 
+function isSummaryShown(sessionId) {
+    return !!(sessionId && wx.getStorageSync(SAVED_PREFIX + 'shown_' + sessionId));
+}
+
+function markSummaryClosed(sessionId) {
+    if (sessionId) {
+        wx.setStorageSync(SAVED_PREFIX + 'closed_' + sessionId, 1);
+        wx.setStorageSync(SAVED_PREFIX + 'shown_' + sessionId, 1);
+    }
+}
+
+function isSummaryClosed(sessionId) {
+    return !!(sessionId && (wx.getStorageSync(SAVED_PREFIX + 'closed_' + sessionId)
+        || wx.getStorageSync(SAVED_PREFIX + 'shown_' + sessionId)));
+}
+
+// 求当前公开会话立即续一次租约（失租后的「恢复公开」）
+function heartbeatNow() {
+    const s = readSession();
+    if (!s || s.visibility !== 'PUBLIC' || s.ending) {
+        return Promise.resolve(null);
+    }
+    return cloud.call('/api/pk/squat/heartbeat', 'POST', {
+        sessionId: s.sessionId,
+        revision: s.revision,
+    }).then(function (res) {
+        if (res && res.active === false) {
+            return handleExpired();
+        }
+        const cur = readSession();
+        if (res && cur && cur.sessionId === s.sessionId && cur.visibility === 'PUBLIC') {
+            cur.leaseUntil = Number(res.leaseUntil || cur.leaseUntil || 0);
+            cur.leaseRemainMs = leaseRemain(cur.leaseUntil, res.serverTime);
+            cur.leaseSeenAt = Date.now();
+            writeSession(cur);
+        }
+        return res;
+    });
+}
+
 function markSaved(sessionId, recordId) {
     if (sessionId) {
         wx.setStorageSync(SAVED_PREFIX + sessionId, recordId || 1);
@@ -122,6 +173,21 @@ function markSaved(sessionId, recordId) {
 
 function isSaved(sessionId) {
     return !!(sessionId && wx.getStorageSync(SAVED_PREFIX + sessionId));
+}
+
+// 为一起蹲小结预留独立的随机记录 ID（不把场次 ID 写进记录或云同步载荷）
+function recordIdForSession(sessionId) {
+    if (!sessionId) {
+        return '';
+    }
+    const key = REC_PREFIX + sessionId;
+    const cur = wx.getStorageSync(key);
+    if (cur && typeof cur === 'string') {
+        return cur;
+    }
+    const id = genRecordId();
+    wx.setStorageSync(key, id);
+    return id;
 }
 
 function consumeConsent() {
@@ -146,35 +212,50 @@ function getState() {
     return cloud.call('/api/pk/squat/state', 'GET');
 }
 
+function leaseRemain(leaseUntil, serverTime) {
+    const end = Number(leaseUntil || 0);
+    if (!end) {
+        return 0;
+    }
+    const st = Number(serverTime || 0) || Date.now();
+    return Math.max(0, end - st);
+}
+
 function adoptFromResponse(res) {
     const visibility = res.visibility || (res.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
+    const now = Date.now();
     const session = {
         sessionId: res.sessionId,
         startedAt: Number(res.startedAt),
         expiresAt: Number(res.expiresAt),
         visibility: visibility,
         revision: Number(res.revision || 1),
+        leaseUntil: visibility === 'PUBLIC' ? Number(res.leaseUntil || 0) : 0,
+        leaseRemainMs: visibility === 'PUBLIC' ? leaseRemain(res.leaseUntil, res.serverTime) : 0,
+        leaseSeenAt: now,
     };
     writeSession(session);
-    timer.adopt(session.startedAt);
     startWatchers();
     return res;
 }
 
-function adoptFromMe(me) {
+function adoptFromMe(me, serverTime) {
     if (!me || !me.sessionId) {
         return null;
     }
     const visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
+    const now = Date.now();
     const session = {
         sessionId: me.sessionId,
         startedAt: Number(me.startedAt),
         expiresAt: Number(me.expiresAt),
         visibility: visibility,
         revision: Number(me.revision || 1),
+        leaseUntil: visibility === 'PUBLIC' ? Number(me.leaseUntil || 0) : 0,
+        leaseRemainMs: visibility === 'PUBLIC' ? leaseRemain(me.leaseUntil, serverTime) : 0,
+        leaseSeenAt: now,
     };
     writeSession(session);
-    timer.adopt(session.startedAt);
     startWatchers();
     return {
         sessionId: session.sessionId,
@@ -182,33 +263,59 @@ function adoptFromMe(me) {
         visibility: visibility,
         startedAt: session.startedAt,
         expiresAt: session.expiresAt,
+        leaseUntil: session.leaseUntil,
         revision: session.revision,
         unreadCount: me.unreadCount || 0,
     };
 }
 
-// 开蹲：网络失败重试若服务端其实已建场（session_active），自动接管已有场次而不是报错
+// 公开图形剩余有效期的本地时间戳（0 表示无租约）；用服务端下发的租约剩余时长 + 本机经过时间
+function leaseEndsAt(session) {
+    if (!session || session.visibility !== 'PUBLIC') {
+        return 0;
+    }
+    if (typeof session.leaseRemainMs === 'number' && session.leaseSeenAt) {
+        return Number(session.leaseSeenAt) + Number(session.leaseRemainMs);
+    }
+    return Number(session.leaseUntil || 0);
+}
+
+// 开蹲：弱网重试复用原 requestId；若服务端已有有效场次（session_active）自动接管
 function start(visibility) {
+    const vis = visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC';
+    let pending = wx.getStorageSync(PENDING_START_KEY);
+    if (!pending || typeof pending !== 'object' || pending.visibility !== vis
+        || !pending.requestId || Date.now() - Number(pending.at || 0) > 120000) {
+        pending = { requestId: genRequestId(), visibility: vis, at: Date.now() };
+        wx.setStorageSync(PENDING_START_KEY, pending);
+    }
+    const requestId = pending.requestId;
     return cloud.call('/api/pk/squat/start', 'POST', {
-        requestId: genRequestId(),
-        visibility: visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC',
+        requestId: requestId,
+        visibility: vis,
     }).then(function (res) {
+        wx.removeStorageSync(PENDING_START_KEY);
         if (res && res.state === 'ENDED') {
             return res;
         }
         return adoptFromResponse(res);
     }).catch(function (err) {
         if (err && err.serverCode === 'session_active') {
+            wx.removeStorageSync(PENDING_START_KEY);
             return getState().then(function (st) {
                 const me = st && st.me;
                 if (st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
-                    const adopted = adoptFromMe(me);
+                    const adopted = adoptFromMe(me, st.serverTime);
                     if (adopted) {
                         return adopted;
                     }
                 }
                 throw err;
             });
+        }
+        if (err && err.fromServer) {
+            // 服务端明确拒绝（非网络超时）：该编号已无复用意义
+            wx.removeStorageSync(PENDING_START_KEY);
         }
         throw err;
     });
@@ -219,27 +326,36 @@ function setVisibility(visibility) {
     if (!s) {
         return Promise.reject(new Error('当前没有在蹲'));
     }
+    const target = visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC';
+    // 切隐身前先停止续租意图，等待服务端确认
     return cloud.call('/api/pk/squat/visibility', 'POST', {
         sessionId: s.sessionId,
-        visibility: visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC',
+        visibility: target,
         expectedRevision: s.revision,
         requestId: genRequestId(),
     }).then(function (res) {
         s.visibility = res.visibility;
         s.revision = Number(res.revision || s.revision);
+        s.leaseUntil = res.visibility === 'PUBLIC' ? Number(res.leaseUntil || 0) : 0;
+        s.leaseRemainMs = res.visibility === 'PUBLIC' ? leaseRemain(res.leaseUntil, res.serverTime) : 0;
+        s.leaseSeenAt = Date.now();
         writeSession(s);
         if (s.visibility === 'PUBLIC') {
             startWatchers();
+            scheduleHeartbeat(200);
+        } else {
+            scheduleHeartbeat(20000);
         }
         return res;
     });
 }
 
-function localFallbackSummary(s, durationSec) {
+function localFallbackSummary(s, durationSec, endReason) {
     const sec = Math.max(0, Math.min(3600, Number(durationSec) || 0));
     return {
         sessionId: s.sessionId,
         state: 'ENDED',
+        endReason: endReason || 'MANUAL',
         endedAt: Number(s.endedAt || Date.now()),
         durationSec: sec,
         durationMin: Math.max(1, Math.min(60, Math.round(sec / 60))),
@@ -264,7 +380,7 @@ function endCurrent() {
     s.endedAt = endedAt;
     s.durationSec = durationSec;
     writeSession(s);
-    timer.stop();
+    stopHeartbeat();
     return cloud.call('/api/pk/squat/end', 'POST', {
         sessionId: s.sessionId,
         requestId: requestId,
@@ -272,15 +388,13 @@ function endCurrent() {
         elapsedSec: durationSec,
     }).then(function (sum) {
         clearSession();
-        stopHeartbeat();
         storeSummary(sum);
         return sum;
     }).catch(function (err) {
-        const local = localFallbackSummary(s, durationSec);
+        const local = localFallbackSummary(s, durationSec, 'MANUAL');
         local.retryRequestId = requestId;
         storeSummary(local);
         clearSession();
-        stopHeartbeat();
         err.pendingSummary = local;
         throw err;
     });
@@ -298,7 +412,7 @@ function handleExpired() {
     const endedAt = Math.min(now, Number(s.expiresAt) || now);
     const durationSec = Math.max(0, Math.min(3600, Math.floor((endedAt - Number(s.startedAt || now)) / 1000)));
     const requestId = genRequestId();
-    timer.stop();
+    stopHeartbeat();
     handlingExpired = cloud.call('/api/pk/squat/end', 'POST', {
         sessionId: s.sessionId,
         requestId: requestId,
@@ -306,75 +420,207 @@ function handleExpired() {
         elapsedSec: durationSec,
     }).then(function (sum) {
         clearSession();
-        stopHeartbeat();
         storeSummary(sum);
         handlingExpired = null;
         return sum;
     }).catch(function () {
-        const local = localFallbackSummary(Object.assign({}, s, { endedAt: endedAt }), durationSec);
+        const local = localFallbackSummary(Object.assign({}, s, { endedAt: endedAt }), durationSec, 'EXPIRED');
         local.retryRequestId = requestId;
         storeSummary(local);
         clearSession();
-        stopHeartbeat();
         handlingExpired = null;
         return local;
     });
     return handlingExpired;
 }
 
-// 关闭云同步 / 退出前强制收尾：停止心跳并尽量撤销服务端公开状态
-function shutdownForCloudOff() {
-    const s = readSession();
-    stopWatchers();
-    if (!s) {
-        return Promise.resolve(null);
-    }
-    const now = Date.now();
-    const endedAt = Math.min(now, Number(s.expiresAt) || now);
-    const durationSec = Math.max(0, Math.min(3600, Math.floor((endedAt - Number(s.startedAt || now)) / 1000)));
-    timer.stop();
-    clearSession();
-    return cloud.call('/api/pk/squat/end', 'POST', {
-        sessionId: s.sessionId,
-        requestId: genRequestId(),
-        reason: 'MANUAL',
-        elapsedSec: durationSec,
-    }).then(function (sum) {
-        storeSummary(sum);
-        return sum;
-    }).catch(function () {
-        const local = localFallbackSummary(Object.assign({}, s, { endedAt: endedAt }), durationSec);
-        storeSummary(local);
-        return local;
-    });
-}
-
+// 好运签：网络超时保留原编号，同对象同签重试复用；换对象或换签生成新编号
 function sendCheer(targetMemberId, code) {
+    let pending = wx.getStorageSync(PENDING_CHEER_KEY);
+    let requestId;
+    if (pending && typeof pending === 'object' && pending.targetMemberId === targetMemberId
+        && pending.code === code && pending.requestId && Date.now() - Number(pending.at || 0) < 10 * 60 * 1000) {
+        requestId = pending.requestId;
+    } else {
+        requestId = genRequestId();
+        wx.setStorageSync(PENDING_CHEER_KEY, {
+            requestId: requestId,
+            targetMemberId: targetMemberId,
+            code: code,
+            at: Date.now(),
+        });
+    }
     return cloud.call('/api/pk/squat/cheers/send', 'POST', {
-        requestId: genRequestId(),
+        requestId: requestId,
         targetMemberId: targetMemberId,
         code: code,
+    }).then(function (res) {
+        wx.removeStorageSync(PENDING_CHEER_KEY);
+        return res;
+    }).catch(function (err) {
+        // 服务端明确答复（含 409/429）都不再自动复用此编号；仅网络类失败保留
+        if (err && err.fromServer) {
+            wx.removeStorageSync(PENDING_CHEER_KEY);
+        }
+        throw err;
     });
 }
 
-/* ---------------- 全局轮询：心跳 + 收件箱 + 待确认结束重试 ---------------- */
+function fetchInbox(afterSeq, limit) {
+    const lim = Math.max(1, Math.min(50, Number(limit) || 20));
+    let qs = '?limit=' + lim;
+    if (afterSeq !== undefined && afterSeq !== null && afterSeq !== '') {
+        qs = '?afterSeq=' + (Number(afterSeq) || 0) + '&limit=' + lim;
+    }
+    return cloud.call('/api/pk/squat/cheers/inbox' + qs, 'GET');
+}
+
+// 用户明确确认「本页标为已读」才提交
+function ackInbox(throughSeq) {
+    const seq = Number(throughSeq) || 0;
+    if (seq <= 0) {
+        return Promise.resolve(null);
+    }
+    return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: seq })
+        .then(function (ar) {
+            if (ar && typeof ar.ackedSeq === 'number') {
+                const prev = Number(wx.getStorageSync(ACK_KEY) || 0);
+                wx.setStorageSync(ACK_KEY, Math.max(prev, ar.ackedSeq));
+            }
+            return ar;
+        });
+}
+
+function readAck() {
+    return Number(wx.getStorageSync(ACK_KEY) || 0);
+}
+
+/* ---------------- 退榜 / 关闭云同步 / 待确认清理 ---------------- */
+
+let cleanupListener = null;
+let notifyCleanupListener = null;
+
+function setCleanupListener(fn) {
+    cleanupListener = fn || null;
+}
+
+function notifyCleanupListenerImpl(kind) {
+    if (cleanupListener) {
+        try { cleanupListener(kind); } catch (e) { /* ignore */ }
+    }
+}
+notifyCleanupListener = notifyCleanupListenerImpl;
+
+function listSquatKeys() {
+    let keys = [];
+    try {
+        const info = wx.getStorageInfoSync();
+        keys = (info && info.keys) || [];
+    } catch (e) {
+        keys = [];
+    }
+    return keys.filter(function (k) {
+        return k.indexOf('laleme_squat') === 0 || k === JOINED_KEY;
+    });
+}
+
+// 服务端清理确认后调用：只清本机一起蹲相关缓存，不动健康记录与云端记录副本
+function purgeLocalSquat() {
+    clearPendingMarkersOnly();
+    listSquatKeys().forEach(function (k) {
+        try { wx.removeStorageSync(k); } catch (e) { /* ignore */ }
+    });
+    setJoined(false);
+    stopWatchers();
+    if (handlingExpired) {
+        handlingExpired = null;
+    }
+}
+
+function clearPendingMarkersOnly() {
+    wx.removeStorageSync(PENDING_START_KEY);
+    wx.removeStorageSync(PENDING_CHEER_KEY);
+}
+
+function leaveServer() {
+    return cloud.call('/api/pk/leave', 'POST', {});
+}
+
+// 退出 PK 榜（服务端确认后清本机状态；弱网留下待确认清理任务）
+function leavePk() {
+    const kind = 'leave';
+    wx.setStorageSync(PENDING_LEAVE_KEY, kind);
+    stopWatchers();
+    stopHeartbeat();
+    return leaveServer().then(function () {
+        wx.removeStorageSync(PENDING_LEAVE_KEY);
+        purgeLocalSquat();
+        return true;
+    });
+}
+
+// 关闭云同步：先走退榜清理（服务端确认），再关闭本机云同步
+function leaveForCloudOff() {
+    const kind = 'cloud_off';
+    wx.setStorageSync(PENDING_LEAVE_KEY, kind);
+    stopWatchers();
+    stopHeartbeat();
+    return leaveServer().then(function () {
+        wx.removeStorageSync(PENDING_LEAVE_KEY);
+        purgeLocalSquat();
+        return finishCloudOff();
+    });
+}
+
+function finishCloudOff() {
+    let sync;
+    try {
+        sync = require('./sync.js');
+    } catch (e) {
+        return Promise.resolve();
+    }
+    return sync.disable();
+}
+
+function hasPendingCleanup() {
+    return !!wx.getStorageSync(PENDING_LEAVE_KEY);
+}
+
+function retryPendingCleanup() {
+    const kind = wx.getStorageSync(PENDING_LEAVE_KEY);
+    if (!kind) {
+        return Promise.resolve(false);
+    }
+    const cfg = cloud.readConfig();
+    if (!cfg.enabled || !cfg.token) {
+        return Promise.resolve(false);
+    }
+    return leaveServer().then(function () {
+        wx.removeStorageSync(PENDING_LEAVE_KEY);
+        purgeLocalSquat();
+        if (kind === 'cloud_off') {
+            return finishCloudOff().then(function () {
+                notifyCleanupListener('cloud_off');
+                return true;
+            });
+        }
+        notifyCleanupListener('leave');
+        return true;
+    }).catch(function () {
+        return false;
+    });
+}
+
+/* ---------------- 全局心跳：只为本人公开会话续租 + 待确认结束重试 ---------------- */
 
 let hbTimer = null;
-let inboxTimer = null;
-let inboxBusy = false;
-let inboxFail = 0;
 let handlingExpired = null;
 let watchersOn = false;
 let summaryListener = null;
-let cheerListener = null;
 let appVisible = true;
 
 function setSummaryListener(fn) {
     summaryListener = fn || null;
-}
-
-function setCheerListener(fn) {
-    cheerListener = fn || null;
 }
 
 function canPoll() {
@@ -391,6 +637,7 @@ function canPoll() {
 function scheduleHeartbeat(delay) {
     if (hbTimer) {
         clearTimeout(hbTimer);
+        hbTimer = null;
     }
     if (!watchersOn) {
         return;
@@ -398,7 +645,7 @@ function scheduleHeartbeat(delay) {
     hbTimer = setTimeout(function () {
         hbTimer = null;
         const s = readSession();
-        if (!s || s.visibility !== 'PUBLIC' || !canPoll()) {
+        if (!s || s.ending || s.visibility !== 'PUBLIC' || !canPoll() || hasPendingCleanup()) {
             scheduleHeartbeat(20000);
             return;
         }
@@ -409,6 +656,15 @@ function scheduleHeartbeat(delay) {
             if (res && res.active === false) {
                 return handleExpired();
             }
+            if (res && res.active === true && !res.hidden) {
+                const cur = readSession();
+                if (cur && cur.sessionId === s.sessionId && cur.visibility === 'PUBLIC') {
+                    cur.leaseUntil = Number(res.leaseUntil || cur.leaseUntil || 0);
+                    cur.leaseRemainMs = leaseRemain(cur.leaseUntil, res.serverTime);
+                    cur.leaseSeenAt = Date.now();
+                    writeSession(cur);
+                }
+            }
             return null;
         }).catch(function () {}).then(function () {
             scheduleHeartbeat(20000);
@@ -416,97 +672,11 @@ function scheduleHeartbeat(delay) {
     }, delay === undefined ? 20000 : delay);
 }
 
-function effectiveDelay(base, err) {
-    if (err && err.httpStatus === 429 && err.retryAfterSec) {
-        return Math.max(base, Number(err.retryAfterSec) * 1000 + 500);
+function stopHeartbeat() {
+    if (hbTimer) {
+        clearTimeout(hbTimer);
+        hbTimer = null;
     }
-    if (!err) {
-        return base;
-    }
-    const pow = Math.pow(2, Math.min(4, inboxFail));
-    return Math.min(60000, base * pow);
-}
-
-function showCheerToast(items) {
-    if (!items || !items.length) {
-        return;
-    }
-    let text;
-    if (items.length === 1) {
-        const it = items[0];
-        text = (it.nick || '拉友') + ' 递来好运签：' + cheerLabel(it.code);
-    } else {
-        text = '叮！收到 ' + items.length + ' 张好运签';
-    }
-    haptics.light();
-    wx.showToast({ title: text, icon: 'none', duration: 2300 });
-    if (cheerListener) {
-        try {
-            cheerListener(items);
-        } catch (e) { /* ignore */ }
-    }
-}
-
-function scheduleInbox(delay) {
-    if (inboxTimer) {
-        clearTimeout(inboxTimer);
-    }
-    if (!watchersOn) {
-        return;
-    }
-    const base = activeLocal() ? 3500 : 20000;
-    inboxTimer = setTimeout(function () {
-        inboxTimer = null;
-        if (!canPoll()) {
-            scheduleInbox(base);
-            return;
-        }
-        if (!activeLocal() && !isJoinedLocal()) {
-            scheduleInbox(base);
-            return;
-        }
-        if (inboxBusy) {
-            scheduleInbox(base);
-            return;
-        }
-        inboxBusy = true;
-        const after = Number(wx.getStorageSync(ACK_KEY) || 0);
-        cloud.call('/api/pk/squat/cheers/inbox?afterSeq=' + after + '&limit=20', 'GET')
-            .then(function (res) {
-                inboxFail = 0;
-                const items = (res && res.items) || [];
-                if (items.length) {
-                    const lastSeq = Number(res.nextSeq || items[items.length - 1].seq || after);
-                    showCheerToast(items);
-                    return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: lastSeq })
-                        .then(function (ar) {
-                            if (ar && typeof ar.ackedSeq === 'number') {
-                                wx.setStorageSync(ACK_KEY, ar.ackedSeq);
-                            }
-                        }).catch(function () {});
-                }
-                if (res && res.unreadCount === 0 && typeof res.ackedSeq === 'number') {
-                    wx.setStorageSync(ACK_KEY, Math.max(after, res.ackedSeq));
-                }
-                return null;
-            })
-            .catch(function (err) {
-                inboxFail += 1;
-                if (err && err.httpStatus === 403) {
-                    wx.setStorageSync(JOINED_KEY, 0);
-                }
-                scheduleInbox(effectiveDelay(base, err));
-                return Promise.reject(err);
-            })
-            .then(function () {
-                inboxBusy = false;
-                if (inboxTimer === null) {
-                    scheduleInbox(activeLocal() ? 3500 : 20000);
-                }
-            }, function () {
-                inboxBusy = false;
-            });
-    }, delay === undefined ? base : delay);
 }
 
 function retryPendingEnd() {
@@ -514,7 +684,7 @@ function retryPendingEnd() {
     if (!sum || !sum.pendingEnd || !sum.sessionId) {
         return Promise.resolve(null);
     }
-    if (!canPoll()) {
+    if (!canPoll() || hasPendingCleanup()) {
         return Promise.resolve(null);
     }
     return cloud.call('/api/pk/squat/end', 'POST', {
@@ -533,23 +703,9 @@ function retryPendingEnd() {
     });
 }
 
-function stopHeartbeat() {
-    if (hbTimer) {
-        clearTimeout(hbTimer);
-        hbTimer = null;
-    }
-}
-
 function clearLocalSession() {
     clearSession();
-    timer.stop();
     stopHeartbeat();
-}
-
-// 退出 PK 榜后服务端已结束场次并清掉祈愿，本机同步清掉在线会话
-function dropSessionOnLeave() {
-    clearLocalSession();
-    stopWatchers();
 }
 
 function startWatchers() {
@@ -559,41 +715,71 @@ function startWatchers() {
     watchersOn = true;
     appVisible = true;
     scheduleHeartbeat(20000);
-    scheduleInbox(activeLocal() ? 3500 : 20000);
 }
 
 function stopWatchers() {
     watchersOn = false;
     stopHeartbeat();
-    if (inboxTimer) {
-        clearTimeout(inboxTimer);
-        inboxTimer = null;
-    }
 }
 
-// App 回到前台：立刻心跳一次，恢复轮询，并补交断网时的待确认下线
+// App 回到前台：优先补办退出/关云待确认清理；其次续租、恢复轮询、补交待确认结束
 function onAppShow() {
     appVisible = true;
     if (!wx.getStorageSync('laleme_privacy_agreed')) {
         return;
     }
     const cfg = cloud.readConfig();
-    if (cfg.enabled && cfg.token) {
-        startWatchers();
-        const s = readSession();
-        if (s && s.visibility === 'PUBLIC') {
-            cloud.call('/api/pk/squat/heartbeat', 'POST', {
-                sessionId: s.sessionId,
-                revision: s.revision,
-            }).then(function (res) {
-                if (res && res.active === false) {
-                    return handleExpired();
-                }
-                return null;
-            }).catch(function () {});
-        }
-        retryPendingEnd();
+    if (!cfg.enabled || !cfg.token) {
+        return;
     }
+    if (hasPendingCleanup()) {
+        retryPendingCleanup().then(function (done) {
+            if (done) {
+                // 清理完成后才允许恢复会话恢复逻辑
+                resumeAfterCleanup();
+            }
+        });
+        return;
+    }
+    resumeAfterCleanup();
+}
+
+function resumeAfterCleanup() {
+    const cfg = cloud.readConfig();
+    if (!cfg.enabled || !cfg.token) {
+        return;
+    }
+    const s = readSession();
+    if (s && !s.ending && Number(s.expiresAt || 0) <= Date.now()) {
+        handleExpired().then(function (sum) {
+            if (summaryListener) {
+                try { summaryListener(sum); } catch (e) { /* ignore */ }
+            }
+        }).catch(function () {});
+    }
+    startWatchers();
+    const cur = readSession();
+    if (cur && cur.visibility === 'PUBLIC' && !cur.ending) {
+        cloud.call('/api/pk/squat/heartbeat', 'POST', {
+            sessionId: cur.sessionId,
+            revision: cur.revision,
+        }).then(function (res) {
+            if (res && res.active === false) {
+                return handleExpired();
+            }
+            if (res && res.active === true && !res.hidden) {
+                const s2 = readSession();
+                if (s2 && s2.sessionId === cur.sessionId && s2.visibility === 'PUBLIC') {
+                    s2.leaseUntil = Number(res.leaseUntil || s2.leaseUntil || 0);
+                    s2.leaseRemainMs = leaseRemain(s2.leaseUntil, res.serverTime);
+                    s2.leaseSeenAt = Date.now();
+                    writeSession(s2);
+                }
+            }
+            return null;
+        }).catch(function () {});
+    }
+    retryPendingEnd();
 }
 
 // App 进入后台：暂停轮询（心跳停，公开租约自然在 60 秒内过期，不长期暴露在线）
@@ -612,11 +798,18 @@ module.exports = {
     activeLocal: activeLocal,
     elapsedSec: elapsedSec,
     elapsedText: elapsedText,
+    leaseEndsAt: leaseEndsAt,
     readPendingSummary: readPendingSummary,
     clearSummary: clearSummary,
     markSummaryShown: markSummaryShown,
+    isSummaryShown: isSummaryShown,
+    markSummaryClosed: markSummaryClosed,
+    isSummaryClosed: isSummaryClosed,
+    cacheSummary: storeSummary,
+    heartbeatNow: heartbeatNow,
     markSaved: markSaved,
     isSaved: isSaved,
+    recordIdForSession: recordIdForSession,
     consumeConsent: consumeConsent,
     markConsent: markConsent,
     setJoined: setJoined,
@@ -626,9 +819,15 @@ module.exports = {
     setVisibility: setVisibility,
     endCurrent: endCurrent,
     handleExpired: handleExpired,
-    shutdownForCloudOff: shutdownForCloudOff,
-    dropSessionOnLeave: dropSessionOnLeave,
+    leavePk: leavePk,
+    leaveForCloudOff: leaveForCloudOff,
+    hasPendingCleanup: hasPendingCleanup,
+    retryPendingCleanup: retryPendingCleanup,
+    purgeLocalSquat: purgeLocalSquat,
     sendCheer: sendCheer,
+    fetchInbox: fetchInbox,
+    ackInbox: ackInbox,
+    readAck: readAck,
     adoptFromMe: adoptFromMe,
     retryPendingEnd: retryPendingEnd,
     startWatchers: startWatchers,
@@ -636,5 +835,6 @@ module.exports = {
     onAppShow: onAppShow,
     onAppHide: onAppHide,
     setSummaryListener: setSummaryListener,
-    setCheerListener: setCheerListener,
+    setCleanupListener: setCleanupListener,
+    clearLocalSession: clearLocalSession,
 };

@@ -683,11 +683,6 @@ Page({
         wx.navigateTo({ url: '/pages/privacy/privacy' });
     },
 
-    goSquat() {
-        haptics.tap();
-        wx.navigateTo({ url: '/pages/squat/squat' });
-    },
-
     /* ---- 其他 ---- */
     // 挑战横幅不再只是「看着」，直接把人送进 PK 榜；落地后自动弹出加入确认
     goPkFromChallenge() {

@@ -34,6 +34,23 @@ Page({
 
     onLoad() {
         this.setData({ navTop: getNavTop() });
+        const that = this;
+        try {
+            require('../../utils/squat.js').setCleanupListener(function () {
+                that.refreshCloudStatus();
+                that.syncIfNeeded();
+            });
+        } catch (e) {
+            // 忽略
+        }
+    },
+
+    onUnload() {
+        try {
+            require('../../utils/squat.js').setCleanupListener(null);
+        } catch (e) {
+            // 忽略
+        }
     },
 
     onShow() {
@@ -123,43 +140,34 @@ Page({
         const on = e.detail.value;
         if (!on) {
             const squat = require('../../utils/squat.js');
-            const doDisable = function () {
-                return squat.shutdownForCloudOff().catch(function () {})
-                    .then(function () {
-                        squat.stopWatchers();
-                        return sync.disable();
-                    });
-            };
-            if (squat.hasLocalSession()) {
-                wx.showModal({
-                    title: '关闭云同步',
-                    content: '关闭云同步后，将结束本次一起蹲，并暂停祈愿收发。你的 PK 榜身份和本机记录会保留。',
-                    confirmText: '关闭',
-                    cancelText: '再想想',
-                    success(res) {
-                        if (!res.confirm) {
-                            that.setData({ cloudOn: true });
-                            return;
-                        }
-                        wx.showLoading({ title: '正在关闭' });
-                        doDisable().then(function () {
-                            wx.hideLoading();
-                            haptics.tap();
-                            that.refreshCloudStatus();
-                            wx.showToast({ title: '已关闭云同步', icon: 'none' });
-                        }).catch(function () {
-                            wx.hideLoading();
-                            that.setData({ cloudOn: true });
-                            wx.showToast({ title: '关闭失败，请重试', icon: 'none' });
+            // 关闭云同步 = 先退出 PK 榜并清理在线与好运签，再关闭本机同步
+            wx.showModal({
+                title: '关闭云同步',
+                content: '关闭后将同时退出 PK 榜，并结束本次一起蹲、清除在线状态与好运签。本机记录和已上传的记录副本会保留，重新开启后可再次加入 PK 榜。',
+                confirmText: '关闭',
+                cancelText: '再想想',
+                success(res) {
+                    if (!res.confirm) {
+                        that.setData({ cloudOn: true });
+                        return;
+                    }
+                    wx.showLoading({ title: '正在关闭' });
+                    squat.leaveForCloudOff().then(function () {
+                        wx.hideLoading();
+                        haptics.tap();
+                        that.refreshCloudStatus();
+                        wx.showToast({ title: '已关闭云同步', icon: 'none' });
+                    }).catch(function (err) {
+                        wx.hideLoading();
+                        that.refreshCloudStatus();
+                        const pending = squat.hasPendingCleanup();
+                        wx.showToast({
+                            title: pending ? '关闭待确认，联网后自动完成' : ((err && err.fromServer && err.message) || '关闭失败，请重试'),
+                            icon: 'none',
+                            duration: 2400,
                         });
-                    },
-                });
-                return;
-            }
-            doDisable().then(function () {
-                haptics.tap();
-                that.refreshCloudStatus();
-                wx.showToast({ title: '已关闭云同步', icon: 'none' });
+                    });
+                },
             });
             return;
         }
