@@ -154,6 +154,13 @@ const stC = await j('GET', '/api/pk/squat/state', null, C);
 check('state 与收件箱返回近 7 天收到好运签总数 receivedCount', stC.status === 200
   && stC.data.me.receivedCount === 1 && stC.data.me.unreadCount === 1
   && inboxC.data.receivedCount === 1, { me: stC.data.me, inbox: inboxC.data.receivedCount });
+const aMidForCount = board.data.list.find((u) => u.id === A).memberId;
+const bMidForCount = board.data.list.find((u) => u.id === B).memberId;
+const aMemberInStC = stC.data.members.find((m) => m.memberId === aMidForCount);
+const bMemberInStC = stC.data.members.find((m) => m.memberId === bMidForCount);
+check('成员列表中每人带 receivedCount（送签后对方签上可见数量）', !!aMemberInStC && aMemberInStC.receivedCount === 1
+  && !!bMemberInStC && bMemberInStC.receivedCount === 0,
+  { a: aMemberInStC && aMemberInStC.receivedCount, b: bMemberInStC && bMemberInStC.receivedCount });
 
 // 同请求编号并发发送：只插一条、只扣一份额度
 const concReq = rid('conc');

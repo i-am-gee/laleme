@@ -259,6 +259,17 @@ export async function state(db, openid, now = Date.now()) {
     `SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid IN (${marks}) AND created_at >= ?`,
     [...ids, startOfToday(now)]
   );
+  // 每位成员近 7 天收到的好运签总数：榜单行尾「签」的数量角标（明细仍只有本人可读）
+  const receivedRows = await db.all(
+    `SELECT receiver_openid, COUNT(*) AS n FROM pk_cheers
+     WHERE receiver_openid IN (${marks}) AND created_at >= ?
+     GROUP BY receiver_openid`,
+    [...ids, now - CHEER_RETAIN_MS]
+  );
+  const receivedMap = new Map();
+  receivedRows.forEach((r) => {
+    receivedMap.set(String(r.receiver_openid), Number(r.n || 0));
+  });
   const members = ids.map((id) => {
     const q = quotas.get(id) || { remaining: MAX_CHEERS_PER_DAY, nextAt: 0 };
     const base = {
@@ -266,6 +277,7 @@ export async function state(db, openid, now = Date.now()) {
       state: 'IDLE',
       cheersRemaining: q.remaining,
       nextCheerAt: q.nextAt,
+      receivedCount: receivedMap.get(id) || 0,
     };
     const extra = extraProfiles.get(id);
     if (extra) {
