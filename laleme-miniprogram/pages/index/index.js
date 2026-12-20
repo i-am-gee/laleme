@@ -12,7 +12,14 @@ const CONFETTI_COLORS = ['#f0997b', '#97c459', '#85b7eb', '#ed93b1', '#fac775', 
 // 分享致谢走金色系，和「闪闪发光」的文案对上
 const THANKS_COLORS = ['#f3d18a', '#e9cb80', '#ffd980', '#c9a04e', '#f6e3b0', '#f0997b'];
 
-const SIGN_INTRO_KEY = 'laleme_sign_intro_v1';
+// 好运签开屏：每天首次进入展示一次（按日期存标记，跨天自然失效；升级展示内容时换 key 即可重新触达）
+const SIGN_INTRO_KEY = 'laleme_sign_intro_day_v2';
+function signIntroDay() {
+    const d = new Date();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+}
 
 const PRIVACY_SUMMARY = [
     '1. 你的打卡记录仅保存在本机（本地存储），不上传、不收集任何个人信息。',
@@ -155,7 +162,7 @@ Page({
                 return;
             }
             that.maybeShowSignIntro();
-        }, 800);
+        }, 500);
         // 回到前台时把抽屉里的计时补上（切后台期间也计入）
         const form = this.selectComponent('#recordForm');
         if (form) {
@@ -557,16 +564,17 @@ Page({
         }
     },
 
-    // 好运签开屏：每台设备只看一次
+    // 好运签开屏：每天首次进入展示一次
     maybeShowSignIntro() {
         if (this.data.showSignIntro) {
             return;
         }
+        const today = signIntroDay();
         try {
-            if (wx.getStorageSync(SIGN_INTRO_KEY)) {
+            if (wx.getStorageSync(SIGN_INTRO_KEY) === today) {
                 return;
             }
-            wx.setStorageSync(SIGN_INTRO_KEY, Date.now());
+            wx.setStorageSync(SIGN_INTRO_KEY, today);
         } catch (e) {
             // 存储不可用时本次照常展示，不阻断
         }
