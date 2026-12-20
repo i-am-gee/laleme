@@ -344,15 +344,14 @@ async function handle(req, res) {
     const openid = ALLOW_DEBUG_AUTH && code.startsWith('debug:')
       ? code.slice(6)
       : await exchangeCode(code);
-    let profile = await db.upsertUser(openid, {
+    // 建档/更新资料与账号世代在同一事务内完成（注销交错不会留下孤立世代；只使用已持久化的世代签发令牌）
+    const account = await db.loginAccount(openid, {
       nick: body.nick,
       avatar: body.avatar,
       settings: body.settings,
     });
-    // 账号世代：服务端独立存表并在同一事务内创建/复用（注销重建生成新世代；多设备登录共享同一世代）
-    const gen = await db.ensureAccountGen(openid);
     const count = await db.countRecords(openid);
-    send(res, 200, { token: signToken(openid, gen), profile, recordCount: count });
+    send(res, 200, { token: signToken(openid, account.gen), profile: account.profile, recordCount: count });
     return;
   }
 

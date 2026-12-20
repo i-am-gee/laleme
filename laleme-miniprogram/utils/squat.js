@@ -749,30 +749,37 @@ function advanceTask() {
         rerunRequested = true;
         return advancing;
     }
-    // 每一轮都以「本轮开始前的任务身份」为准；续跑在同一微任务内消费并释放 advancing，
-    // 不留「最后一次检查 rerun 之后、清空 advancing 之前」的窗口。
-    const step = function () {
-        const before = readTask();
+    // 按任务身份推进：同级重复触发时若任务已完成并移除，直接保留本轮成功结果，不再空跑一轮；
+    // 更高优先级任务替换（cur 存在且为新任务）则在本轮内继续推进新任务；释放 advancing 与检查
+    // rerunRequested 在同一个同步片段内完成，不留窗口。
+    const step = function (task) {
         return advanceTaskInner().then(function (v) {
+            const cur = readTask();
             if (rerunRequested) {
                 rerunRequested = false;
-                return step();
+                if (!cur) {
+                    // 任务已被本轮完成移除：同级重复触发不再空跑，返回本轮结果（有任务且已清空=成功）
+                    advancing = null;
+                    return !!task;
+                }
+                // 出现了新任务/更高优先级任务：继续推进它，结果以新任务为准
+                return step(cur);
             }
-            const after = readTask();
-            // 任务已被完成并移除 → 成功；仍存在 → 以本轮结果为准（不把旧任务的成功算到新任务上）
-            const ok = !after ? !!before : !!v;
+            const ok = !cur ? !!task : !!v;
             advancing = null;
             return ok;
         }, function () {
-            if (rerunRequested) {
+            const cur = readTask();
+            if (rerunRequested && cur) {
                 rerunRequested = false;
-                return step();
+                return step(cur);
             }
+            rerunRequested = false;
             advancing = null;
             return false;
         });
     };
-    advancing = step();
+    advancing = step(readTask());
     return advancing;
 }
 
