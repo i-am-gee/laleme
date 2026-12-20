@@ -442,3 +442,915 @@
     color: var(--label-3);
     padding: 12rpx 0;
 }
+
+/* ============================================================
+   顺气池（PK 榜内嵌 · 一起蹲与好运签）
+   图形为主：圆岛 = 榜友，圆环 = 公开在线，签形 = 社交动作
+   ============================================================ */
+.pool-card {
+    padding: var(--sp-3) var(--sp-3) 18rpx;
+}
+
+.pool-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.pool-title-wrap {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+}
+
+.pool-title {
+    font-size: var(--t-subhead);
+    font-weight: 600;
+    color: var(--label);
+    letter-spacing: 1rpx;
+}
+
+.pool-sub {
+    margin-left: 14rpx;
+    font-size: var(--t-caption2);
+    color: var(--label-3);
+}
+
+.pool-star {
+    width: 28rpx;
+    height: 28rpx;
+    margin-left: 8rpx;
+    align-self: center;
+}
+
+/* 信封：固定 88rpx 热区，不抢焦点 */
+.pool-env {
+    position: relative;
+    flex: none;
+    width: 88rpx;
+    height: 72rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.pool-env-hover {
+    opacity: 0.6;
+}
+
+.env-body {
+    position: relative;
+    width: 48rpx;
+    height: 34rpx;
+    border: 3rpx solid var(--tint);
+    border-radius: 8rpx;
+    background: var(--tint-soft);
+    box-sizing: border-box;
+}
+
+.env-flap {
+    position: absolute;
+    left: 50%;
+    top: -3rpx;
+    width: 26rpx;
+    height: 26rpx;
+    border-right: 3rpx solid var(--tint);
+    border-bottom: 3rpx solid var(--tint);
+    background: var(--tint-soft);
+    transform: translate(-50%, -52%) rotate(45deg);
+    border-radius: 0 0 6rpx 0;
+    box-sizing: border-box;
+}
+
+.pool-unread {
+    position: absolute;
+    top: 2rpx;
+    right: 0;
+    min-width: 30rpx;
+    height: 30rpx;
+    padding: 0 6rpx;
+    border-radius: var(--r-full);
+    background: var(--red);
+    color: var(--bg-card);
+    font-size: var(--t-caption2);
+    font-weight: 600;
+    line-height: 30rpx;
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.pool-tip {
+    padding: 28rpx 0 20rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+.pool-stage {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    margin-top: 14rpx;
+    min-height: 150rpx;
+}
+
+/* ---------- 我的圆岛 ---------- */
+.pool-mine {
+    flex: none;
+    width: 152rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.island {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.island-mine {
+    width: 116rpx;
+    height: 116rpx;
+}
+
+.island-sm {
+    width: 76rpx;
+    height: 76rpx;
+}
+
+.island-ring {
+    position: absolute;
+    left: -8rpx;
+    right: -8rpx;
+    top: -8rpx;
+    bottom: -8rpx;
+    border-radius: 50%;
+    border: 4rpx solid var(--fill-2);
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.island-disc {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--fill-1);
+    border: 2rpx solid var(--sep);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.island-tier {
+    width: 46rpx;
+    height: 46rpx;
+}
+
+.mine-tier {
+    width: 74rpx;
+    height: 74rpx;
+}
+
+.island-plus {
+    font-size: 56rpx;
+    font-weight: 300;
+    line-height: 1;
+    color: var(--tint);
+    margin-top: -6rpx;
+}
+
+.island-hover {
+    opacity: 0.82;
+}
+
+/* 公开正在蹲：实线波纹环 + 热气 */
+.island.active .island-ring {
+    border-color: var(--tint);
+    animation: poolPulse 1.8s ease-in-out infinite;
+}
+
+.island.active .island-disc {
+    background: var(--tint-soft);
+    border-color: var(--tint-fill);
+}
+
+/* 刚结束：断开的静态余波 */
+.island.recent .island-ring {
+    border-color: var(--tint-soft);
+    border-left-color: transparent;
+    border-bottom-color: transparent;
+    transform: rotate(-24deg);
+}
+
+/* 隐身：虚线环 + 闭眼线 */
+.island.hidden .island-ring {
+    border: 3rpx dashed var(--fill-3);
+}
+
+.island.hidden .island-disc {
+    opacity: 0.62;
+}
+
+.island.hidden .island-ring::after {
+    content: '';
+    position: absolute;
+    left: 30%;
+    right: 30%;
+    top: 50%;
+    height: 4rpx;
+    margin-top: -2rpx;
+    border-radius: 4rpx;
+    background: var(--label-3);
+}
+
+/* 公开失租：虚线环 */
+.island.paused .island-ring {
+    border: 4rpx dashed var(--tint-fill);
+}
+
+.island.paused .island-disc {
+    opacity: 0.66;
+}
+
+.island.ending .island-ring {
+    border-color: var(--tint-fill);
+    border-top-color: var(--tint);
+    animation: poolSpin 1s linear infinite;
+}
+
+.island-steam {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -16rpx;
+    display: flex;
+    justify-content: center;
+    gap: 8rpx;
+    pointer-events: none;
+    z-index: 3;
+}
+
+.steam {
+    font-size: var(--t-caption2);
+    line-height: 1;
+    color: var(--tint);
+    opacity: 0;
+    animation: steamRise 2.2s ease-in-out infinite;
+}
+
+.steam.s2 {
+    animation-delay: 0.7s;
+}
+
+.steam.s3 {
+    animation-delay: 1.4s;
+}
+
+.island-check {
+    position: absolute;
+    right: -6rpx;
+    bottom: -4rpx;
+    width: 32rpx;
+    height: 32rpx;
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--bg-card);
+    font-size: 20rpx;
+    font-weight: 600;
+    line-height: 32rpx;
+    text-align: center;
+    z-index: 4;
+}
+
+.pool-label {
+    max-width: 140rpx;
+    margin-top: 10rpx;
+    font-size: var(--t-caption2);
+    color: var(--label-2);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mine-label {
+    font-weight: 600;
+    color: var(--label);
+}
+
+.pool-status {
+    margin-top: 2rpx;
+    font-size: 20rpx;
+    line-height: 1.4;
+    color: var(--label-3);
+    white-space: nowrap;
+}
+
+.pool-status.active {
+    color: var(--tint-strong);
+    font-weight: 600;
+}
+
+.pool-status.recent {
+    color: var(--label-2);
+}
+
+.pool-status.hidden {
+    color: var(--label-2);
+}
+
+.pool-status.paused {
+    color: var(--orange);
+}
+
+.pool-summary-chip {
+    margin-top: 8rpx;
+    padding: 4rpx 16rpx;
+    border-radius: var(--r-full);
+    background: var(--tint-fill);
+    color: var(--tint-strong);
+    font-size: var(--t-caption2);
+    font-weight: 600;
+}
+
+.own-ctrls {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8rpx;
+    margin-top: 10rpx;
+}
+
+.own-ctrl {
+    padding: 6rpx 20rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--label-2);
+    font-size: var(--t-caption2);
+    white-space: nowrap;
+}
+
+.own-ctrl.danger {
+    color: var(--red);
+}
+
+/* ---------- 榜友圆岛 ---------- */
+.pool-others {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+}
+
+.pool-others.is-row {
+    justify-content: space-around;
+    padding-top: 8rpx;
+}
+
+.pool-others.is-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 14rpx;
+    padding-top: 4rpx;
+}
+
+.pool-friend {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.pool-others.is-row .pool-friend {
+    width: 24%;
+}
+
+.pool-others.is-grid .pool-friend {
+    width: 100%;
+}
+
+.pool-empty-others {
+    flex: 1;
+    min-height: 96rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+    text-align: center;
+    padding: 0 var(--sp-2);
+}
+
+.pool-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    margin-top: 10rpx;
+    min-height: 56rpx;
+}
+
+.pool-quote {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pool-toggle,
+.pool-next,
+.pool-retry {
+    flex: none;
+    padding: 8rpx 20rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--tint-strong);
+    font-size: var(--t-caption);
+    font-weight: 600;
+}
+
+/* ---------- 榜单行尾签形入口 ---------- */
+.rank-sign {
+    flex: none;
+    width: 88rpx;
+    height: 88rpx;
+    margin: -20rpx -14rpx -20rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.rank-sign-hover {
+    opacity: 0.6;
+}
+
+.sign-tile {
+    width: 46rpx;
+    height: 54rpx;
+    border-radius: 8rpx;
+    background: var(--fill-1);
+    border: 2rpx solid var(--sep);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: rotate(-8deg);
+    box-sizing: border-box;
+}
+
+.sign-char {
+    font-size: var(--t-caption);
+    font-weight: 600;
+    color: var(--tint-strong);
+    transform: rotate(8deg);
+}
+
+/* ---------- 开蹲方式 / 自己管理 ---------- */
+.sq-opt {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    margin-top: 20rpx;
+    padding: 22rpx var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+}
+
+.sq-opt-hover {
+    opacity: 0.78;
+}
+
+.sq-opt-icon {
+    position: relative;
+    flex: none;
+    width: 72rpx;
+    height: 72rpx;
+}
+
+.opt-ring {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 50%;
+    border: 4rpx solid var(--tint);
+    box-sizing: border-box;
+}
+
+.opt-ring.dashed {
+    border: 4rpx dashed var(--fill-3);
+}
+
+.opt-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 18rpx;
+    height: 18rpx;
+    margin: -9rpx 0 0 -9rpx;
+    border-radius: 50%;
+    background: var(--tint);
+}
+
+.opt-line {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 32rpx;
+    height: 4rpx;
+    margin: -2rpx 0 0 -16rpx;
+    border-radius: 4rpx;
+    background: var(--label-3);
+}
+
+.sq-opt-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.sq-opt-title {
+    font-size: var(--t-subhead);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.sq-opt-desc {
+    margin-top: 4rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.sq-warn {
+    margin-top: 16rpx;
+    padding: 14rpx 18rpx;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    color: var(--orange);
+    font-size: var(--t-caption);
+    line-height: 1.6;
+}
+
+.sheet-btn.ghost {
+    background: var(--fill-1);
+    color: var(--tint-strong);
+    box-shadow: none;
+}
+
+/* ---------- 好运签选择 ---------- */
+.cheer-quota {
+    margin-top: 18rpx;
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--tint-strong);
+}
+
+.cheer-quota.off {
+    color: var(--label-3);
+    font-weight: 400;
+}
+
+.cheer-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14rpx;
+    margin-top: 16rpx;
+}
+
+.cheer-tile {
+    width: calc((100% - 28rpx) / 3);
+    box-sizing: border-box;
+    padding: 18rpx 10rpx;
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    border: 2rpx solid transparent;
+    text-align: center;
+    transition: transform 0.2s var(--ease-spring), background 0.15s ease;
+}
+
+.cheer-tile.on {
+    background: var(--tint-soft);
+    border-color: var(--tint);
+    transform: translateY(-4rpx);
+}
+
+.cheer-tile-hover {
+    opacity: 0.78;
+}
+
+.cheer-tag {
+    font-size: var(--t-caption2);
+    color: var(--label-3);
+}
+
+.cheer-label {
+    margin-top: 6rpx;
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.cheer-tile.on .cheer-tag,
+.cheer-tile.on .cheer-label {
+    color: var(--tint-strong);
+}
+
+.cheer-note {
+    margin-top: 16rpx;
+    text-align: center;
+    font-size: var(--t-caption2);
+    color: var(--label-3);
+}
+
+/* ---------- 好运签收件箱 ---------- */
+.inbox-sheet {
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.inbox-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.inbox-head .sheet-desc {
+    margin-top: 6rpx;
+}
+
+.inbox-close {
+    flex: none;
+    padding: 8rpx 22rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    font-size: var(--t-caption);
+    color: var(--label-2);
+}
+
+.inbox-hint {
+    margin-top: 12rpx;
+    padding: 10rpx 16rpx;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    font-size: var(--t-caption);
+    color: var(--tint-strong);
+}
+
+.inbox-list {
+    margin-top: 12rpx;
+    max-height: 46vh;
+}
+
+.inbox-item {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+    padding: 18rpx 0;
+    border-bottom: 1rpx solid var(--sep);
+}
+
+.inbox-tier {
+    flex: none;
+    width: 56rpx;
+    height: 56rpx;
+}
+
+.inbox-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.inbox-title {
+    font-size: var(--t-subhead);
+    color: var(--label);
+}
+
+.inbox-sub {
+    margin-top: 4rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.inbox-back {
+    flex: none;
+    padding: 12rpx 24rpx;
+    border-radius: var(--r-full);
+    background: var(--tint-soft);
+    color: var(--tint-strong);
+    font-size: var(--t-caption);
+    font-weight: 600;
+}
+
+.inbox-empty {
+    padding: 48rpx 0;
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+    line-height: 1.7;
+}
+
+.inbox-retry {
+    margin-top: 12rpx;
+    color: var(--tint-strong);
+    font-weight: 600;
+}
+
+.inbox-loading {
+    padding: 36rpx 0;
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+.inbox-more {
+    padding: 22rpx 0;
+    text-align: center;
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--tint-strong);
+}
+
+/* ---------- 收工小结 ---------- */
+.sum-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.sum-head-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.sum-tag {
+    flex: none;
+    padding: 6rpx 18rpx;
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.sum-pending {
+    margin-top: 16rpx;
+    padding: 14rpx 18rpx;
+    border-radius: var(--r-sm);
+    background: var(--fill-1);
+    font-size: var(--t-caption);
+    color: var(--orange);
+}
+
+.sum-wall {
+    margin-top: 20rpx;
+    max-height: 30vh;
+    overflow-y: auto;
+}
+
+.sum-wall-title {
+    margin-bottom: 8rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+    letter-spacing: 1rpx;
+}
+
+.sum-wall-row {
+    display: flex;
+    align-items: center;
+    gap: 12rpx;
+    padding: 10rpx 0;
+    border-bottom: 1rpx solid var(--sep);
+}
+
+.sum-wall-icon {
+    flex: none;
+    width: 40rpx;
+    height: 40rpx;
+}
+
+.sum-wall-nick {
+    width: 150rpx;
+    flex: none;
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sum-wall-label {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--t-footnote);
+    font-weight: 600;
+    color: var(--tint-strong);
+}
+
+.sum-empty {
+    margin-top: 26rpx;
+    text-align: center;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+/* ---------- 好运签飞出反馈 ---------- */
+.wish-flight {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 26%;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 80;
+}
+
+.wish-flight-card {
+    padding: 24rpx 44rpx;
+    border-radius: var(--r-lg);
+    background: var(--bg-card);
+    box-shadow: 0 16rpx 48rpx var(--fill-2);
+    text-align: center;
+    animation: wishPop 0.45s var(--ease-spring), wishOut 0.4s ease 1.1s forwards;
+}
+
+.wish-flight-tag {
+    font-size: var(--t-caption);
+    color: var(--tint-strong);
+    letter-spacing: 2rpx;
+}
+
+.wish-flight-label {
+    margin-top: 8rpx;
+    font-size: var(--t-title3);
+    font-weight: 600;
+    color: var(--label);
+}
+
+.wish-flight-to {
+    margin-top: 4rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-3);
+}
+
+@keyframes poolPulse {
+    0%, 100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+    50% {
+        transform: scale(1.07);
+        opacity: 0.5;
+    }
+}
+
+@keyframes poolSpin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes steamRise {
+    0% {
+        transform: translateY(4rpx) scale(0.8);
+        opacity: 0;
+    }
+    40% {
+        opacity: 0.75;
+    }
+    100% {
+        transform: translateY(-18rpx) scale(1.1);
+        opacity: 0;
+    }
+}
+
+@keyframes wishPop {
+    from {
+        transform: translateY(30rpx) scale(0.8);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0) scale(1);
+        opacity: 1;
+    }
+}
+
+@keyframes wishOut {
+    to {
+        transform: translateY(-24rpx);
+        opacity: 0;
+    }
+}

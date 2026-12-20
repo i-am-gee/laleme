@@ -916,7 +916,11 @@ Component({
                 return;
             }
 
-            store.create(payload).then(function (res) {
+            // 一起蹲小结：同场预留同一随机记录 ID，覆盖双击、取消重试与「写入后、回执前」崩溃
+            const forcedId = this._sourceId
+                ? require('../../utils/squat.js').recordIdForSession(this._sourceId)
+                : '';
+            store.create(payload, forcedId).then(function (res) {
                 that._saving = false;
                 if (res.error) {
                     wx.showToast({ title: res.error.message || '保存失败', icon: 'none' });

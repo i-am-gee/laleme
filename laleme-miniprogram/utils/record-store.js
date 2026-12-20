@@ -34,15 +34,24 @@ function createRecordStore() {
             });
         },
 
-        create(payload) {
+        create(payload, forcedId) {
             return safely(function () {
                 const row = toRow(payload);
                 if (!hasWritableFields(row)) {
                     return { data: null, error: INVALID_PAYLOAD_ERROR };
                 }
+                const items = readRecords();
+                // 一起蹲小结预分配记录 ID：同一场重试/崩溃恢复复用同一 ID，至多落一条
+                const fid = typeof forcedId === 'string' && forcedId.trim() ? forcedId.trim() : '';
+                if (fid) {
+                    const existed = items.filter(function (it) { return it.id === fid; })[0];
+                    if (existed) {
+                        return { data: existed, error: null };
+                    }
+                }
                 const now = Date.now();
                 const item = {
-                    id: createItemId(now),
+                    id: fid || createItemId(now),
                     timestamp: row.timestamp,
                     durationMin: row.durationMin,
                     bristol: row.bristol === undefined ? null : row.bristol,
@@ -54,7 +63,6 @@ function createRecordStore() {
                     createdAt: now,
                     updatedAt: now,
                 };
-                const items = readRecords();
                 items.unshift(item);
                 writeRecords(items);
                 return { data: item, error: null };

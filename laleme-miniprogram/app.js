@@ -29,6 +29,17 @@ App({
                 }
             });
         }
+        // 旧版本曾让一起蹲借用普通计时存储：起点与已存蹲会话一致时只清掉这个旧挂钩，
+        // 普通计时与自动收尾保持原行为
+        try {
+            const squat = require('./utils/squat.js');
+            const ss = squat.readSession();
+            if (ss && timer.running() && timer.startAt() === Number(ss.startedAt)) {
+                timer.stop();
+            }
+        } catch (e) {
+            // 忽略
+        }
         // 冷启动先结算一次，避免带着一个过期计时进来
         this.settleExpiredTimer();
         // 预热订阅模板 ID：点击弹窗时必须是同步调用，ID 得提前在手
@@ -114,20 +125,10 @@ App({
         });
     },
 
-    // 计时超过上限（1 小时）视为忘了结束：一起蹲按「不自动生成健康记录」处理；
-    // 普通计时仍沿用旧规则收尾成一条记录
+    // 普通计时超过上限（1 小时）视为忘了结束：自动收尾成一条记录（原行为）
     settleExpiredTimer() {
         if (!timer.expired()) {
             return false;
-        }
-        try {
-            const squat = require('./utils/squat.js');
-            if (squat.hasLocalSession()) {
-                squat.handleExpired();
-                return true;
-            }
-        } catch (e) {
-            // 忽略，按普通计时处理
         }
         const durationMin = timer.MAX_MIN;
         timer.stop();

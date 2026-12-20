@@ -16,12 +16,32 @@ const TIER_ICON_BY_LEVEL = [
     '/assets/rank/king.png',
 ];
 
+const CHEER_TAG = {};
+squat.CHEER_OPTIONS.forEach(function (o) { CHEER_TAG[o.code] = o.tag; });
+
+function pad2(n) {
+    return n < 10 ? '0' + n : '' + n;
+}
+
+function shortNick(nick) {
+    const s = String(nick || '拉友');
+    return s.length > 4 ? s.slice(0, 4) + '…' : s;
+}
+
+function cheerOptionsOf(selected) {
+    return squat.CHEER_OPTIONS.map(function (o) {
+        return { code: o.code, label: o.label, tag: o.tag, selected: o.code === selected };
+    });
+}
+
 Page({
     data: {
         xmas: false,
         navTop: 72,
         ready: false,
         boardError: false,
+        cloudOff: false,
+        cloudEnabled: true,
         joined: false,
         count: 0,
         limit: 100,
@@ -37,28 +57,145 @@ Page({
         sheetAvatar: '',
         sheetNick: '',
         sheetReady: false,
+
+        /* ---------- 顺气池 ---------- */
+        squatOk: true,
+        poolReady: false,
+        poolUnavailable: false,
+        poolError: '',
+        poolExpanded: false,
+        poolPage: 0,
+        poolPages: 1,
+        poolCanExpand: false,
+        poolHasMorePages: false,
+        poolUnread: 0,
+        poolTodayCheers: 0,
+        poolQuote: '',
+        poolOthers: [],
+        own: { cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00', hasSummary: false, canManage: false },
+
+        startSheet: false,
+        ownSheet: false,
+        cheerSheet: false,
+        cheerTarget: null,
+        cheerOptions: cheerOptionsOf(''),
+        cheerCode: '',
+        cheerSending: false,
+        cheerQuotaText: '',
+        cheerCanSend: false,
+        cheerBtnText: '递出好运签',
+
+        inboxSheet: false,
+        inboxLoading: false,
+        inboxItems: [],
+        inboxHasMore: false,
+        inboxCanAck: false,
+        inboxAckText: '收起',
+        inboxAckSeq: 0,
+        inboxAcking: false,
+        inboxUnreadHint: '',
+
+        summarySheet: false,
+        summary: null,
+        wishFlight: { show: false, label: '', nick: '' },
     },
 
     onLoad() {
+        const self = this;
+        const rawSetData = this.setData.bind(this);
+        this.setData = function (patch, cb) {
+            return rawSetData(patch, function () {
+                if (patch && ('sheetOpen' in patch || 'startSheet' in patch || 'ownSheet' in patch
+                    || 'cheerSheet' in patch || 'inboxSheet' in patch || 'summarySheet' in patch)) {
+                    self._syncTabBar();
+                }
+                if (typeof cb === 'function') {
+                    cb();
+                }
+            });
+        };
         this.setData({ navTop: getNavTop() });
+        this._visible = false;
+        this._stateMap = {};
+        this._stateSeenAt = 0;
+        this._serverTime = 0;
+        this._othersFull = [];
+        this._order = [];
+        this._recoverTried = {};
+        const that = this;
+        // 待确认结束重试成功后更新小结（只在当前页可见且同一场时刷新）
+        this._summaryListener = function (sum) {
+            if (!that._visible || !sum) {
+                return;
+            }
+            if (that.data.summarySheet && that.data.summary && that.data.summary.sessionId === sum.sessionId) {
+                that.showSummary(sum);
+            }
+            that.renderPool();
+        };
+        squat.setSummaryListener(this._summaryListener);
     },
 
     onShow() {
+        this._visible = true;
         this.setData({ xmas: theme.enabled() });
         syncTabBar(this, 2);
+        this._syncTabBar();
         subscribe.preload();
-        // 首页挑战横幅用 switchTab 进来（tab 不能带参数），
-        // 用一个一次性标记表达「进来后直接弹加入」
+        const cfg = cloud.readConfig();
+        const cloudOn = !!cfg.enabled;
+        this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn });
+        if (!cloudOn) {
+            this.stopTimers();
+            this.setData({
+                ready: true,
+                boardError: false,
+                joined: false,
+                list: [],
+                squatOk: false,
+                poolReady: false,
+                poolUnavailable: false,
+                poolError: '',
+                poolOthers: [],
+            });
+            return;
+        }
         const pending = wx.getStorageSync('laleme_pk_join_pending');
         if (pending && Date.now() - Number(pending) < 60 * 1000) {
             wx.removeStorageSync('laleme_pk_join_pending');
             this._autoJoin = true;
         }
+        // 回页不强弹小结；已保存的旧小结顺手清掉，只刷新待看标记
+        const pend = squat.readPendingSummary();
+        if (pend && pend.sessionId && squat.isSaved(pend.sessionId)) {
+            squat.clearSummary();
+        }
+        this.renderPool();
         this.load();
     },
 
+    onHide() {
+        this._visible = false;
+        this.stopTimers();
+        this.stopInboxPoll();
+        this._stopWishTimer();
+    },
+
+    onUnload() {
+        this._visible = false;
+        this.stopTimers();
+        this.stopInboxPoll();
+        this._stopWishTimer();
+        squat.setSummaryListener(null);
+    },
+
+    /* ================= 榜单加载 ================= */
+
     load() {
         const that = this;
+        if (!this.data.cloudEnabled) {
+            return Promise.resolve();
+        }
         return cloud.ensureToken()
             // 榜单读的是服务端聚合数据：先把本地刚打的卡推上去，否则会显示成「今天还未打卡」
             .then(function () {
@@ -72,6 +209,7 @@ Page({
                     return Object.assign({}, u, { tierIcon: iconOf(u) });
                 });
                 const me = res.me || list.filter(function (u) { return u.isMe; })[0] || null;
+                that._boardList = list;
                 squat.setJoined(!!res.joined);
                 that.setData({
                     ready: true,
@@ -83,10 +221,28 @@ Page({
                     myRank: res.myRank || 0,
                     me: me || that.data.me,
                     meIcon: me ? iconOf(me) : that.data.meIcon,
+                    poolExpanded: false,
+                    poolPage: 0,
                 });
                 that.setData({ canShare: profileReady(that.data.me) });
                 if (res.joined) {
                     that.refreshRemind();
+                    that.renderPool();
+                    that.refreshState().catch(function () {});
+                    that.startTimers();
+                } else {
+                    that.stopTimers();
+                    that._stateMap = {};
+                    that._othersFull = [];
+                    that.setData({
+                        poolReady: false,
+                        poolUnavailable: false,
+                        poolError: '',
+                        poolOthers: [],
+                        poolUnread: 0,
+                        poolTodayCheers: 0,
+                        own: { cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00', hasSummary: false, canManage: false },
+                    });
                 }
                 if (that._autoJoin) {
                     that._autoJoin = false;
@@ -102,8 +258,8 @@ Page({
             });
     },
 
-    // 加入时一定要经过昵称授权这一步：即使已有昵称也打开确认，
-    // 否则用户看不到「从哪里来、展示什么」
+    /* ================= 加入 / 昵称 / 提醒 / 退出（沿用原逻辑） ================= */
+
     onJoin() {
         const that = this;
         haptics.tap();
@@ -129,7 +285,6 @@ Page({
             });
     },
 
-    // 榜单只需要一个昵称：加入时手填一次，不读取微信昵称，也不提供事后编辑
     askProfile(then) {
         if (profileReady(this.data.me)) {
             then();
@@ -138,12 +293,9 @@ Page({
         this.openNickSheet(this.data.me || {}, then);
     },
 
-    // 打开昵称授权浮层。preset 传 null 表示「无论有没有昵称都打开」，
-    // 用于加入榜单时让用户看到授权这一步。
     openNickSheet(preset, then) {
         const me = preset || this.data.me || {};
         const rawNick = String(me.nick || '');
-        // 「我」「拉友xxxx」都是本地兜底名，不算已设置
         const usable = rawNick && rawNick !== '我' && rawNick.indexOf('拉友') !== 0;
         this._afterProfile = then || null;
         const bar = this.getTabBar && this.getTabBar();
@@ -153,7 +305,6 @@ Page({
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
-            // sheetNickInit 只用于回显初始值，输入过程中不回写，避免打断微信昵称快捷条
             sheetNickInit: usable ? rawNick : '',
             sheetNick: usable ? rawNick : '',
             sheetReady: usable,
@@ -162,7 +313,19 @@ Page({
 
     noop() {},
 
-    // 「榜上有人打卡时提醒我」：一次性订阅，点一次攒一条 friend 额度
+    // 底部导航是自定义组件，任一底部浮层打开时先隐藏，避免遮挡
+    _syncTabBar() {
+        const any = !!(this.data.sheetOpen || this.data.startSheet || this.data.ownSheet
+            || this.data.cheerSheet || this.data.inboxSheet || this.data.summarySheet);
+        if (typeof this.getTabBar !== 'function') {
+            return;
+        }
+        const bar = this.getTabBar();
+        if (bar && bar.setData) {
+            bar.setData({ hidden: any });
+        }
+    },
+
     onAskRemind() {
         const that = this;
         haptics.tap();
@@ -183,13 +346,12 @@ Page({
         });
     },
 
-    // 退出：先确认再调接口；退出后立即回未加入态
     onLeave() {
         const that = this;
         haptics.tap();
         wx.showModal({
             title: '退出 PK 榜',
-            content: '退出后立即从榜单消失，也看不到他人的排名。你的记录不受影响。',
+            content: '退出后立即从榜单消失，也看不到他人的排名；你的一起蹲状态与好运签会一并清除。你的记录不受影响。',
             confirmText: '退出',
             cancelText: '再想想',
             confirmColor: '#8E8E93',
@@ -198,24 +360,49 @@ Page({
                     return;
                 }
                 wx.showLoading({ title: '退出中' });
-                cloud.call('/api/pk/leave', 'POST', {})
+                squat.leavePk()
                     .then(function () {
                         wx.hideLoading();
                         haptics.tap();
-                        squat.setJoined(false);
-                        squat.dropSessionOnLeave();
                         wx.showToast({ title: '已退出', icon: 'none' });
+                        that.resetPoolUi();
                         that.load();
                     })
                     .catch(function (err) {
                         wx.hideLoading();
-                        wx.showToast({ title: err.message || '退出失败', icon: 'none' });
+                        if (squat.hasPendingCleanup()) {
+                            wx.showToast({ title: '等待退出确认，联网后自动完成', icon: 'none', duration: 2400 });
+                        } else {
+                            wx.showToast({ title: (err && err.message) || '退出失败', icon: 'none' });
+                        }
                     });
             },
         });
     },
 
-    // 提醒状态：friend 额度 + 开关。没攒过额度就不显示「停止提醒」，避免多余引导
+    resetPoolUi() {
+        this.stopTimers();
+        this.stopInboxPoll();
+        this._stateMap = {};
+        this._othersFull = [];
+        this._order = [];
+        this.setData({
+            poolReady: false,
+            poolUnavailable: false,
+            poolError: '',
+            poolOthers: [],
+            poolUnread: 0,
+            poolTodayCheers: 0,
+            poolExpanded: false,
+            poolPage: 0,
+            startSheet: false,
+            ownSheet: false,
+            cheerSheet: false,
+            inboxSheet: false,
+            summarySheet: false,
+        });
+    },
+
     refreshRemind() {
         const that = this;
         subscribe.status().then(function (res) {
@@ -232,7 +419,6 @@ Page({
         if (this.data.canShare) {
             return;
         }
-        // 资料不全时按钮不带 open-type=share，点击只会走到这里
         const that = this;
         this.askProfile(function () {
             that.setData({ canShare: true });
@@ -245,7 +431,6 @@ Page({
         this.syncSheetReady();
     },
 
-    // 键盘弹起时把浮层整体上移，否则输入框和主按钮会被挡住
     onKbChange(e) {
         const h = (e.detail && e.detail.height) || 0;
         this.setData({ kbHeight: h });
@@ -319,7 +504,1004 @@ Page({
         haptics.tap();
         wx.switchTab({ url: '/pages/me/me' });
     },
+
+    /* ================= 顺气池：状态轮询与本地渲染 ================= */
+
+    refreshState() {
+        if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
+            return Promise.resolve(null);
+        }
+        if (this._statePromise) {
+            return this._statePromise;
+        }
+        const that = this;
+        this._statePromise = cloud.call('/api/pk/squat/state', 'GET').then(function (st) {
+            that._statePromise = null;
+            if (!st || st.joined === false) {
+                that._stateMap = {};
+                that._othersFull = [];
+                that.setData({ poolReady: false, joined: false, poolOthers: [] });
+                squat.setJoined(false);
+                that.stopTimers();
+                return st;
+            }
+            if (st.boardSquatVersion === undefined) {
+                // 旧服务端：保留榜单，一起蹲区域提示暂不可用
+                that._stateMap = {};
+                that._othersFull = [];
+                that.setData({
+                    poolReady: false,
+                    poolUnavailable: true,
+                    squatOk: false,
+                    poolError: '',
+                    poolOthers: [],
+                });
+                that.stopTimers();
+                return st;
+            }
+            that.applyState(st);
+            return st;
+        }, function (err) {
+            that._statePromise = null;
+            that.setData({
+                poolReady: false,
+                poolError: (err && err.message) || '暂时连不上顺气池',
+            });
+            that.renderPool();
+            throw err;
+        });
+        return this._statePromise;
+    },
+
+    applyState(st) {
+        const now = Date.now();
+        const map = {};
+        (st.members || []).forEach(function (m) {
+            map[m.memberId] = m;
+        });
+        this._stateMap = map;
+        this._stateSeenAt = now;
+        this._serverTime = Number(st.serverTime || now);
+        this._activeCount = Number(st.activeCount || 0);
+        this._memberCount = Number(st.memberCount || (st.members || []).length);
+
+        const me = st.me || {};
+        const local = squat.readSession();
+        const pending = squat.readPendingSummary();
+        const endingId = pending && pending.pendingEnd ? pending.sessionId : '';
+        if (me.sessionId && me.sessionId !== endingId && (me.state === 'ACTIVE' || me.state === 'HIDDEN')) {
+            if (!local || local.sessionId !== me.sessionId) {
+                squat.adoptFromMe(me, this._serverTime);
+            } else {
+                local.revision = Number(me.revision || local.revision);
+                local.visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
+                local.startedAt = Number(me.startedAt);
+                local.expiresAt = Number(me.expiresAt);
+                local.cheerCount = Number(me.cheerCount || 0);
+                local.ending = false;
+                if (local.visibility === 'PUBLIC') {
+                    local.leaseUntil = Number(me.leaseUntil || 0);
+                    local.leaseRemainMs = Math.max(0, Number(me.leaseUntil || 0) - this._serverTime);
+                    local.leaseSeenAt = now;
+                } else {
+                    local.leaseUntil = 0;
+                    local.leaseRemainMs = 0;
+                }
+                wx.setStorageSync('laleme_squat', local);
+            }
+        } else if (!me.sessionId && local && (local.ending || now >= Number(local.expiresAt || 0))) {
+            squat.clearLocalSession();
+        }
+
+        this.setData({
+            poolReady: true,
+            poolUnavailable: false,
+            poolError: '',
+            squatOk: true,
+            poolUnread: Number(me.unreadCount || 0),
+            poolTodayCheers: Number(st.todayCheers || 0),
+        });
+
+        // 崩溃恢复：服务端标记的最近一场已结束会话，转成「待看小结」折角卡（不自动弹窗）
+        if (!squat.readSession() && !squat.readPendingSummary() && me.latestEndedSessionId) {
+            this.tryRecoverSummary(me.latestEndedSessionId);
+        }
+        this.renderPool();
+    },
+
+    tryRecoverSummary(sid) {
+        if (!sid || this._recoverTried[sid]) {
+            return;
+        }
+        if (squat.isSaved(sid) || squat.isSummaryClosed(sid)) {
+            return;
+        }
+        this._recoverTried[sid] = true;
+        const that = this;
+        cloud.call('/api/pk/squat/summary?sessionId=' + encodeURIComponent(sid), 'GET')
+            .then(function (sum) {
+                if (sum && sum.sessionId && !squat.isSaved(sum.sessionId) && !squat.isSummaryClosed(sum.sessionId)) {
+                    squat.cacheSummary(sum);
+                    that.renderPool();
+                }
+            })
+            .catch(function () {});
+    },
+
+    renderPool() {
+        const now = Date.now();
+        const boardList = this._boardList || [];
+        const stateMap = this._stateMap || {};
+        const seenAt = this._stateSeenAt || now;
+        const serverTime = this._serverTime || seenAt;
+
+        /* ----- 我的圆岛 ----- */
+        const local = squat.readSession();
+        const pending = squat.readPendingSummary();
+        const pendingVisible = !!(pending && pending.sessionId
+            && !squat.isSaved(pending.sessionId) && !squat.isSummaryClosed(pending.sessionId));
+        let own = {
+            cls: 'idle', statusText: '开蹲', running: false, timeText: '00:00',
+            hasSummary: pendingVisible, canManage: false, paused: false, hidden: false,
+        };
+        if (local && local.ending) {
+            own.running = true;
+            own.canManage = true;
+            own.cls = 'ending';
+            own.statusText = '正在收工…';
+            own.hasSummary = false;
+        } else if (local && now < Number(local.expiresAt || 0)) {
+            const timeText = squat.elapsedText(local);
+            own.running = true;
+            own.canManage = true;
+            own.timeText = timeText;
+            own.hasSummary = false;
+            if (local.visibility === 'HIDDEN') {
+                own.cls = 'hidden';
+                own.hidden = true;
+                own.statusText = '隐身中 ' + timeText;
+            } else {
+                const leaseEnd = squat.leaseEndsAt(local);
+                if (leaseEnd && now < leaseEnd) {
+                    own.cls = 'active';
+                    own.statusText = '正在蹲 ' + timeText;
+                } else {
+                    own.cls = 'paused';
+                    own.paused = true;
+                    own.statusText = '暂未公开 ' + timeText;
+                }
+            }
+        }
+
+        /* ----- 榜友圆岛 ----- */
+        const boardById = {};
+        boardList.forEach(function (u) { boardById[u.memberId] = u; });
+        const meMemberId = ((boardList.filter(function (u) { return u.isMe; })[0]) || {}).memberId || '';
+        const candidates = [];
+        const seen = {};
+        boardList.forEach(function (u, idx) {
+            if (u.isMe || u.memberId === meMemberId) {
+                return;
+            }
+            seen[u.memberId] = true;
+            candidates.push({ mid: u.memberId, board: u, order: idx });
+        });
+        Object.keys(stateMap).forEach(function (mid) {
+            if (mid === meMemberId || seen[mid]) {
+                return;
+            }
+            seen[mid] = true;
+            candidates.push({ mid: mid, board: null, order: 1000 + candidates.length });
+        });
+
+        const list = candidates.map(function (c) {
+            const sm = stateMap[c.mid] || { state: 'IDLE', cheersRemaining: 3, nextCheerAt: 0 };
+            const b = c.board;
+            let st = sm.state === 'ACTIVE' || sm.state === 'RECENT' ? sm.state : 'IDLE';
+            let validUntil = 0;
+            let recentUntil = 0;
+            if (st === 'ACTIVE') {
+                validUntil = seenAt + Math.max(0, Number(sm.publicValidForSec || 0)) * 1000;
+                if (now >= validUntil) {
+                    st = 'IDLE';
+                }
+            } else if (st === 'RECENT') {
+                recentUntil = seenAt + Math.max(0, 30 * 60 - Number(sm.endedAgoSec || 0)) * 1000;
+                if (now >= recentUntil) {
+                    st = 'IDLE';
+                }
+            }
+            const cls = st === 'ACTIVE' ? 'active' : (st === 'RECENT' ? 'recent' : 'idle');
+            const statusText = st === 'ACTIVE' ? '正在蹲' : (st === 'RECENT' ? '刚结束' : '在岸边');
+            const nick = (b && b.nick) || sm.nick || ('拉友' + c.mid.slice(-3));
+            const tierLevel = b ? b.tierLevel : (typeof sm.tierLevel === 'number' ? sm.tierLevel : -1);
+            const nextAtLocal = Number(sm.nextCheerAt || 0) > 0
+                ? seenAt + Math.max(0, Number(sm.nextCheerAt) - serverTime)
+                : 0;
+            return {
+                memberId: c.mid,
+                nick: nick,
+                shortNick: shortNick(nick),
+                tierIcon: b ? b.tierIcon : (TIER_ICON_BY_LEVEL[tierLevel] || '/assets/rank/none.png'),
+                tierLevel: tierLevel,
+                todayDone: b ? !!b.todayDone : false,
+                state: st,
+                cls: cls,
+                statusText: statusText,
+                cheersRemaining: sm.cheersRemaining === undefined ? 3 : Number(sm.cheersRemaining),
+                nextAtLocal: nextAtLocal,
+                validUntil: validUntil,
+                recentUntil: recentUntil,
+                order: c.order,
+            };
+        });
+
+        // 选签期间保持槽位稳定，不让正在看的目标换位置
+        const rankCls = { active: 0, recent: 1, idle: 2 };
+        let ordered;
+        if (this.data.cheerSheet && this._order && this._order.length) {
+            const prev = {};
+            this._order.forEach(function (id) { prev[id] = 1; });
+            ordered = [];
+            this._order.forEach(function (id) {
+                const hit = list.filter(function (x) { return x.memberId === id; })[0];
+                if (hit) {
+                    ordered.push(hit);
+                }
+            });
+            list.forEach(function (x) {
+                if (!prev[x.memberId]) {
+                    ordered.push(x);
+                }
+            });
+        } else {
+            ordered = list.slice().sort(function (a, b) {
+                return (rankCls[a.cls] - rankCls[b.cls]) || (a.order - b.order);
+            });
+        }
+        this._othersFull = ordered;
+        this._order = ordered.map(function (x) { return x.memberId; });
+
+        const collapsedCount = 4;
+        const pageSize = 6;
+        const expanded = !!this.data.poolExpanded;
+        const total = ordered.length;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        let page = Math.min(Number(this.data.poolPage) || 0, pages - 1);
+        if (page < 0) {
+            page = 0;
+        }
+        const shown = expanded
+            ? ordered.slice(page * pageSize, page * pageSize + pageSize)
+            : ordered.slice(0, collapsedCount);
+        const activeCount = Number(this._activeCount || 0);
+        const todayCheers = Number(this.data.poolTodayCheers || 0);
+        let quote = activeCount > 0 ? (activeCount + ' 人正在蹲') : (total ? '池边很安静，递张签等 TA 回来' : '先坐一会儿，等榜友路过');
+        if (todayCheers > 0) {
+            quote += ' · 今日已递出 ' + todayCheers + ' 张签';
+        }
+        this.setData({
+            own: own,
+            poolOthers: shown.map(function (x) {
+                return {
+                    memberId: x.memberId,
+                    shortNick: x.shortNick,
+                    tierIcon: x.tierIcon,
+                    todayDone: x.todayDone,
+                    cls: x.cls,
+                    statusText: x.statusText,
+                };
+            }),
+            poolPage: page,
+            poolPages: pages,
+            poolHasMorePages: pages > 1,
+            poolCanExpand: total > collapsedCount,
+            poolQuote: quote,
+        });
+    },
+
+    startTimers() {
+        this.stopTimers();
+        if (!this._visible || !this.data.joined || !this.data.cloudEnabled) {
+            return;
+        }
+        const that = this;
+        this._tickTimer = setInterval(function () {
+            if (!that._visible) {
+                return;
+            }
+            that.onTick();
+        }, 1000);
+        this._pollFail = 0;
+        this.schedulePoll(15000);
+    },
+
+    stopTimers() {
+        if (this._tickTimer) {
+            clearInterval(this._tickTimer);
+            this._tickTimer = null;
+        }
+        if (this._pollTimer) {
+            clearTimeout(this._pollTimer);
+            this._pollTimer = null;
+        }
+        if (this._expiring) {
+            this._expiring = false;
+        }
+    },
+
+    pollBase() {
+        const busy = this.data.poolExpanded || this.data.inboxSheet || this.data.cheerSheet;
+        return busy ? 8000 : 15000;
+    },
+
+    schedulePoll(delay) {
+        if (this._pollTimer) {
+            clearTimeout(this._pollTimer);
+            this._pollTimer = null;
+        }
+        if (!this._visible || !this.data.joined || !this.data.cloudEnabled) {
+            return;
+        }
+        const that = this;
+        this._pollTimer = setTimeout(function () {
+            that._pollTimer = null;
+            if (!that._visible || !that.data.joined || !that.data.cloudEnabled) {
+                return;
+            }
+            that.refreshState().then(function () {
+                that._pollFail = 0;
+                that.schedulePoll(that.pollBase());
+            }, function (err) {
+                that._pollFail = Number(that._pollFail || 0) + 1;
+                const base = that.pollBase();
+                let wait = Math.min(60000, base * Math.pow(2, Math.min(4, that._pollFail)));
+                wait += Math.floor(Math.random() * 600);
+                if (err && err.httpStatus === 429 && err.retryAfterSec) {
+                    wait = Math.max(wait, Number(err.retryAfterSec) * 1000 + 500);
+                }
+                that.schedulePoll(wait);
+            });
+        }, delay === undefined ? this.pollBase() : delay);
+    },
+
+    onTick() {
+        const now = Date.now();
+        const s = squat.readSession();
+        if (s && !s.ending && now >= Number(s.expiresAt || 0) && !this._expiring) {
+            this._expiring = true;
+            const that = this;
+            squat.handleExpired().then(function (sum) {
+                that._expiring = false;
+                if (that._visible && sum) {
+                    that.showSummary(sum);
+                }
+                that.refreshState().catch(function () {});
+            }).catch(function () {
+                that._expiring = false;
+            });
+        }
+        this.renderPool();
+        if (this.data.cheerSheet) {
+            this.refreshCheerSheet();
+        }
+    },
+
+    onPoolRetry() {
+        haptics.light();
+        this.setData({ poolError: '' });
+        const that = this;
+        this.refreshState().then(function () {
+            that.schedulePoll(that.pollBase());
+        }, function () {});
+    },
+
+    onPoolToggleExpand() {
+        haptics.light();
+        const next = !this.data.poolExpanded;
+        this.setData({ poolExpanded: next, poolPage: 0 });
+        this.renderPool();
+    },
+
+    onPoolNextPage() {
+        haptics.light();
+        const pages = Math.max(1, Number(this.data.poolPages) || 1);
+        const next = ((Number(this.data.poolPage) || 0) + 1) % pages;
+        this.setData({ poolPage: next });
+        this.renderPool();
+    },
+
+    /* ================= 开蹲 / 隐身 / 收工 ================= */
+
+    onPoolOwnTap() {
+        const own = this.data.own || {};
+        if (own.canManage) {
+            haptics.light();
+            this.setData({ ownSheet: true, startSheet: false });
+            return;
+        }
+        if (own.hasSummary) {
+            this.onPoolOpenSummary();
+            return;
+        }
+        haptics.light();
+        this.setData({ startSheet: true, ownSheet: false, cheerSheet: false, inboxSheet: false });
+    },
+
+    closeStartSheet() {
+        haptics.light();
+        this.setData({ startSheet: false });
+    },
+
+    onStartPublic() {
+        haptics.tap();
+        this.doStart('PUBLIC');
+    },
+
+    onStartHidden() {
+        haptics.tap();
+        this.doStart('HIDDEN');
+    },
+
+    doStart(visibility) {
+        if (this._starting) {
+            return;
+        }
+        this._starting = true;
+        const that = this;
+        const cfg = cloud.readConfig();
+        const prep = cfg.token ? Promise.resolve() : cloud.ensureToken();
+        prep.then(function () {
+            return squat.start(visibility);
+        }).then(function (res) {
+            that._starting = false;
+            squat.markConsent();
+            haptics.tap();
+            that.setData({ startSheet: false });
+            if (res && res.state === 'ENDED') {
+                wx.showToast({ title: '上一场已结束，再开一次吧', icon: 'none' });
+            } else {
+                wx.showToast({
+                    title: visibility === 'HIDDEN' ? '悄悄占坑中' : '公开占坑成功',
+                    icon: 'none',
+                });
+            }
+            that.renderPool();
+            that.refreshState().catch(function () {});
+        }).catch(function (err) {
+            that._starting = false;
+            wx.showToast({ title: (err && err.message) || '暂时没能开蹲，请重试', icon: 'none' });
+            that.refreshState().catch(function () {});
+        });
+    },
+
+    closeOwnSheet() {
+        haptics.light();
+        this.setData({ ownSheet: false });
+    },
+
+    onToggleVisibility() {
+        if (this._toggling) {
+            return;
+        }
+        const own = this.data.own || {};
+        const s = squat.readSession();
+        if (!s) {
+            this.closeOwnSheet();
+            return;
+        }
+        this._toggling = true;
+        const that = this;
+        haptics.light();
+        let task;
+        let msg;
+        if (own.paused) {
+            task = squat.heartbeatNow();
+            msg = '已恢复公开';
+        } else if (s.visibility === 'PUBLIC') {
+            task = squat.setVisibility('HIDDEN');
+            msg = '已隐身，偷偷蹲';
+        } else {
+            task = squat.setVisibility('PUBLIC');
+            msg = '已公开，光明正大蹲';
+        }
+        Promise.resolve(task).then(function () {
+            that._toggling = false;
+            haptics.tap();
+            wx.showToast({ title: msg, icon: 'none' });
+            that.setData({ ownSheet: false });
+            that.renderPool();
+            that.refreshState().catch(function () {});
+        }).catch(function (err) {
+            that._toggling = false;
+            wx.showToast({ title: (err && err.message) || '操作没成功，请重试', icon: 'none' });
+            that.refreshState().catch(function () {});
+        });
+    },
+
+    onOwnEnd() {
+        if (this._ending) {
+            return;
+        }
+        if (!squat.readSession()) {
+            this.setData({ ownSheet: false });
+            this.refreshState().catch(function () {});
+            return;
+        }
+        this._ending = true;
+        haptics.tap();
+        const that = this;
+        squat.endCurrent().then(function (sum) {
+            that._ending = false;
+            that.setData({ ownSheet: false });
+            that.showSummary(sum);
+            that.renderPool();
+            that.refreshState().catch(function () {});
+        }).catch(function (err) {
+            that._ending = false;
+            that.setData({ ownSheet: false });
+            if (err && err.pendingSummary) {
+                that.showSummary(err.pendingSummary);
+                wx.showToast({ title: '已停止本机计时，正在确认下线', icon: 'none' });
+            } else {
+                wx.showToast({ title: (err && err.message) || '结束失败，请重试', icon: 'none' });
+            }
+            that.renderPool();
+            that.refreshState().catch(function () {});
+        });
+    },
+
+    /* ================= 递好运签 ================= */
+
+    onIslandTap(e) {
+        const mid = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mid : '';
+        this.openCheerByMember(mid);
+    },
+
+    onRowCheer(e) {
+        const mid = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mid : '';
+        this.openCheerByMember(mid);
+    },
+
+    openCheerByMember(mid) {
+        if (!mid || !this.data.squatOk || this.data.poolUnavailable) {
+            return;
+        }
+        let hit = (this._othersFull || []).filter(function (x) { return x.memberId === mid; })[0];
+        if (!hit) {
+            // 状态还没回来或成员只在榜单里：用榜单资料补齐目标，额度以服务端返回为准
+            const b = (this._boardList || []).filter(function (u) { return u.memberId === mid && !u.isMe; })[0];
+            if (!b) {
+                return;
+            }
+            hit = {
+                memberId: b.memberId,
+                nick: b.nick || '拉友',
+                statusText: '在岸边',
+                cheersRemaining: 3,
+                nextAtLocal: 0,
+            };
+        }
+        haptics.light();
+        this.setData({
+            cheerSheet: true,
+            startSheet: false,
+            ownSheet: false,
+            inboxSheet: false,
+            cheerTarget: {
+                memberId: hit.memberId,
+                nick: hit.nick,
+                statusText: hit.statusText,
+            },
+            cheerCode: '',
+            cheerOptions: cheerOptionsOf(''),
+            cheerSending: false,
+        });
+        this.refreshCheerSheet();
+    },
+
+    onInboxBack(e) {
+        const mid = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.mid : '';
+        const nick = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.nick : '';
+        if (!mid) {
+            return;
+        }
+        haptics.light();
+        let hit = (this._othersFull || []).filter(function (x) { return x.memberId === mid; })[0];
+        if (!hit) {
+            hit = { memberId: mid, nick: nick || '拉友', statusText: '在岸边' };
+        }
+        this.setData({
+            inboxSheet: false,
+            cheerSheet: true,
+            startSheet: false,
+            ownSheet: false,
+            cheerTarget: { memberId: hit.memberId, nick: hit.nick, statusText: hit.statusText },
+            cheerCode: '',
+            cheerOptions: cheerOptionsOf(''),
+            cheerSending: false,
+        });
+        this.refreshCheerSheet();
+    },
+
+    onPickCheer(e) {
+        const code = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.code : '';
+        if (!code) {
+            return;
+        }
+        haptics.light();
+        this.setData({
+            cheerCode: code,
+            cheerOptions: cheerOptionsOf(code),
+        });
+        this.refreshCheerSheet();
+    },
+
+    refreshCheerSheet() {
+        const target = this.data.cheerTarget;
+        if (!target) {
+            return;
+        }
+        const now = Date.now();
+        const hit = (this._othersFull || []).filter(function (x) { return x.memberId === target.memberId; })[0];
+        const remaining = hit ? hit.cheersRemaining : 3;
+        const nextAt = hit ? hit.nextAtLocal : 0;
+        const sending = !!this.data.cheerSending;
+        let quotaText;
+        let canSend = !!this.data.cheerCode && !sending;
+        if (nextAt > now) {
+            quotaText = '稍等 ' + Math.ceil((nextAt - now) / 1000) + ' 秒，再递下一张';
+            canSend = false;
+        } else if (remaining <= 0) {
+            quotaText = '今天的签送完啦，明天再来';
+            canSend = false;
+        } else {
+            quotaText = '今天还能给 TA 送 ' + remaining + ' 张';
+        }
+        this.setData({
+            cheerQuotaText: quotaText,
+            cheerCanSend: canSend,
+            cheerBtnText: sending ? '签正在飞…' : '递出好运签',
+        });
+    },
+
+    closeCheer() {
+        if (this.data.cheerSending) {
+            return;
+        }
+        haptics.light();
+        this.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
+        this.renderPool();
+    },
+
+    onSendCheer() {
+        if (this.data.cheerSending || !this.data.cheerCanSend) {
+            return;
+        }
+        const target = this.data.cheerTarget;
+        const code = this.data.cheerCode;
+        if (!target || !code) {
+            if (!code) {
+                wx.showToast({ title: '先选一张好运签', icon: 'none' });
+            }
+            return;
+        }
+        const that = this;
+        const label = squat.cheerLabel(code);
+        const nick = target.nick;
+        this.setData({ cheerSending: true });
+        this.refreshCheerSheet();
+        squat.sendCheer(target.memberId, code).then(function () {
+            that.setData({
+                cheerSending: false,
+                cheerSheet: false,
+                cheerTarget: null,
+                cheerCode: '',
+                wishFlight: { show: true, label: label, nick: nick },
+            });
+            haptics.tap();
+            that._stopWishTimer();
+            that._wishTimer = setTimeout(function () {
+                that._wishTimer = null;
+                that.setData({ wishFlight: { show: false, label: '', nick: '' } });
+            }, 1500);
+            that.renderPool();
+            that.refreshState().catch(function () {});
+        }).catch(function (err) {
+            that.setData({ cheerSending: false });
+            const codeErr = err && err.serverCode;
+            if (codeErr === 'cheer_daily_limit') {
+                wx.showToast({ title: '今天的签送完啦', icon: 'none' });
+            } else if (codeErr === 'cheer_cooldown') {
+                const sec = (err && err.retryAfterSec) ? err.retryAfterSec : 60;
+                wx.showToast({ title: '稍等 ' + sec + ' 秒再递下一张', icon: 'none' });
+            } else if (codeErr === 'target_unavailable') {
+                wx.showToast({ title: 'TA 已退出 PK 榜', icon: 'none' });
+                that.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
+            } else if (err && !err.fromServer) {
+                wx.showToast({ title: '送出结果待确认，再点一次可重试', icon: 'none', duration: 2400 });
+            } else {
+                wx.showToast({ title: (err && err.message) || '好运签没送出去，请重试', icon: 'none' });
+            }
+            that.refreshCheerSheet();
+            that.refreshState().catch(function () {});
+        });
+    },
+
+    _stopWishTimer() {
+        if (this._wishTimer) {
+            clearTimeout(this._wishTimer);
+            this._wishTimer = null;
+        }
+        if (this.data.wishFlight && this.data.wishFlight.show) {
+            this.setData({ wishFlight: { show: false, label: '', nick: '' } });
+        }
+    },
+
+    /* ================= 收件箱（显式已读） ================= */
+
+    onPoolEnvelope() {
+        if (!this.data.poolReady || !this.data.joined) {
+            return;
+        }
+        haptics.light();
+        this.setData({
+            inboxSheet: true,
+            startSheet: false,
+            ownSheet: false,
+            cheerSheet: false,
+            inboxLoading: true,
+            inboxItems: [],
+            inboxHasMore: false,
+            inboxCanAck: false,
+            inboxAckText: '正在拆签…',
+            inboxAckSeq: 0,
+            inboxAcking: false,
+            inboxUnreadHint: '',
+        });
+        this.loadInboxFirst();
+        this.scheduleInboxPoll();
+    },
+
+    loadInboxFirst() {
+        const that = this;
+        squat.fetchInbox(undefined, 50).then(function (res) {
+            if (!that.data.inboxSheet) {
+                return;
+            }
+            that.applyInbox(res, false);
+        }).catch(function (err) {
+            if (!that.data.inboxSheet) {
+                return;
+            }
+            that.setData({
+                inboxLoading: false,
+                inboxError: (err && err.message) || '收件箱暂时打不开',
+                inboxAckText: '收起',
+            });
+        });
+    },
+
+    applyInbox(res, append) {
+        const rows = (res && res.items) || [];
+        const mapped = rows.map(function (it) {
+            return {
+                id: it.id,
+                seq: Number(it.seq),
+                sessionId: it.sessionId || null,
+                senderMemberId: it.senderMemberId || '',
+                nick: it.nick || '拉友',
+                tierIcon: TIER_ICON_BY_LEVEL[typeof it.tierLevel === 'number' ? it.tierLevel : -1] || '/assets/rank/none.png',
+                code: it.code,
+                label: squat.cheerLabel(it.code),
+                tag: CHEER_TAG[it.code] || '好运签',
+                timeText: squat.agoText((Date.now() - Number(it.createdAt || Date.now())) / 1000),
+            };
+        });
+        let list = append ? (this.data.inboxItems || []).concat(mapped) : mapped;
+        // 去重（按 id）
+        const seen = {};
+        list = list.filter(function (it) {
+            if (seen[it.id]) {
+                return false;
+            }
+            seen[it.id] = 1;
+            return true;
+        });
+        const acked = Number((res && res.ackedSeq) || 0);
+        const lastSeq = list.length ? list[list.length - 1].seq : acked;
+        const unread = res && res.unreadCount !== undefined ? Number(res.unreadCount) : Number(this.data.poolUnread || 0);
+        const canAck = list.length > 0 && lastSeq > acked;
+        this.setData({
+            inboxItems: list,
+            inboxLoading: false,
+            inboxError: '',
+            inboxHasMore: !!(res && res.hasMore),
+            inboxCanAck: canAck,
+            inboxAckSeq: lastSeq,
+            inboxAckText: canAck ? '本页标为已读' : (list.length ? '已标为已读' : '收起'),
+            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
+            poolUnread: unread,
+        });
+    },
+
+    onInboxMore() {
+        if (this.data.inboxLoading || !this.data.inboxHasMore) {
+            return;
+        }
+        const that = this;
+        haptics.light();
+        this.setData({ inboxLoading: true });
+        const after = Number(this.data.inboxAckSeq) || 0;
+        squat.fetchInbox(after, 50).then(function (res) {
+            if (!that.data.inboxSheet) {
+                return;
+            }
+            that.applyInbox(res, true);
+        }).catch(function () {
+            that.setData({ inboxLoading: false });
+            wx.showToast({ title: '加载失败，请重试', icon: 'none' });
+        });
+    },
+
+    onInboxAck() {
+        if (this.data.inboxAcking || !this.data.inboxCanAck) {
+            return;
+        }
+        const seq = Number(this.data.inboxAckSeq) || 0;
+        if (seq <= 0) {
+            return;
+        }
+        const that = this;
+        haptics.tap();
+        this.setData({ inboxAcking: true });
+        squat.ackInbox(seq).then(function () {
+            that.setData({
+                inboxAcking: false,
+                inboxCanAck: false,
+                inboxAckText: '已标为已读',
+                inboxUnreadHint: '',
+            });
+            wx.showToast({ title: '已标为已读', icon: 'none' });
+            that.refreshState().catch(function () {});
+        }).catch(function (err) {
+            that.setData({ inboxAcking: false });
+            wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
+        });
+    },
+
+    closeInbox() {
+        haptics.light();
+        this.stopInboxPoll();
+        this.setData({ inboxSheet: false });
+    },
+
+    scheduleInboxPoll() {
+        const that = this;
+        if (this._inboxPollTimer) {
+            clearTimeout(this._inboxPollTimer);
+        }
+        this._inboxPollTimer = setTimeout(function () {
+            that._inboxPollTimer = null;
+            if (!that._visible || !that.data.inboxSheet) {
+                return;
+            }
+            // 打开收件箱时每 10 秒静默取一次最新未读页（不推进已读）
+            squat.fetchInbox(undefined, 50).then(function (res) {
+                if (that.data.inboxSheet && !that.data.inboxAcking) {
+                    that.applyInbox(res, false);
+                }
+            }).catch(function () {});
+            that.scheduleInboxPoll();
+        }, 10000);
+    },
+
+    stopInboxPoll() {
+        if (this._inboxPollTimer) {
+            clearTimeout(this._inboxPollTimer);
+            this._inboxPollTimer = null;
+        }
+    },
+
+    /* ================= 收工小结 ================= */
+
+    onPoolOpenSummary() {
+        const sum = squat.readPendingSummary();
+        if (!sum) {
+            this.renderPool();
+            return;
+        }
+        haptics.light();
+        this.showSummary(sum);
+    },
+
+    showSummary(sum) {
+        if (!sum) {
+            return;
+        }
+        const wall = (sum.wall || []).map(function (w) {
+            const lvl = typeof w.tierLevel === 'number' ? w.tierLevel : -1;
+            return {
+                id: w.id,
+                nick: w.nick || '拉友',
+                label: squat.cheerLabel(w.code),
+                tag: CHEER_TAG[w.code] || '好运签',
+                icon: TIER_ICON_BY_LEVEL[lvl] || '/assets/rank/none.png',
+            };
+        });
+        const sec = Math.max(0, Number(sum.durationSec || 0));
+        const durationMin = Number(sum.durationMin) || Math.max(1, Math.min(60, Math.round(sec / 60)));
+        const expired = sum.endReason === 'EXPIRED';
+        this.setData({
+            summarySheet: true,
+            startSheet: false,
+            ownSheet: false,
+            cheerSheet: false,
+            inboxSheet: false,
+            summary: {
+                sessionId: sum.sessionId,
+                endedAt: Number(sum.endedAt || Date.now()),
+                durationSec: sec,
+                durationMin: durationMin,
+                timeText: pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60),
+                cheerCount: Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length),
+                wall: wall,
+                pendingEnd: !!sum.pendingEnd,
+                expired: expired,
+                headline: expired
+                    ? '本次已到 60 分钟，已收工 · 收到 ' + Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length) + ' 张好运签'
+                    : '本次奋战 ' + pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60) + ' · 收到 ' + Number(sum.cheerCount !== undefined ? sum.cheerCount : wall.length) + ' 张好运签',
+            },
+        });
+        if (sum.sessionId) {
+            squat.markSummaryShown(sum);
+        }
+        this.renderPool();
+    },
+
+    onSummarySave() {
+        const sum = this.data.summary;
+        if (!sum) {
+            return;
+        }
+        haptics.tap();
+        this.setData({ summarySheet: false });
+        wx.navigateTo({
+            url: '/pages/record/record?durationMin=' + sum.durationMin
+                + '&timestamp=' + sum.endedAt
+                + '&sessionId=' + encodeURIComponent(sum.sessionId || ''),
+            fail: function () {
+                wx.showToast({ title: '打开记录表单失败', icon: 'none' });
+            },
+        });
+    },
+
+    onSummaryClose() {
+        haptics.light();
+        const sum = this.data.summary;
+        if (sum && sum.sessionId) {
+            squat.markSummaryClosed(sum.sessionId);
+            if (sum.pendingEnd) {
+                // 保留待确认结束的重试凭据，联网后由全局重试补交，不再弹小结
+                cloud.call('/api/pk/squat/end', 'POST', {
+                    sessionId: sum.sessionId,
+                    requestId: sum.retryRequestId || squat.genRequestId(),
+                    reason: 'MANUAL',
+                    elapsedSec: sum.durationSec || 0,
+                }).then(function (serverSum) {
+                    squat.cacheSummary(serverSum);
+                }).catch(function () {});
+            } else {
+                squat.clearSummary();
+            }
+        }
+        this.setData({ summarySheet: false, summary: null });
+        this.renderPool();
+        this.refreshState().catch(function () {});
+    },
 });
+
+/* ---------------- 工具函数 ---------------- */
 
 // 榜单只展示昵称与段位图标：昵称不能还是「我」「拉友xxxx」这种兜底名
 function profileReady(me) {
