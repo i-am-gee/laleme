@@ -215,7 +215,7 @@ Page({
                 if (aborted()) {
                     return null;
                 }
-                return cloud.call('/api/pk/board', 'GET');
+                return cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted });
             })
             .then(function (res) {
                 if (!res) {
@@ -542,7 +542,10 @@ Page({
         }
         const that = this;
         const myEpoch = squat.cleanupEpoch();
-        this._statePromise = cloud.call('/api/pk/squat/state', 'GET').then(function (st) {
+        const aborted = function () {
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+        };
+        this._statePromise = cloud.call('/api/pk/squat/state', 'GET', undefined, { isCancelled: aborted }).then(function (st) {
             that._statePromise = null;
             if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                 return null; // 清理前发出的回包作废，不再落地到页面
@@ -581,7 +584,7 @@ Page({
             return st;
         }, function (err) {
             that._statePromise = null;
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+            if ((err && err.cancelled) || aborted()) {
                 return null;
             }
             if (err && err.httpStatus === 404) {
@@ -1432,13 +1435,16 @@ Page({
 
     loadInboxFirst(gen) {
         const that = this;
-        squat.fetchInbox(undefined, 50).then(function (res) {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+        const guard = function () {
+            return squat.hasPendingCleanup() || gen !== that._inboxGen || !that.data.inboxSheet;
+        };
+        squat.fetchInbox(undefined, 50, { isCancelled: guard }).then(function (res) {
+            if (guard()) {
                 return;
             }
             that.applyInbox(res, false);
         }).catch(function (err) {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+            if (guard() || (err && err.cancelled)) {
                 return;
             }
             that.setData({
@@ -1502,9 +1508,14 @@ Page({
         haptics.light();
         this.setData({ inboxLoading: true });
         const after = Number(this.data.inboxAckSeq) || 0;
-        squat.fetchInbox(after, 50).then(function (res) {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
-                return; // 抽屉已关闭/重开：丢弃过期回包
+        const myEpoch = squat.cleanupEpoch();
+        const guard = function () {
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+                || gen !== that._inboxGen || !that.data.inboxSheet;
+        };
+        squat.fetchInbox(after, 50, { isCancelled: guard }).then(function (res) {
+            if (guard()) {
+                return; // 抽屉已关闭/重开或清理已开始：丢弃过期回包
             }
             if (that.data.inboxAcking) {
                 // 确认进行中不追加，避免确认范围与展示列表错位
@@ -1512,8 +1523,8 @@ Page({
                 return;
             }
             that.applyInbox(res, true);
-        }).catch(function () {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+        }).catch(function (err) {
+            if (guard() || (err && err.cancelled)) {
                 return;
             }
             that.setData({ inboxLoading: false });
@@ -1531,10 +1542,15 @@ Page({
         }
         const that = this;
         const gen = this._inboxGen;
+        const myEpoch = squat.cleanupEpoch();
         haptics.tap();
         this.setData({ inboxAcking: true });
         squat.ackInbox(seq).then(function (ar) {
             if (gen !== that._inboxGen || !that.data.inboxSheet) {
+                return;
+            }
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                that.setData({ inboxAcking: false });
                 return;
             }
             if (!ar || typeof ar.ackedSeq !== 'number') {
@@ -1562,8 +1578,8 @@ Page({
                 return;
             }
             that.setData({ inboxAcking: false });
-            if (err && err.aborted) {
-                return; // 清理任务中止：静默收尾
+            if ((err && (err.aborted || err.cancelled)) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return; // 清理任务中止/代次已变：静默收尾，不弹失败提示
             }
             wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
         });
@@ -1595,8 +1611,13 @@ Page({
             const hasItems = (that.data.inboxItems || []).length > 0;
             const after = hasItems ? that.data.inboxAckSeq : undefined;
             const gen = that._inboxGen;
-            squat.fetchInbox(after, 20).then(function (res) {
-                if (gen !== that._inboxGen || !that.data.inboxSheet || that.data.inboxAcking) {
+            const myEpoch = squat.cleanupEpoch();
+            const guard = function () {
+                return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+                    || gen !== that._inboxGen || !that.data.inboxSheet;
+            };
+            squat.fetchInbox(after, 20, { isCancelled: guard }).then(function (res) {
+                if (guard() || that.data.inboxAcking) {
                     return;
                 }
                 const rows = (res && res.items) || [];

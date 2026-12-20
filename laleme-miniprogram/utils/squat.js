@@ -227,8 +227,8 @@ function isJoinedLocal() {
 
 /* ---------------- 接口封装 ---------------- */
 
-function getState() {
-    return cloud.call('/api/pk/squat/state', 'GET');
+function getState(opts) {
+    return cloud.call('/api/pk/squat/state', 'GET', undefined, opts);
 }
 
 function leaseRemain(leaseUntil, serverTime) {
@@ -319,11 +319,14 @@ function start(visibility) {
     }
     const requestId = pending.requestId;
     const myEpoch = epoch;
+    const aborted = function () {
+        return stale(myEpoch) || hasPendingCleanup();
+    };
     return cloud.call('/api/pk/squat/start', 'POST', {
         requestId: requestId,
         visibility: vis,
-    }).then(function (res) {
-        if (stale(myEpoch) || hasPendingCleanup()) {
+    }, { isCancelled: aborted }).then(function (res) {
+        if (aborted()) {
             throw abortedError();
         }
         clearPendingStart(requestId);
@@ -332,15 +335,15 @@ function start(visibility) {
         }
         return adoptFromResponse(res);
     }).catch(function (err) {
-        if (err && err.aborted) {
-            throw err;
+        if (err && (err.aborted || err.cancelled)) {
+            throw abortedError();
         }
         if (err && err.serverCode === 'session_active') {
-            if (!stale(myEpoch)) {
+            if (!aborted()) {
                 clearPendingStart(requestId);
             }
-            return getState().then(function (st) {
-                if (stale(myEpoch) || hasPendingCleanup()) {
+            return getState({ isCancelled: aborted }).then(function (st) {
+                if (aborted()) {
                     throw abortedError();
                 }
                 const me = st && st.me;
@@ -354,8 +357,13 @@ function start(visibility) {
             });
         }
         // 只有服务端明确拒绝（4xx）才清除未决编号；网络失败与 5xx 保留原编号重试
-        if (!stale(myEpoch) && err && err.fromServer && Number(err.httpStatus) < 500) {
+        if (!aborted() && err && err.fromServer && Number(err.httpStatus) < 500) {
             clearPendingStart(requestId);
+        }
+        throw err;
+    }).catch(function (err) {
+        if (err && err.cancelled) {
+            throw abortedError();
         }
         throw err;
     });
@@ -383,14 +391,17 @@ function setVisibility(visibility) {
     }
     const target = visibility === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC';
     const myEpoch = epoch;
+    const aborted = function () {
+        return stale(myEpoch) || hasPendingCleanup();
+    };
     // 切隐身前先停止续租意图，等待服务端确认
     return cloud.call('/api/pk/squat/visibility', 'POST', {
         sessionId: s.sessionId,
         visibility: target,
         expectedRevision: s.revision,
         requestId: genRequestId(),
-    }).then(function (res) {
-        if (stale(myEpoch) || hasPendingCleanup()) {
+    }, { isCancelled: aborted }).then(function (res) {
+        if (aborted()) {
             throw abortedError();
         }
         s.visibility = res.visibility;
@@ -406,6 +417,11 @@ function setVisibility(visibility) {
             scheduleHeartbeat(20000);
         }
         return res;
+    }).catch(function (err) {
+        if (err && err.cancelled) {
+            throw abortedError();
+        }
+        throw err;
     });
 }
 
@@ -533,35 +549,38 @@ function sendCheer(targetMemberId, code) {
         });
     }
     const myEpoch = epoch;
+    const aborted = function () {
+        return stale(myEpoch) || hasPendingCleanup();
+    };
     return cloud.call('/api/pk/squat/cheers/send', 'POST', {
         requestId: requestId,
         targetMemberId: targetMemberId,
         code: code,
-    }).then(function (res) {
-        if (stale(myEpoch) || hasPendingCleanup()) {
+    }, { isCancelled: aborted }).then(function (res) {
+        if (aborted()) {
             throw abortedError();
         }
         clearPendingCheer(requestId);
         return res;
     }).catch(function (err) {
-        if (err && err.aborted) {
-            throw err;
+        if (err && (err.aborted || err.cancelled)) {
+            throw abortedError();
         }
         // 仅服务端明确拒绝（4xx）清除编号；网络失败与 5xx 可能已提交，保留原编号避免重复扣额度
-        if (!stale(myEpoch) && err && err.fromServer && Number(err.httpStatus) < 500) {
+        if (!aborted() && err && err.fromServer && Number(err.httpStatus) < 500) {
             clearPendingCheer(requestId);
         }
         throw err;
     });
 }
 
-function fetchInbox(afterSeq, limit) {
+function fetchInbox(afterSeq, limit, opts) {
     const lim = Math.max(1, Math.min(50, Number(limit) || 20));
     let qs = '?limit=' + lim;
     if (afterSeq !== undefined && afterSeq !== null && afterSeq !== '') {
         qs = '?afterSeq=' + (Number(afterSeq) || 0) + '&limit=' + lim;
     }
-    return cloud.call('/api/pk/squat/cheers/inbox' + qs, 'GET');
+    return cloud.call('/api/pk/squat/cheers/inbox' + qs, 'GET', undefined, opts);
 }
 
 // 用户明确确认「本页标为已读」才提交
@@ -574,10 +593,13 @@ function ackInbox(throughSeq) {
         return Promise.reject(abortedError());
     }
     const myEpoch = epoch;
-    return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: seq })
+    const aborted = function () {
+        return stale(myEpoch) || hasPendingCleanup();
+    };
+    return cloud.call('/api/pk/squat/cheers/ack', 'POST', { throughSeq: seq }, { isCancelled: aborted })
         .then(function (ar) {
             // 清理开始/完成后不得再把已读游标写回本机
-            if (stale(myEpoch) || hasPendingCleanup()) {
+            if (aborted()) {
                 throw abortedError();
             }
             if (ar && typeof ar.ackedSeq === 'number') {
@@ -585,6 +607,12 @@ function ackInbox(throughSeq) {
                 wx.setStorageSync(ACK_KEY, Math.max(prev, ar.ackedSeq));
             }
             return ar;
+        })
+        .catch(function (err) {
+            if (err && err.cancelled) {
+                throw abortedError();
+            }
+            throw err;
         });
 }
 
@@ -721,31 +749,30 @@ function advanceTask() {
         rerunRequested = true;
         return advancing;
     }
-    // lastOk 保留任意一轮的成功结果：任务被本轮移除后，续跑读到空任务不得把 true 覆盖成 false
-    const loop = function (lastOk) {
+    // 每一轮都以「本轮开始前的任务身份」为准；续跑在同一微任务内消费并释放 advancing，
+    // 不留「最后一次检查 rerun 之后、清空 advancing 之前」的窗口。
+    const step = function () {
+        const before = readTask();
         return advanceTaskInner().then(function (v) {
-            const ok = lastOk || v;
             if (rerunRequested) {
                 rerunRequested = false;
-                return loop(ok);
+                return step();
             }
+            const after = readTask();
+            // 任务已被完成并移除 → 成功；仍存在 → 以本轮结果为准（不把旧任务的成功算到新任务上）
+            const ok = !after ? !!before : !!v;
+            advancing = null;
             return ok;
         }, function () {
             if (rerunRequested) {
                 rerunRequested = false;
-                return loop(lastOk);
+                return step();
             }
-            return lastOk;
+            advancing = null;
+            return false;
         });
     };
-    advancing = loop(false).then(function (v) {
-        advancing = null;
-        return v;
-    }, function () {
-        advancing = null;
-        rerunRequested = false;
-        return false;
-    });
+    advancing = step();
     return advancing;
 }
 

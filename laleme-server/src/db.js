@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS pk_members (
   joined_at  INTEGER NOT NULL,
   active     INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS user_auth (
+  openid TEXT PRIMARY KEY,
+  gen    TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS invites (
   token      TEXT PRIMARY KEY,
   from_id    TEXT NOT NULL,
@@ -177,6 +181,10 @@ const MYSQL_SCHEMA = [
     openid VARCHAR(64) PRIMARY KEY,
     joined_at BIGINT NOT NULL,
     active TINYINT NOT NULL DEFAULT 1
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS user_auth (
+    openid VARCHAR(64) PRIMARY KEY,
+    gen VARCHAR(64) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS friend_subs (
     owner VARCHAR(64) NOT NULL,
@@ -433,13 +441,25 @@ export async function openDb() {
     if (patch.nick === '' || patch.nick === null) {
       delete patch.nick;
     }
-    const existing = await base.one('SELECT * FROM users WHERE openid = ?', [openid]);
+    let existing = await base.one('SELECT * FROM users WHERE openid = ?', [openid]);
     if (!existing) {
-      await base.run(
-        'INSERT INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [openid, patch.nick || null, patch.avatar || null, JSON.stringify(patch.settings || {}), now, now]
-      );
-      return { openid, nick: patch.nick || null, avatar: patch.avatar || null, settings: patch.settings || {}, createdAt: now };
+      try {
+        await base.run(
+          'INSERT INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [openid, patch.nick || null, patch.avatar || null, JSON.stringify(patch.settings || {}), now, now]
+        );
+        return { openid, nick: patch.nick || null, avatar: patch.avatar || null, settings: patch.settings || {}, createdAt: now };
+      } catch (err) {
+        // 并发首次登录：另一请求刚插入同一用户行，转为更新路径合并
+        const msg = String(err && err.message || '');
+        if (!/UNIQUE constraint failed|Duplicate entry/i.test(msg)) {
+          throw err;
+        }
+        existing = await base.one('SELECT * FROM users WHERE openid = ?', [openid]);
+        if (!existing) {
+          throw err;
+        }
+      }
     }
     const nick = patch.nick === undefined ? existing.nick : patch.nick;
     const avatar = patch.avatar === undefined ? existing.avatar : patch.avatar;
@@ -539,12 +559,8 @@ export async function openDb() {
           err.code = 'reauth_required';
           throw err;
         }
-        let settings = user.settings;
-        if (typeof settings === 'string') {
-          try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
-        }
-        const curGen = settings && settings.sessionGen ? String(settings.sessionGen) : '';
-        if (curGen !== String(tokenGen)) {
+        const authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+        if (!authRow || String(authRow.gen) !== String(tokenGen)) {
           const err = new Error('登录会话已失效，请重新进入');
           err.status = 401;
           err.code = 'session_stale';
@@ -578,16 +594,46 @@ export async function openDb() {
     return !!row;
   };
 
+  // 账号世代独立存表（server 控制），不受用户提醒设置覆盖；
+  // 同一事务内创建/复用，两个并发首次登录拿到同一世代
+  base.ensureAccountGen = async function ensureAccountGen(openid) {
+    return base.tx(async (q) => {
+      if (base.driver === 'mysql') {
+        await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
+      }
+      const cur = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+      if (cur && cur.gen) {
+        return String(cur.gen);
+      }
+      const gen = randomUUID();
+      if (base.driver === 'mysql') {
+        await q.run('INSERT IGNORE INTO user_auth (openid, gen) VALUES (?, ?)', [openid, gen]);
+      } else {
+        await q.run('INSERT OR IGNORE INTO user_auth (openid, gen) VALUES (?, ?)', [openid, gen]);
+      }
+      const row = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+      return row ? String(row.gen) : gen;
+    });
+  };
+
   base.getAccountGen = async function getAccountGen(openid) {
-    const row = await base.one('SELECT settings FROM users WHERE openid = ?', [openid]);
-    if (!row) {
-      return null;
-    }
-    let settings = row.settings;
-    if (typeof settings === 'string') {
-      try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
-    }
-    return settings && settings.sessionGen ? String(settings.sessionGen) : '';
+    const row = await base.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+    return row && row.gen ? String(row.gen) : null;
+  };
+
+  // 进程内按账号串行锁：注销与实际发送（含等待 accessToken）互斥，保证注销提交后不会再开始发送或写回日志/额度
+  const userLocks = new Map();
+  base.withUserLock = function withUserLock(openid, fn) {
+    const prev = userLocks.get(openid) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    const tail = next.then(() => {}, () => {});
+    userLocks.set(openid, tail);
+    tail.then(() => {
+      if (userLocks.get(openid) === tail) {
+        userLocks.delete(openid);
+      }
+    });
+    return next;
   };
 
   // 推送日志占位与注销串行：锁 users 行后校验账号世代/存在性再写 push_logs，注销后不会再写回日志
@@ -601,12 +647,8 @@ export async function openDb() {
         return 'no_user';
       }
       if (gen !== null && gen !== undefined) {
-        let settings = row.settings;
-        if (typeof settings === 'string') {
-          try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
-        }
-        const curGen = settings && settings.sessionGen ? String(settings.sessionGen) : '';
-        if (!gen || curGen !== String(gen)) {
+        const authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
+        if (!gen || !authRow || String(authRow.gen) !== String(gen)) {
           return 'stale';
         }
       }
@@ -889,7 +931,8 @@ export async function openDb() {
 
   // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）
   base.purgeUser = async function purgeUser(openid) {
-    return base.tx(async (q) => {
+    // 与提醒派发等进程内异步任务串行；随后事务再与同步批次/退榜串行
+    return base.withUserLock(openid, () => base.tx(async (q) => {
       if (base.driver === 'mysql') {
         // 先锁 users 行：与 syncPushBatch 的整批写入串行，保证注销确认后旧同步批次无法再提交
         await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
@@ -909,8 +952,9 @@ export async function openDb() {
       await q.run('DELETE FROM pk_cheer_counters WHERE openid = ?', [openid]);
       await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
       await q.run('DELETE FROM pk_cheer_limits WHERE sender_openid = ? OR target_openid = ?', [openid, openid]);
+      await q.run('DELETE FROM user_auth WHERE openid = ?', [openid]);
       await q.run('DELETE FROM users WHERE openid = ?', [openid]);
-    });
+    }));
   };
 
   return base;
