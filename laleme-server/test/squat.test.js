@@ -442,6 +442,32 @@ const tokPushLegacy = await bearer('POST', '/api/sync/push', legacyPayload + '.'
 check('无账号世代的旧版令牌写入返回 401 reauth_required',
   tokPushLegacy.status === 401 && tokPushLegacy.data.error.code === 'reauth_required', tokPushLegacy.data);
 
+// 普通设置更新不得破坏账号世代：保存提醒开关后原令牌仍可同步
+const TOK2 = 'u_sq_tok2';
+const lgTok2 = await j('POST', '/api/login', { code: 'debug:' + TOK2 }, TOK2);
+const tok2 = lgTok2.data.token;
+const settingsRes = await bearer('POST', '/api/push/settings', tok2, { friendNotify: true });
+const pushAfterSettings = await bearer('POST', '/api/sync/push', tok2, recBody('tok2-1'));
+check('保存提醒设置不清掉账号世代，原令牌仍可同步', settingsRes.status === 200 && pushAfterSettings.status === 200,
+  { settings: settingsRes.status, push: pushAfterSettings.status, err: pushAfterSettings.data && pushAfterSettings.data.error });
+
+// 并发首次登录：两个请求共享同一账号世代，两枚令牌都可写入
+const TOK3 = 'u_sq_tok3';
+const [lgA, lgB] = await Promise.all([
+  j('POST', '/api/login', { code: 'debug:' + TOK3 }, TOK3),
+  j('POST', '/api/login', { code: 'debug:' + TOK3 }, TOK3),
+]);
+const pushA = await bearer('POST', '/api/sync/push', lgA.data.token, recBody('tok3-a'));
+const pushB = await bearer('POST', '/api/sync/push', lgB.data.token, recBody('tok3-b'));
+const tok3Rows = await db.all('SELECT * FROM user_auth WHERE openid = ?', [TOK3]);
+check('并发首次登录共享同一账号世代，两令牌均可写入', Boolean(lgA.data.token) && Boolean(lgB.data.token)
+  && pushA.status === 200 && pushB.status === 200 && tok3Rows.length === 1,
+  { a: pushA.status, b: pushB.status, authRows: tok3Rows.length });
+await db.purgeUser(TOK2);
+await db.purgeUser(TOK3);
+const authGone = await db.one('SELECT gen FROM user_auth WHERE openid = ?', [TOK3]);
+check('注销后账号世代行一并清除', !authGone, authGone);
+
 const markBefore = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-01', null);
 await db.purgeUser(TOK_U);
 const markAfter = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-02', null);

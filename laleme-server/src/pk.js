@@ -107,36 +107,49 @@ export async function notifyMembersOnRecord(db, pusher, openid, gen) {
   const me = (await profilesOf(db, [openid]))[0];
   let sent = 0;
   for (const fid of others) {
-    if (!(await db.userExists(fid))) {
-      continue;
+    // 发起者已被注销或重建：立即停止后续派发（已发出的外部请求不可撤回，但不再新增）
+    if (!(await db.userExists(openid))) {
+      break;
     }
-    const fs = await getSettings(db, fid);
-    if (!fs.friendNotify) {
-      continue;
+    if (gen) {
+      const g = await db.getAccountGen(openid);
+      if (!g || g !== gen) {
+        break;
+      }
     }
-    const quota = await db.quotaOf(fid, pusher.TPL.friend);
-    if (quota <= 0) {
-      continue;
-    }
-    const claimed = await db.markPushedAccount(fid, 'pk', day, null);
-    if (claimed !== 'ok') {
-      continue;
-    }
-    // 发送前最后复核账号仍存在（外部渠道请求一旦发出不可撤回，仅能保证注销后不再新发）
-    if (!(await db.userExists(fid))) {
+    // 接收者维度按账号串行：占位、实际发送（含等待 accessToken）与额度/日志结果更新都在锁内，
+    // 注销要么在发送前排队并清空（跳过发送），要么等本次发送收尾后整体删除日志与额度
+    const delivered = await db.withUserLock(fid, async () => {
+      if (!(await db.userExists(fid))) {
+        return false;
+      }
+      const fs = await getSettings(db, fid);
+      if (!fs.friendNotify) {
+        return false;
+      }
+      const quota = await db.quotaOf(fid, pusher.TPL.friend);
+      if (quota <= 0) {
+        return false;
+      }
+      const receiverGen = await db.getAccountGen(fid);
+      const claimed = await db.markPushedAccount(fid, 'pk', day, receiverGen || null);
+      if (claimed !== 'ok') {
+        return false;
+      }
+      const res = await pusher.sendSubscribe({
+        openid: fid,
+        templateId: pusher.TPL.friend,
+        data: pusher.friendData({ nick: me.nick, streak: me.streak }),
+      });
+      if (res && res.ok) {
+        await db.consumeQuota(fid, pusher.TPL.friend);
+        return true;
+      }
       await db.clearPushed(fid, 'pk', day);
-      continue;
-    }
-    const res = await pusher.sendSubscribe({
-      openid: fid,
-      templateId: pusher.TPL.friend,
-      data: pusher.friendData({ nick: me.nick, streak: me.streak }),
-    });
-    if (res.ok) {
-      await db.consumeQuota(fid, pusher.TPL.friend);
+      return false;
+    }).catch(() => false);
+    if (delivered) {
       sent += 1;
-    } else {
-      await db.clearPushed(fid, 'pk', day);
     }
   }
   return { sent, members: others.length };

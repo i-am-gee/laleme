@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 // 拉了么服务端 M1：账号 + 记录同步
 // 运行在微信云托管：用户身份由平台注入的 X-WX-OPENID 头提供，不要自己解析登录态。
 
@@ -350,13 +349,8 @@ async function handle(req, res) {
       avatar: body.avatar,
       settings: body.settings,
     });
-    // 账号世代：首次创建/注销重建时生成随机世代；同一账号已存在则沿用（多设备登录互不踢下线）
-    const curSettings = profile.settings && typeof profile.settings === 'object' ? profile.settings : {};
-    let gen = curSettings.sessionGen;
-    if (!gen) {
-      gen = randomUUID();
-      profile = await db.upsertUser(openid, { settings: Object.assign({}, curSettings, { sessionGen: gen }) });
-    }
+    // 账号世代：服务端独立存表并在同一事务内创建/复用（注销重建生成新世代；多设备登录共享同一世代）
+    const gen = await db.ensureAccountGen(openid);
     const count = await db.countRecords(openid);
     send(res, 200, { token: signToken(openid, gen), profile, recordCount: count });
     return;
