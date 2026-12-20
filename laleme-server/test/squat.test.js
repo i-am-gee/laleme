@@ -406,21 +406,46 @@ const hDev = await db.one('SELECT * FROM devices WHERE openid = ?', [SYNC_U]);
 check('注销后空批次带设备号同样被拒且不写设备表', hPushEmpty.status === 403
   && hPushEmpty.data.error.code === 'account_deleted' && !hDev, { status: hPushEmpty.status, hDev });
 
-// 账号注销后重新登录（users.created_at 更新）：签发于重建之前的旧令牌不能写入
-const IAT_U = 'u_sq_iat';
-await db.upsertUser(IAT_U, { nick: '会话测试' });
-const freshRec = [{
-  clientId: 'iat-ok-1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now(), deleted: false,
-}];
-const freshCount = await db.syncPushBatch(IAT_U, freshRec, 'dev-iat', Date.now() + 1000);
-const staleTokErr = await db.syncPushBatch(IAT_U, [{
-  clientId: 'iat-old-1', ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now(), deleted: false,
-}], '', Date.now() - 10000).catch((e) => e);
-const iatCount = await db.countRecords(IAT_U);
-check('重建账号之前的旧会话令牌写入被 401 session_stale 拒绝', freshCount === 1
-  && staleTokErr && staleTokErr.code === 'session_stale' && staleTokErr.status === 401 && iatCount === 1,
-  { freshCount, stale: staleTokErr && staleTokErr.code, iatCount });
-await db.purgeUser(IAT_U);
+// 账号世代端到端：注销重建后旧 Bearer 令牌不再可写；无世代旧令牌要求重新登录
+async function bearer(method, path, token, body) {
+  const res = await fetch(base + path, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, data: await res.json() };
+}
+const recBody = (id) => ({ records: [{
+  clientId: id, ts: Date.now(), durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now(), deleted: false,
+}] });
+const TOK_U = 'u_sq_tok';
+const login1 = await j('POST', '/api/login', { code: 'debug:' + TOK_U }, TOK_U);
+const token1 = login1.data.token;
+const tokPush1 = await bearer('POST', '/api/sync/push', token1, recBody('tok-1'));
+await bearer('DELETE', '/api/account', token1);
+const login2 = await j('POST', '/api/login', { code: 'debug:' + TOK_U }, TOK_U);
+const token2 = login2.data.token;
+const tokPushOld = await bearer('POST', '/api/sync/push', token1, recBody('tok-old'));
+const tokPushNew = await bearer('POST', '/api/sync/push', token2, recBody('tok-new'));
+const tokCount = await db.countRecords(TOK_U);
+check('注销重建后的旧 Bearer 令牌写入被 401 session_stale 拒绝，新令牌正常',
+  tokPush1.status === 200 && token1 !== token2 && tokPushOld.status === 401
+  && tokPushOld.data.error.code === 'session_stale' && tokPushNew.status === 200 && tokCount === 1,
+  { p1: tokPush1.status, same: token1 === token2, old: tokPushOld.status, oldCode: tokPushOld.data && tokPushOld.data.error && tokPushOld.data.error.code, fresh: tokPushNew.status, count: tokCount });
+
+const crypto = await import('node:crypto');
+const legacyPayload = Buffer.from(JSON.stringify({ openid: TOK_U, exp: Math.floor(Date.now() / 1000) + 3600 }))
+  .toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const legacySig = crypto.createHmac('sha256', process.env.TOKEN_SECRET).update(legacyPayload).digest('base64')
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const tokPushLegacy = await bearer('POST', '/api/sync/push', legacyPayload + '.' + legacySig, recBody('tok-legacy'));
+check('无账号世代的旧版令牌写入返回 401 reauth_required',
+  tokPushLegacy.status === 401 && tokPushLegacy.data.error.code === 'reauth_required', tokPushLegacy.data);
+
+const markBefore = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-01', null);
+await db.purgeUser(TOK_U);
+const markAfter = await db.markPushedAccount(TOK_U, 'test-log', '2026-01-02', null);
+check('推送日志占位在注销后返回 no_user（不写回日志）', markBefore === 'ok' && markAfter === 'no_user', { markBefore, markAfter });
 
 // 9. 注销清理新增数据
 await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'FLOW' }, C).catch(() => {});

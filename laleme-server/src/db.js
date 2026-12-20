@@ -518,24 +518,38 @@ export async function openDb() {
 
   // 整批同步推送在同一事务内完成：先锁定并校验用户仍存在，与注销事务串行。
   // 注销先提交：旧批次看到无用户行直接拒绝，不再写回；推送先提交：注销随后整批删除。
-  base.syncPushBatch = async function syncPushBatch(openid, recs, clientId, tokenIatMs) {
+  base.syncPushBatch = async function syncPushBatch(openid, recs, clientId, tokenGen) {
     return base.tx(async (q) => {
       if (base.driver === 'mysql') {
         await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
       }
-      const user = await q.one('SELECT openid, created_at FROM users WHERE openid = ?', [openid]);
+      const user = await q.one('SELECT openid, settings FROM users WHERE openid = ?', [openid]);
       if (!user) {
         const err = new Error('账号已注销，请重新登录');
         err.status = 403;
         err.code = 'account_deleted';
         throw err;
       }
-      // 账号在令牌签发之后才创建 = 注销后重建的新账号：旧会话的令牌不得再写入
-      if (tokenIatMs && Number(user.created_at) > Number(tokenIatMs)) {
-        const err = new Error('登录会话已失效，请重新进入');
-        err.status = 401;
-        err.code = 'session_stale';
-        throw err;
+      // tokenGen === null/undefined：调试鉴权不校验；''：旧版无世代令牌需重新进入；
+      // 与 users.settings.sessionGen 不一致：账号注销重建后的旧会话令牌，不得再写入
+      if (tokenGen !== null && tokenGen !== undefined) {
+        if (!tokenGen) {
+          const err = new Error('登录已升级，请重新进入');
+          err.status = 401;
+          err.code = 'reauth_required';
+          throw err;
+        }
+        let settings = user.settings;
+        if (typeof settings === 'string') {
+          try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
+        }
+        const curGen = settings && settings.sessionGen ? String(settings.sessionGen) : '';
+        if (curGen !== String(tokenGen)) {
+          const err = new Error('登录会话已失效，请重新进入');
+          err.status = 401;
+          err.code = 'session_stale';
+          throw err;
+        }
       }
       for (const rec of recs) {
         await ensureRecordIn(q, openid, rec);
@@ -562,6 +576,47 @@ export async function openDb() {
   base.userExists = async function userExists(openid) {
     const row = await base.one('SELECT openid FROM users WHERE openid = ?', [openid]);
     return !!row;
+  };
+
+  base.getAccountGen = async function getAccountGen(openid) {
+    const row = await base.one('SELECT settings FROM users WHERE openid = ?', [openid]);
+    if (!row) {
+      return null;
+    }
+    let settings = row.settings;
+    if (typeof settings === 'string') {
+      try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
+    }
+    return settings && settings.sessionGen ? String(settings.sessionGen) : '';
+  };
+
+  // 推送日志占位与注销串行：锁 users 行后校验账号世代/存在性再写 push_logs，注销后不会再写回日志
+  base.markPushedAccount = async function markPushedAccount(openid, type, day, gen) {
+    return base.tx(async (q) => {
+      if (base.driver === 'mysql') {
+        await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
+      }
+      const row = await q.one('SELECT settings FROM users WHERE openid = ?', [openid]);
+      if (!row) {
+        return 'no_user';
+      }
+      if (gen !== null && gen !== undefined) {
+        let settings = row.settings;
+        if (typeof settings === 'string') {
+          try { settings = JSON.parse(settings); } catch (e) { settings = {}; }
+        }
+        const curGen = settings && settings.sessionGen ? String(settings.sessionGen) : '';
+        if (!gen || curGen !== String(gen)) {
+          return 'stale';
+        }
+      }
+      try {
+        await q.run('INSERT INTO push_logs (openid, type, day, sent_at) VALUES (?, ?, ?, ?)', [openid, type, day, Date.now()]);
+        return 'ok';
+      } catch (e) {
+        return 'dup';
+      }
+    });
   };
 
   // 增量拉取（按服务端变更序号 seq，不依赖客户端时钟）：游标是 (seq, client_id)

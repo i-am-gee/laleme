@@ -200,15 +200,27 @@ Page({
             return Promise.resolve();
         }
         const myEpoch = squat.cleanupEpoch();
-        return cloud.ensureToken()
+        const aborted = function () {
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+        };
+        return cloud.ensureToken(aborted)
             // 榜单读的是服务端聚合数据：先把本地刚打的卡推上去，否则会显示成「今天还未打卡」
             .then(function () {
+                if (aborted()) {
+                    return null;
+                }
                 return sync.syncAfterWrite().catch(function () {});
             })
             .then(function () {
+                if (aborted()) {
+                    return null;
+                }
                 return cloud.call('/api/pk/board', 'GET');
             })
             .then(function (res) {
+                if (!res) {
+                    return null;
+                }
                 if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                     return null; // 清理前发出的榜单回包作废：不得写回 joined 等本机状态
                 }
@@ -260,7 +272,7 @@ Page({
                 return null;
             })
             .catch(function (err) {
-                if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                if ((err && err.cancelled) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                     return;
                 }
                 that.setData({ ready: true, boardError: true });
@@ -1054,10 +1066,18 @@ Page({
         }
         this._starting = true;
         const that = this;
-        const cfg = cloud.readConfig();
-        const prep = cfg.token ? Promise.resolve() : cloud.ensureToken();
         const myEpoch = squat.cleanupEpoch();
+        const aborted = function () {
+            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+        };
+        const cfg = cloud.readConfig();
+        const prep = cfg.token ? Promise.resolve() : cloud.ensureToken(aborted);
         prep.then(function () {
+            if (aborted()) {
+                const e = new Error('操作已取消');
+                e.aborted = true;
+                throw e;
+            }
             return squat.start(visibility);
         }).then(function (res) {
             that._starting = false;
@@ -1351,7 +1371,7 @@ Page({
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that.setData({ cheerSending: false });
-            if ((err && err.aborted) || squat.hasPendingCleanup()) {
+            if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                 return;
             }
             const codeErr = err && err.serverCode;
@@ -1517,7 +1537,12 @@ Page({
             if (gen !== that._inboxGen || !that.data.inboxSheet) {
                 return;
             }
-            const confirmed = ar && typeof ar.ackedSeq === 'number' ? Number(ar.ackedSeq) : seq;
+            if (!ar || typeof ar.ackedSeq !== 'number') {
+                // 未拿到服务端确认序号：不更新页面游标、不提示已读
+                that.setData({ inboxAcking: false });
+                return;
+            }
+            const confirmed = Number(ar.ackedSeq);
             that._inboxAcked = Math.max(Number(that._inboxAcked || 0), confirmed);
             // 按「服务端实际确认序号」与「当前展示尾序号」重算按钮：
             // 确认期间若有新页/新签追加超出本次确认范围，按钮保持可点
@@ -1537,6 +1562,9 @@ Page({
                 return;
             }
             that.setData({ inboxAcking: false });
+            if (err && err.aborted) {
+                return; // 清理任务中止：静默收尾
+            }
             wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
         });
     },
