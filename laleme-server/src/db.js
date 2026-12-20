@@ -662,8 +662,13 @@ export async function openDb() {
       }
       await q.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
       await q.run(
-        "UPDATE pk_squat_sessions SET ended_at = ?, end_reason = 'LEFT', revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL",
+        "UPDATE pk_squat_sessions SET ended_at = ?, end_reason = 'LEFT', lease_until = 0, revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL",
         [now, now, openid]
+      );
+      // 撤销入榜期间的公开余波：退榜后再入榜不会恢复旧 RECENT
+      await q.run(
+        'UPDATE pk_squat_sessions SET lease_until = 0, updated_at = ? WHERE openid = ? AND ended_at IS NOT NULL AND lease_until > 0',
+        [now, openid]
       );
       await q.run('DELETE FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [openid, openid]);
       await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
@@ -677,7 +682,7 @@ export async function openDb() {
 
   base.pkMembers = async function pkMembers(limit) {
     return base.all(
-      'SELECT openid FROM pk_members WHERE active = 1 ORDER BY joined_at ASC LIMIT ?',
+      'SELECT openid FROM pk_members WHERE active = 1 ORDER BY joined_at ASC, openid ASC LIMIT ?',
       [limit]
     );
   };

@@ -59,7 +59,7 @@ Page({
         sheetReady: false,
 
         /* ---------- 顺气池 ---------- */
-        squatOk: true,
+        squatOk: false,
         poolReady: false,
         poolUnavailable: false,
         poolError: '',
@@ -313,6 +313,10 @@ Page({
 
     noop() {},
 
+    onPageScroll(e) {
+        this._scrollTop = Number(e && e.scrollTop) || 0;
+    },
+
     // 底部导航是自定义组件，任一底部浮层打开时先隐藏，避免遮挡
     _syncTabBar() {
         const any = !!(this.data.sheetOpen || this.data.startSheet || this.data.ownSheet
@@ -543,6 +547,20 @@ Page({
             return st;
         }, function (err) {
             that._statePromise = null;
+            if (err && err.httpStatus === 404) {
+                // 旧服务端无该路由：只降级顺气池，保留原榜功能
+                that._stateMap = {};
+                that._othersFull = [];
+                that.setData({
+                    poolReady: false,
+                    poolUnavailable: true,
+                    squatOk: false,
+                    poolError: '',
+                    poolOthers: [],
+                });
+                that.stopTimers();
+                throw err;
+            }
             that.setData({
                 poolReady: false,
                 poolError: (err && err.message) || '暂时连不上顺气池',
@@ -625,10 +643,15 @@ Page({
                     that.renderPool();
                 }
             })
-            .catch(function () {});
+            .catch(function (err) {
+                // 仅 404 视为永久不可取；网络/5xx 临时失败允许下一次轮询重试
+                if (!(err && Number(err.httpStatus) === 404)) {
+                    delete that._recoverTried[sid];
+                }
+            });
     },
 
-    renderPool() {
+    renderPool(done) {
         const now = Date.now();
         const boardList = this._boardList || [];
         const stateMap = this._stateMap || {};
@@ -724,7 +747,7 @@ Page({
                 shortNick: shortNick(nick),
                 tierIcon: b ? b.tierIcon : (TIER_ICON_BY_LEVEL[tierLevel] || '/assets/rank/none.png'),
                 tierLevel: tierLevel,
-                todayDone: b ? !!b.todayDone : false,
+                todayDone: b ? !!b.todayDone : !!sm.todayDone,
                 state: st,
                 cls: cls,
                 statusText: statusText,
@@ -766,7 +789,8 @@ Page({
         const pageSize = 6;
         const expanded = !!this.data.poolExpanded;
         const total = ordered.length;
-        const pages = Math.max(1, Math.ceil(total / pageSize));
+        // 展开最多两批（每批 6 人），避免无限轮换
+        const pages = Math.min(2, Math.max(1, Math.ceil(total / pageSize)));
         let page = Math.min(Number(this.data.poolPage) || 0, pages - 1);
         if (page < 0) {
             page = 0;
@@ -797,7 +821,7 @@ Page({
             poolHasMorePages: pages > 1,
             poolCanExpand: total > collapsedCount,
             poolQuote: quote,
-        });
+        }, typeof done === 'function' ? done : undefined);
     },
 
     startTimers() {
@@ -851,8 +875,14 @@ Page({
             }
             that.refreshState().then(function () {
                 that._pollFail = 0;
+                if (that.data.poolUnavailable || !that.data.squatOk) {
+                    return;
+                }
                 that.schedulePoll(that.pollBase());
             }, function (err) {
+                if (that.data.poolUnavailable) {
+                    return;
+                }
                 that._pollFail = Number(that._pollFail || 0) + 1;
                 const base = that.pollBase();
                 let wait = Math.min(60000, base * Math.pow(2, Math.min(4, that._pollFail)));
@@ -896,11 +926,21 @@ Page({
         }, function () {});
     },
 
+    _keepScrollAfterRender() {
+        const top = Number(this._scrollTop || 0);
+        if (top > 0) {
+            wx.pageScrollTo({ scrollTop: top, duration: 0 });
+        }
+    },
+
     onPoolToggleExpand() {
         haptics.light();
         const next = !this.data.poolExpanded;
         this.setData({ poolExpanded: next, poolPage: 0 });
-        this.renderPool();
+        const that = this;
+        this.renderPool(function () {
+            that._keepScrollAfterRender();
+        });
     },
 
     onPoolNextPage() {
@@ -908,12 +948,21 @@ Page({
         const pages = Math.max(1, Number(this.data.poolPages) || 1);
         const next = ((Number(this.data.poolPage) || 0) + 1) % pages;
         this.setData({ poolPage: next });
-        this.renderPool();
+        const that = this;
+        this.renderPool(function () {
+            that._keepScrollAfterRender();
+        });
     },
 
     /* ================= 开蹲 / 隐身 / 收工 ================= */
 
     onPoolOwnTap() {
+        if (!this.data.squatOk || this.data.poolUnavailable) {
+            if (this.data.poolUnavailable) {
+                wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
+            }
+            return;
+        }
         const own = this.data.own || {};
         if (own.canManage) {
             haptics.light();
@@ -945,6 +994,14 @@ Page({
 
     doStart(visibility) {
         if (this._starting) {
+            return;
+        }
+        if (!this.data.squatOk || this.data.poolUnavailable) {
+            wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
+            return;
+        }
+        if (squat.hasPendingCleanup()) {
+            wx.showToast({ title: '正在处理退出确认，请稍后再试', icon: 'none' });
             return;
         }
         this._starting = true;
@@ -1178,6 +1235,10 @@ Page({
         if (this.data.cheerSending || !this.data.cheerCanSend) {
             return;
         }
+        if (squat.hasPendingCleanup()) {
+            wx.showToast({ title: '正在处理退出确认，请稍后再试', icon: 'none' });
+            return;
+        }
         const target = this.data.cheerTarget;
         const code = this.data.cheerCode;
         if (!target || !code) {
@@ -1386,10 +1447,29 @@ Page({
             if (!that._visible || !that.data.inboxSheet) {
                 return;
             }
-            // 打开收件箱时每 10 秒静默取一次最新未读页（不推进已读）
-            squat.fetchInbox(undefined, 50).then(function (res) {
-                if (that.data.inboxSheet && !that.data.inboxAcking) {
-                    that.applyInbox(res, false);
+            if (that.data.inboxAcking) {
+                that.scheduleInboxPoll();
+                return;
+            }
+            // 打开收件箱时每 10 秒只把「已展示最后一页之后」的新签追加进来，
+            // 不覆盖已加载分页，也不回退确认范围
+            const hasItems = (that.data.inboxItems || []).length > 0;
+            const after = hasItems ? that.data.inboxAckSeq : undefined;
+            squat.fetchInbox(after, 20).then(function (res) {
+                if (!that.data.inboxSheet || that.data.inboxAcking) {
+                    return;
+                }
+                const rows = (res && res.items) || [];
+                if (rows.length) {
+                    that.applyInbox(res, true);
+                } else {
+                    const unread = res && res.unreadCount !== undefined
+                        ? Number(res.unreadCount)
+                        : Number(that.data.poolUnread || 0);
+                    that.setData({
+                        poolUnread: unread,
+                        inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
+                    });
                 }
             }).catch(function () {});
             that.scheduleInboxPoll();
@@ -1466,12 +1546,14 @@ Page({
         }
         haptics.tap();
         this.setData({ summarySheet: false });
+        const that = this;
         wx.navigateTo({
             url: '/pages/record/record?durationMin=' + sum.durationMin
                 + '&timestamp=' + sum.endedAt
                 + '&sessionId=' + encodeURIComponent(sum.sessionId || ''),
             fail: function () {
                 wx.showToast({ title: '打开记录表单失败', icon: 'none' });
+                that.setData({ summarySheet: true });
             },
         });
     },

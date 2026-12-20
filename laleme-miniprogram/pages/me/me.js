@@ -34,18 +34,9 @@ Page({
 
     onLoad() {
         this.setData({ navTop: getNavTop() });
-        const that = this;
-        try {
-            require('../../utils/squat.js').setCleanupListener(function () {
-                that.refreshCloudStatus();
-                that.syncIfNeeded();
-            });
-        } catch (e) {
-            // 忽略
-        }
     },
 
-    onUnload() {
+    onHide() {
         try {
             require('../../utils/squat.js').setCleanupListener(null);
         } catch (e) {
@@ -56,6 +47,15 @@ Page({
     onShow() {
         this.setData({ xmas: theme.enabled() });
         syncTabBar(this, 3);
+        const that = this;
+        try {
+            require('../../utils/squat.js').setCleanupListener(function () {
+                that.refreshCloudStatus();
+                that.syncIfNeeded();
+            });
+        } catch (e) {
+            // 忽略
+        }
         this.refresh();
         this.refreshCloudStatus();
         this.syncIfNeeded();

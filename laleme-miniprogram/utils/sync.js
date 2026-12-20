@@ -276,7 +276,19 @@ function pullAll() {
 
 let running = null;
 
+function cleanupPending() {
+    try {
+        return require('./squat.js').hasPendingCleanup();
+    } catch (e) {
+        return false;
+    }
+}
+
 function syncNow() {
+    // 退出/关云/注销的清理任务未完成前，拦截一切普通同步，避免清理后又被旧任务写回云端
+    if (cleanupPending()) {
+        return Promise.resolve({ skipped: true, reason: 'cleanup_pending' });
+    }
     const cfg = cloud.readConfig();
     if (!cfg.enabled) {
         return Promise.resolve({ skipped: true });
