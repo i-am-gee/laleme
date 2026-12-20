@@ -174,6 +174,10 @@ function stale(e) {
     return e !== epoch;
 }
 
+function cleanupEpoch() {
+    return epoch;
+}
+
 function markSaved(sessionId, recordId) {
     if (sessionId) {
         wx.setStorageSync(SAVED_PREFIX + sessionId, recordId || 1);
@@ -252,8 +256,11 @@ function adoptFromResponse(res) {
     return res;
 }
 
-function adoptFromMe(me, serverTime) {
+function adoptFromMe(me, serverTime, expectedEpoch) {
     if (!me || !me.sessionId || hasPendingCleanup()) {
+        return null;
+    }
+    if (expectedEpoch !== undefined && expectedEpoch !== epoch) {
         return null;
     }
     const visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
@@ -310,17 +317,19 @@ function start(visibility) {
         requestId: requestId,
         visibility: vis,
     }).then(function (res) {
-        wx.removeStorageSync(PENDING_START_KEY);
         if (stale(myEpoch) || hasPendingCleanup()) {
             return res;
         }
+        clearPendingStart(requestId);
         if (res && res.state === 'ENDED') {
             return res;
         }
         return adoptFromResponse(res);
     }).catch(function (err) {
         if (err && err.serverCode === 'session_active') {
-            wx.removeStorageSync(PENDING_START_KEY);
+            if (!stale(myEpoch)) {
+                clearPendingStart(requestId);
+            }
             return getState().then(function (st) {
                 const me = st && st.me;
                 if (!stale(myEpoch) && st && st.joined && me && me.sessionId && me.state !== 'IDLE') {
@@ -333,11 +342,26 @@ function start(visibility) {
             });
         }
         // 只有服务端明确拒绝（4xx）才清除未决编号；网络失败与 5xx 保留原编号重试
-        if (err && err.fromServer && Number(err.httpStatus) < 500) {
-            wx.removeStorageSync(PENDING_START_KEY);
+        if (!stale(myEpoch) && err && err.fromServer && Number(err.httpStatus) < 500) {
+            clearPendingStart(requestId);
         }
         throw err;
     });
+}
+
+// 只清除仍属于本次请求的未决编号，避免旧回包删掉后来新操作写入的编号
+function clearPendingStart(requestId) {
+    const cur = wx.getStorageSync(PENDING_START_KEY);
+    if (cur && cur.requestId === requestId) {
+        wx.removeStorageSync(PENDING_START_KEY);
+    }
+}
+
+function clearPendingCheer(requestId) {
+    const cur = wx.getStorageSync(PENDING_CHEER_KEY);
+    if (cur && cur.requestId === requestId) {
+        wx.removeStorageSync(PENDING_CHEER_KEY);
+    }
 }
 
 function setVisibility(visibility) {
@@ -496,17 +520,20 @@ function sendCheer(targetMemberId, code) {
             at: Date.now(),
         });
     }
+    const myEpoch = epoch;
     return cloud.call('/api/pk/squat/cheers/send', 'POST', {
         requestId: requestId,
         targetMemberId: targetMemberId,
         code: code,
     }).then(function (res) {
-        wx.removeStorageSync(PENDING_CHEER_KEY);
+        if (!stale(myEpoch) && !hasPendingCleanup()) {
+            clearPendingCheer(requestId);
+        }
         return res;
     }).catch(function (err) {
         // 仅服务端明确拒绝（4xx）清除编号；网络失败与 5xx 可能已提交，保留原编号避免重复扣额度
-        if (err && err.fromServer && Number(err.httpStatus) < 500) {
-            wx.removeStorageSync(PENDING_CHEER_KEY);
+        if (!stale(myEpoch) && err && err.fromServer && Number(err.httpStatus) < 500) {
+            clearPendingCheer(requestId);
         }
         throw err;
     });
@@ -558,31 +585,46 @@ function notifyCleanupListenerImpl(kind) {
 notifyCleanupListener = notifyCleanupListenerImpl;
 
 function listSquatKeys() {
-    let keys = [];
-    try {
-        const info = wx.getStorageInfoSync();
-        keys = (info && info.keys) || [];
-    } catch (e) {
-        keys = [];
-    }
+    // 枚举失败必须抛错：不能把「读不到键」当成「没有键」而误报清理完成
+    const info = wx.getStorageInfoSync();
+    const keys = (info && info.keys) || [];
     return keys.filter(function (k) {
         if (k === TASK_KEY) {
             return false; // 待确认任务由收尾流程显式清除
         }
-        return k.indexOf('laleme_squat') === 0 || k === JOINED_KEY;
+        return k.indexOf('laleme_squat') === 0 || k === JOINED_KEY || k === 'laleme_squat_pending_leave';
     });
 }
 
+const TASK_RANK = { leave: 1, cloud_off: 2, purge: 3 };
+
 function readTask() {
     const t = wx.getStorageSync(TASK_KEY);
-    if (!t || typeof t !== 'object' || !t.kind) {
-        return null;
+    if (t && typeof t === 'object' && t.kind) {
+        return t;
     }
-    return t;
+    // 兼容上一版只存字符串的待确认任务键
+    const legacy = wx.getStorageSync('laleme_squat_pending_leave');
+    if (legacy) {
+        const kind = legacy === 'cloud_off' ? 'cloud_off' : 'leave';
+        const migrated = { id: 'legacy-' + kind, kind: kind, stage: 'server' };
+        try {
+            wx.setStorageSync(TASK_KEY, migrated);
+            wx.removeStorageSync('laleme_squat_pending_leave');
+        } catch (e) {
+            // 写入迁移失败时仍按内存对象处理
+        }
+        return migrated;
+    }
+    return null;
 }
 
 function writeTask(task) {
     wx.setStorageSync(TASK_KEY, task);
+}
+
+function sameTask(a, b) {
+    return !!(a && b && a.id === b.id && a.kind === b.kind);
 }
 
 function hasPendingCleanup() {
@@ -592,13 +634,26 @@ function hasPendingCleanup() {
 // 服务端清理确认后调用：只清本机一起蹲相关缓存，不动健康记录与云端记录副本
 function purgeLocalSquat() {
     clearPendingMarkersOnly();
-    listSquatKeys().forEach(function (k) {
-        try { wx.removeStorageSync(k); } catch (e) { /* ignore */ }
+    const keys = listSquatKeys();
+    let failed = false;
+    keys.forEach(function (k) {
+        try {
+            wx.removeStorageSync(k);
+        } catch (e) {
+            failed = true;
+        }
     });
-    setJoined(false);
+    try {
+        setJoined(false);
+    } catch (e) {
+        failed = true;
+    }
     stopWatchers();
     if (handlingExpired) {
         handlingExpired = null;
+    }
+    if (failed) {
+        throw new Error('本机缓存未清理干净');
     }
 }
 
@@ -632,19 +687,41 @@ function runServerStep(task) {
     return cloud.call('/api/pk/leave', 'POST', {});
 }
 
-// 持久清理任务推进：server 阶段确认后落盘 local 阶段，再执行本机收尾；任一步失败保留任务供前台重试
+let advancing = null;
+
+// 持久清理任务推进：同一时间只推进一个；每一步都校验任务身份，旧回调不会覆盖/删除新任务
 function advanceTask() {
+    if (advancing) {
+        return advancing;
+    }
+    advancing = advanceTaskInner().then(function (v) {
+        advancing = null;
+        return v;
+    }, function () {
+        advancing = null;
+        return false;
+    });
+    return advancing;
+}
+
+function advanceTaskInner() {
     const task = readTask();
     if (!task) {
         return Promise.resolve(false);
     }
     if (task.stage === 'server') {
-        return runServerStep(task).then(function () {
-            const next = { kind: task.kind, stage: 'local' };
+        return Promise.resolve().then(function () {
+            return runServerStep(task);
+        }).then(function () {
+            const cur = readTask();
+            if (!sameTask(cur, task)) {
+                return false; // 期间任务被替换：不覆盖新任务
+            }
+            const next = { id: task.id, kind: task.kind, stage: 'local' };
             writeTask(next);
             return localStep(next);
         }).catch(function () {
-            return false;
+            return false; // 服务端未确认：保留 server 阶段
         });
     }
     return localStep(task);
@@ -654,22 +731,33 @@ function localStep(task) {
     return Promise.resolve().then(function () {
         return finishLocal(task);
     }).then(function () {
+        const cur = readTask();
+        if (!sameTask(cur, task)) {
+            return false; // 任务身份已变：保留新任务
+        }
         wx.removeStorageSync(TASK_KEY);
         notifyCleanupListener(task.kind);
         return true;
     }).catch(function () {
-        // 本机收尾失败（如写配置失败）：任务保持在 local 阶段，下次前台重试
+        // 本机收尾任一步失败：任务保持在 local 阶段，不报告成功
         return false;
     });
 }
 
-// 开启清理任务：递增代次作废旧回包，冻结监听与心跳，落盘持久任务
+// 开启清理任务：递增代次作废旧回包，冻结监听与心跳，落盘持久任务。
+// 已有同级或更强任务时不覆盖（purge > cloud_off > leave）。
 function beginCleanup(kind) {
     epoch += 1;
     stopWatchers();
     stopHeartbeat();
     handlingExpired = null;
-    writeTask({ kind: kind, stage: 'server' });
+    const cur = readTask();
+    if (cur && (TASK_RANK[cur.kind] || 0) >= (TASK_RANK[kind] || 0)) {
+        return cur;
+    }
+    const task = { id: genRequestId(), kind: kind, stage: 'server' };
+    writeTask(task);
+    return task;
 }
 
 // 退出 PK 榜（服务端确认后清本机状态；弱网留下待确认清理任务）
@@ -707,6 +795,22 @@ function purgeAccount() {
 
 function retryPendingCleanup() {
     return advanceTask();
+}
+
+/* ---------------- 网络恢复自动重试待确认清理 ---------------- */
+
+let networkBound = false;
+
+function initNetworkRetry() {
+    if (networkBound || typeof wx === 'undefined' || typeof wx.onNetworkStatusChange !== 'function') {
+        return;
+    }
+    networkBound = true;
+    wx.onNetworkStatusChange(function (res) {
+        if (res && res.isConnected && hasPendingCleanup()) {
+            retryPendingCleanup();
+        }
+    });
 }
 
 /* ---------------- 全局心跳：只为本人公开会话续租 + 待确认结束重试 ---------------- */
@@ -935,6 +1039,8 @@ module.exports = {
     hasPendingCleanup: hasPendingCleanup,
     retryPendingCleanup: retryPendingCleanup,
     purgeLocalSquat: purgeLocalSquat,
+    cleanupEpoch: cleanupEpoch,
+    initNetworkRetry: initNetworkRetry,
     sendCheer: sendCheer,
     fetchInbox: fetchInbox,
     ackInbox: ackInbox,

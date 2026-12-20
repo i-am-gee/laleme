@@ -122,6 +122,9 @@ Page({
         this._othersFull = [];
         this._order = [];
         this._recoverTried = {};
+        this._inboxGen = 0;
+        this._inboxAcked = 0;
+        this._stateEpoch = undefined;
         const that = this;
         // 待确认结束重试成功后更新小结（只在当前页可见且同一场时刷新）
         this._summaryListener = function (sum) {
@@ -519,8 +522,12 @@ Page({
             return this._statePromise;
         }
         const that = this;
+        const myEpoch = squat.cleanupEpoch();
         this._statePromise = cloud.call('/api/pk/squat/state', 'GET').then(function (st) {
             that._statePromise = null;
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return null; // 清理前发出的回包作废，不再落地到页面
+            }
             if (!st || st.joined === false) {
                 that._stateMap = {};
                 that._othersFull = [];
@@ -539,14 +546,25 @@ Page({
                     squatOk: false,
                     poolError: '',
                     poolOthers: [],
+                    startSheet: false,
+                    ownSheet: false,
+                    cheerSheet: false,
+                    cheerTarget: null,
+                    cheerCode: '',
+                    inboxSheet: false,
                 });
                 that.stopTimers();
+                that.stopInboxPoll();
                 return st;
             }
+            that._stateEpoch = myEpoch;
             that.applyState(st);
             return st;
         }, function (err) {
             that._statePromise = null;
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+                return null;
+            }
             if (err && err.httpStatus === 404) {
                 // 旧服务端无该路由：只降级顺气池，保留原榜功能
                 that._stateMap = {};
@@ -557,8 +575,15 @@ Page({
                     squatOk: false,
                     poolError: '',
                     poolOthers: [],
+                    startSheet: false,
+                    ownSheet: false,
+                    cheerSheet: false,
+                    cheerTarget: null,
+                    cheerCode: '',
+                    inboxSheet: false,
                 });
                 that.stopTimers();
+                that.stopInboxPoll();
                 throw err;
             }
             that.setData({
@@ -572,6 +597,12 @@ Page({
     },
 
     applyState(st) {
+        if (squat.hasPendingCleanup()) {
+            return;
+        }
+        if (this._stateEpoch !== undefined && this._stateEpoch !== squat.cleanupEpoch()) {
+            return;
+        }
         const now = Date.now();
         const map = {};
         (st.members || []).forEach(function (m) {
@@ -589,7 +620,9 @@ Page({
         const endingId = pending && pending.pendingEnd ? pending.sessionId : '';
         if (me.sessionId && me.sessionId !== endingId && (me.state === 'ACTIVE' || me.state === 'HIDDEN')) {
             if (!local || local.sessionId !== me.sessionId) {
-                squat.adoptFromMe(me, this._serverTime);
+                if (!squat.adoptFromMe(me, this._serverTime, this._stateEpoch)) {
+                    return; // 代次已变，放弃接管
+                }
             } else {
                 local.revision = Number(me.revision || local.revision);
                 local.visibility = me.visibility || (me.state === 'HIDDEN' ? 'HIDDEN' : 'PUBLIC');
@@ -901,9 +934,10 @@ Page({
         if (s && !s.ending && now >= Number(s.expiresAt || 0) && !this._expiring) {
             this._expiring = true;
             const that = this;
+            const myEpoch = squat.cleanupEpoch();
             squat.handleExpired().then(function (sum) {
                 that._expiring = false;
-                if (that._visible && sum) {
+                if (that._visible && sum && myEpoch === squat.cleanupEpoch() && !squat.hasPendingCleanup()) {
                     that.showSummary(sum);
                 }
                 that.refreshState().catch(function () {});
@@ -1088,15 +1122,22 @@ Page({
         this._ending = true;
         haptics.tap();
         const that = this;
+        const myEpoch = squat.cleanupEpoch();
         squat.endCurrent().then(function (sum) {
             that._ending = false;
             that.setData({ ownSheet: false });
+            if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
+                return;
+            }
             that.showSummary(sum);
             that.renderPool();
             that.refreshState().catch(function () {});
         }).catch(function (err) {
             that._ending = false;
             that.setData({ ownSheet: false });
+            if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
+                return;
+            }
             if (err && err.pendingSummary) {
                 that.showSummary(err.pendingSummary);
                 wx.showToast({ title: '已停止本机计时，正在确认下线', icon: 'none' });
@@ -1164,6 +1205,8 @@ Page({
             return;
         }
         haptics.light();
+        this._inboxGen = (this._inboxGen || 0) + 1;
+        this.stopInboxPoll();
         let hit = (this._othersFull || []).filter(function (x) { return x.memberId === mid; })[0];
         if (!hit) {
             hit = { memberId: mid, nick: nick || '拉友', statusText: '在岸边' };
@@ -1233,6 +1276,11 @@ Page({
 
     onSendCheer() {
         if (this.data.cheerSending || !this.data.cheerCanSend) {
+            return;
+        }
+        if (!this.data.squatOk || this.data.poolUnavailable) {
+            this.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
+            wx.showToast({ title: '顺气池暂不可用', icon: 'none' });
             return;
         }
         if (squat.hasPendingCleanup()) {
@@ -1306,6 +1354,8 @@ Page({
             return;
         }
         haptics.light();
+        this._inboxGen = (this._inboxGen || 0) + 1;
+        this._inboxAcked = 0;
         this.setData({
             inboxSheet: true,
             startSheet: false,
@@ -1320,19 +1370,19 @@ Page({
             inboxAcking: false,
             inboxUnreadHint: '',
         });
-        this.loadInboxFirst();
+        this.loadInboxFirst(this._inboxGen);
         this.scheduleInboxPoll();
     },
 
-    loadInboxFirst() {
+    loadInboxFirst(gen) {
         const that = this;
         squat.fetchInbox(undefined, 50).then(function (res) {
-            if (!that.data.inboxSheet) {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
                 return;
             }
             that.applyInbox(res, false);
         }).catch(function (err) {
-            if (!that.data.inboxSheet) {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
                 return;
             }
             that.setData({
@@ -1370,9 +1420,10 @@ Page({
             return true;
         });
         const acked = Number((res && res.ackedSeq) || 0);
+        this._inboxAcked = Math.max(Number(this._inboxAcked || 0), acked);
         const lastSeq = list.length ? list[list.length - 1].seq : acked;
         const unread = res && res.unreadCount !== undefined ? Number(res.unreadCount) : Number(this.data.poolUnread || 0);
-        const canAck = list.length > 0 && lastSeq > acked;
+        const canAck = list.length > 0 && lastSeq > this._inboxAcked;
         this.setData({
             inboxItems: list,
             inboxLoading: false,
@@ -1387,19 +1438,28 @@ Page({
     },
 
     onInboxMore() {
-        if (this.data.inboxLoading || !this.data.inboxHasMore) {
+        if (this.data.inboxLoading || !this.data.inboxHasMore || this.data.inboxAcking) {
             return;
         }
         const that = this;
+        const gen = this._inboxGen;
         haptics.light();
         this.setData({ inboxLoading: true });
         const after = Number(this.data.inboxAckSeq) || 0;
         squat.fetchInbox(after, 50).then(function (res) {
-            if (!that.data.inboxSheet) {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+                return; // 抽屉已关闭/重开：丢弃过期回包
+            }
+            if (that.data.inboxAcking) {
+                // 确认进行中不追加，避免确认范围与展示列表错位
+                that.setData({ inboxLoading: false });
                 return;
             }
             that.applyInbox(res, true);
         }).catch(function () {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+                return;
+            }
             that.setData({ inboxLoading: false });
             wx.showToast({ title: '加载失败，请重试', icon: 'none' });
         });
@@ -1414,18 +1474,32 @@ Page({
             return;
         }
         const that = this;
+        const gen = this._inboxGen;
         haptics.tap();
         this.setData({ inboxAcking: true });
-        squat.ackInbox(seq).then(function () {
+        squat.ackInbox(seq).then(function (ar) {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+                return;
+            }
+            const confirmed = ar && typeof ar.ackedSeq === 'number' ? Number(ar.ackedSeq) : seq;
+            that._inboxAcked = Math.max(Number(that._inboxAcked || 0), confirmed);
+            // 按「服务端实际确认序号」与「当前展示尾序号」重算按钮：
+            // 确认期间若有新页/新签追加超出本次确认范围，按钮保持可点
+            const items = that.data.inboxItems || [];
+            const lastSeq = items.length ? items[items.length - 1].seq : 0;
+            const canAck = items.length > 0 && lastSeq > that._inboxAcked;
             that.setData({
                 inboxAcking: false,
-                inboxCanAck: false,
-                inboxAckText: '已标为已读',
-                inboxUnreadHint: '',
+                inboxCanAck: canAck,
+                inboxAckText: canAck ? '本页标为已读' : (items.length ? '已标为已读' : '收起'),
+                inboxUnreadHint: canAck ? '还有新签未标读，再点一次标为已读' : '',
             });
             wx.showToast({ title: '已标为已读', icon: 'none' });
             that.refreshState().catch(function () {});
         }).catch(function (err) {
+            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+                return;
+            }
             that.setData({ inboxAcking: false });
             wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
         });
@@ -1433,6 +1507,7 @@ Page({
 
     closeInbox() {
         haptics.light();
+        this._inboxGen = (this._inboxGen || 0) + 1;
         this.stopInboxPoll();
         this.setData({ inboxSheet: false });
     },
@@ -1455,8 +1530,9 @@ Page({
             // 不覆盖已加载分页，也不回退确认范围
             const hasItems = (that.data.inboxItems || []).length > 0;
             const after = hasItems ? that.data.inboxAckSeq : undefined;
+            const gen = that._inboxGen;
             squat.fetchInbox(after, 20).then(function (res) {
-                if (!that.data.inboxSheet || that.data.inboxAcking) {
+                if (gen !== that._inboxGen || !that.data.inboxSheet || that.data.inboxAcking) {
                     return;
                 }
                 const rows = (res && res.items) || [];
@@ -1565,12 +1641,16 @@ Page({
             squat.markSummaryClosed(sum.sessionId);
             if (sum.pendingEnd) {
                 // 保留待确认结束的重试凭据，联网后由全局重试补交，不再弹小结
+                const myEpoch = squat.cleanupEpoch();
                 cloud.call('/api/pk/squat/end', 'POST', {
                     sessionId: sum.sessionId,
                     requestId: sum.retryRequestId || squat.genRequestId(),
                     reason: 'MANUAL',
                     elapsedSec: sum.durationSec || 0,
                 }).then(function (serverSum) {
+                    if (myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
+                        return; // 清理已开始：晚到的小结回包不得重新写回本机缓存
+                    }
                     squat.cacheSummary(serverSum);
                 }).catch(function () {});
             } else {

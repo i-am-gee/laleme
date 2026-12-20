@@ -48,6 +48,12 @@ App({
         } catch (e) {
             // 忽略
         }
+        // 网络恢复时自动重试未完成的退出/关云/注销清理任务
+        try {
+            require('./utils/squat.js').initNetworkRetry();
+        } catch (e) {
+            // 忽略
+        }
         // 开了云同步的用户，冷启动补一次同步（失败静默，不影响使用）
         this.syncInBackground();
     },

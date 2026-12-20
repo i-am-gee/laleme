@@ -351,6 +351,24 @@ const oldWall = await j('GET', `/api/pk/squat/cheers/wall?sessionId=${oldSid}`, 
 check('超过 7 天的场次 summary/end/wall 均 404', oldSum.status === 404 && oldEnd.status === 404 && oldWall.status === 404
   && oldEnd.data.error.code === 'session_not_found' && oldWall.data.error.code === 'session_not_found',
   { sum: oldSum.status, end: oldEnd.status, wall: oldWall.status });
+const oldReplay = await j('POST', '/api/pk/squat/start', { requestId: 'old_start_req', visibility: 'PUBLIC' }, A);
+check('重放超过 7 天的开蹲编号不泄露旧场次元数据（410）', oldReplay.status === 410
+  && oldReplay.data.error.code === 'session_expired' && !oldReplay.data.sessionId, oldReplay.data);
+
+// 退榜遇到早已过期却未收尾的旧场次：按原到期时间结算，不变成「刚结束」
+const G = 'u_sq_g';
+await j('POST', '/api/pk/join', {}, G);
+const staleOld = Date.now() - 9 * 24 * 3600 * 1000;
+const staleExp = staleOld + 3600 * 1000;
+await db.run(
+  `INSERT INTO pk_squat_sessions (id, openid, started_at, expires_at, visibility, lease_until, revision, start_request_id, created_at, updated_at)
+   VALUES ('sq_stale_old', ?, ?, ?, 'PUBLIC', ?, 1, 'stale_req', ?, ?)`,
+  [G, staleOld, staleExp, staleOld + 60000, staleOld, staleOld]
+);
+await j('POST', '/api/pk/leave', {}, G);
+const staleRow = await db.one("SELECT * FROM pk_squat_sessions WHERE id = 'sq_stale_old'");
+check('退榜把过期未收尾场次按原到期时间记为 EXPIRED', staleRow && Number(staleRow.ended_at) === staleExp
+  && staleRow.end_reason === 'EXPIRED' && Number(staleRow.lease_until) === 0, staleRow);
 await db.run(
   `INSERT INTO pk_cheers (id, sender_openid, receiver_openid, receiver_seq, session_id, code, request_id, created_at)
    VALUES ('c_old_gc', ?, ?, 500, ?, 'FLOW', 'old_gc_req', ?)`,
@@ -364,7 +382,25 @@ await squatCleanup(db, Date.now());
 const oldSessionLeft = await db.one('SELECT id FROM pk_squat_sessions WHERE id = ?', [oldSid]);
 const oldCheerLeft = await db.one("SELECT id FROM pk_cheers WHERE id = 'c_old_gc'");
 const oldLimitLeft = await db.one("SELECT sender_openid FROM pk_cheer_limits WHERE sender_openid = 'u_gc_old'");
-check('物理清理删除过期场次、签与配对额度行', !oldSessionLeft && !oldCheerLeft && !oldLimitLeft, { oldSessionLeft, oldCheerLeft, oldLimitLeft });
+const staleLeft = await db.one("SELECT id FROM pk_squat_sessions WHERE id = 'sq_stale_old'");
+check('物理清理删除过期场次、签与配对额度行', !oldSessionLeft && !oldCheerLeft && !oldLimitLeft && !staleLeft,
+  { oldSessionLeft, oldCheerLeft, oldLimitLeft, staleLeft });
+
+// 注销后旧客户端的同步批次不能再写回云端
+const SYNC_U = 'u_sq_h';
+await j('POST', '/api/profile', { nick: '同步测试' }, SYNC_U);
+const hPush1 = await j('POST', '/api/sync/push', { records: [{
+  clientId: 'h-rec-1', ts: Date.now() - 1000, durationMin: 5, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() - 500, deleted: false,
+}] }, SYNC_U);
+const hCount1 = await db.countRecords(SYNC_U);
+await j('DELETE', '/api/account', null, SYNC_U);
+const hPush2 = await j('POST', '/api/sync/push', { records: [{
+  clientId: 'h-rec-2', ts: Date.now() + 1000, durationMin: 6, bristol: 4, mood: 'good', color: 'brown', updatedAt: Date.now() + 500, deleted: false,
+}] }, SYNC_U);
+const hCount2 = await db.countRecords(SYNC_U);
+check('注销后旧客户端同步推送被拒绝（403 account_deleted）且不写回', hPush1.status === 200 && hCount1 === 1
+  && hPush2.status === 403 && hPush2.data.error.code === 'account_deleted' && hCount2 === 0,
+  { push1: hPush1.status, count1: hCount1, push2: hPush2.status, err: hPush2.data && hPush2.data.error, count2: hCount2 });
 
 // 9. 注销清理新增数据
 await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: aRow.memberId, code: 'FLOW' }, C).catch(() => {});

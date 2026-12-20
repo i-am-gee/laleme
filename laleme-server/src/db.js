@@ -456,61 +456,84 @@ export async function openDb() {
     };
   };
 
-  // 幂等写入：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜（相同版本重复推送不改任何字段、不换 seq）
+  // 幂等写入（事务内实现）：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜
   // 序号由独立的用户级计数器分配（事务内完成），不随记录物理删除回退，也不受客户端时钟影响
+  async function ensureRecordIn(q, openid, rec) {
+    if (base.driver === 'mysql') {
+      await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON DUPLICATE KEY UPDATE val = val + 1', [openid]);
+    } else {
+      await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON CONFLICT (openid) DO UPDATE SET val = val + 1', [openid]);
+    }
+    const counter = await q.one('SELECT val FROM seq_counters WHERE openid = ?', [openid]);
+    const seq = Number(counter ? counter.val : 1);
+    const id = randomUUID();
+    const params = [
+      id, openid, rec.clientId, rec.ts, rec.durationMin, rec.bristol, rec.mood, rec.color,
+      rec.amount ?? null, rec.smell ?? null, rec.aux ?? null, seq,
+      rec.deleted ? 1 : 0, rec.updatedAt,
+    ];
+    if (base.driver === 'mysql') {
+      await q.run(
+        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           ts = IF(VALUES(updated_at) > updated_at, VALUES(ts), ts),
+           duration_min = IF(VALUES(updated_at) > updated_at, VALUES(duration_min), duration_min),
+           bristol = IF(VALUES(updated_at) > updated_at, VALUES(bristol), bristol),
+           mood = IF(VALUES(updated_at) > updated_at, VALUES(mood), mood),
+           color = IF(VALUES(updated_at) > updated_at, VALUES(color), color),
+           amount = IF(VALUES(updated_at) > updated_at, VALUES(amount), amount),
+           smell = IF(VALUES(updated_at) > updated_at, VALUES(smell), smell),
+           aux = IF(VALUES(updated_at) > updated_at, VALUES(aux), aux),
+           seq = IF(VALUES(updated_at) > updated_at, VALUES(seq), seq),
+           deleted = IF(VALUES(updated_at) > updated_at, VALUES(deleted), deleted),
+           updated_at = GREATEST(updated_at, VALUES(updated_at))`,
+        params
+      );
+    } else {
+      await q.run(
+        `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (openid, client_id) DO UPDATE SET
+           ts = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.ts ELSE records.ts END,
+           duration_min = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.duration_min ELSE records.duration_min END,
+           bristol = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.bristol ELSE records.bristol END,
+           mood = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.mood ELSE records.mood END,
+           color = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.color ELSE records.color END,
+           amount = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.amount ELSE records.amount END,
+           smell = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.smell ELSE records.smell END,
+           aux = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.aux ELSE records.aux END,
+           seq = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.seq ELSE records.seq END,
+           deleted = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.deleted ELSE records.deleted END,
+           updated_at = MAX(records.updated_at, excluded.updated_at)`,
+        params
+      );
+    }
+    return q.one('SELECT * FROM records WHERE openid = ? AND client_id = ?', [openid, rec.clientId]);
+  }
+
   base.ensureRecord = async function ensureRecord(openid, rec) {
+    return base.tx((q) => ensureRecordIn(q, openid, rec));
+  };
+
+  // 整批同步推送在同一事务内完成：先锁定并校验用户仍存在，与注销事务串行。
+  // 注销先提交：旧批次看到无用户行直接拒绝，不再写回；推送先提交：注销随后整批删除。
+  base.syncPushBatch = async function syncPushBatch(openid, recs) {
     return base.tx(async (q) => {
       if (base.driver === 'mysql') {
-        await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON DUPLICATE KEY UPDATE val = val + 1', [openid]);
-      } else {
-        await q.run('INSERT INTO seq_counters (openid, val) VALUES (?, 1) ON CONFLICT (openid) DO UPDATE SET val = val + 1', [openid]);
+        await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
       }
-      const counter = await q.one('SELECT val FROM seq_counters WHERE openid = ?', [openid]);
-      const seq = Number(counter ? counter.val : 1);
-      const id = randomUUID();
-      const params = [
-        id, openid, rec.clientId, rec.ts, rec.durationMin, rec.bristol, rec.mood, rec.color,
-        rec.amount ?? null, rec.smell ?? null, rec.aux ?? null, seq,
-        rec.deleted ? 1 : 0, rec.updatedAt,
-      ];
-      if (base.driver === 'mysql') {
-        await q.run(
-          `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON DUPLICATE KEY UPDATE
-             ts = IF(VALUES(updated_at) > updated_at, VALUES(ts), ts),
-             duration_min = IF(VALUES(updated_at) > updated_at, VALUES(duration_min), duration_min),
-             bristol = IF(VALUES(updated_at) > updated_at, VALUES(bristol), bristol),
-             mood = IF(VALUES(updated_at) > updated_at, VALUES(mood), mood),
-             color = IF(VALUES(updated_at) > updated_at, VALUES(color), color),
-             amount = IF(VALUES(updated_at) > updated_at, VALUES(amount), amount),
-             smell = IF(VALUES(updated_at) > updated_at, VALUES(smell), smell),
-             aux = IF(VALUES(updated_at) > updated_at, VALUES(aux), aux),
-             seq = IF(VALUES(updated_at) > updated_at, VALUES(seq), seq),
-             deleted = IF(VALUES(updated_at) > updated_at, VALUES(deleted), deleted),
-             updated_at = GREATEST(updated_at, VALUES(updated_at))`,
-          params
-        );
-      } else {
-        await q.run(
-          `INSERT INTO records (id, openid, client_id, ts, duration_min, bristol, mood, color, amount, smell, aux, seq, deleted, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (openid, client_id) DO UPDATE SET
-             ts = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.ts ELSE records.ts END,
-             duration_min = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.duration_min ELSE records.duration_min END,
-             bristol = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.bristol ELSE records.bristol END,
-             mood = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.mood ELSE records.mood END,
-             color = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.color ELSE records.color END,
-             amount = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.amount ELSE records.amount END,
-             smell = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.smell ELSE records.smell END,
-             aux = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.aux ELSE records.aux END,
-             seq = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.seq ELSE records.seq END,
-             deleted = CASE WHEN excluded.updated_at > records.updated_at THEN excluded.deleted ELSE records.deleted END,
-             updated_at = MAX(records.updated_at, excluded.updated_at)`,
-          params
-        );
+      const user = await q.one('SELECT openid FROM users WHERE openid = ?', [openid]);
+      if (!user) {
+        const err = new Error('账号已注销，请重新登录');
+        err.status = 403;
+        err.code = 'account_deleted';
+        throw err;
       }
-      return q.one('SELECT * FROM records WHERE openid = ? AND client_id = ?', [openid, rec.clientId]);
+      for (const rec of recs) {
+        await ensureRecordIn(q, openid, rec);
+      }
+      return recs.length;
     });
   };
 
@@ -661,6 +684,11 @@ export async function openDb() {
         await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
       }
       await q.run('UPDATE pk_members SET active = 0 WHERE openid = ?', [openid]);
+      // 早已到期却未惰性收尾的旧场次：按原到期时间结算为 EXPIRED，避免退榜把它变成「刚结束」躲过 7 天清理
+      await q.run(
+        "UPDATE pk_squat_sessions SET ended_at = expires_at, end_reason = 'EXPIRED', lease_until = 0, revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL AND expires_at < ?",
+        [now, openid, now]
+      );
       await q.run(
         "UPDATE pk_squat_sessions SET ended_at = ?, end_reason = 'LEFT', lease_until = 0, revision = revision + 1, updated_at = ? WHERE openid = ? AND ended_at IS NULL",
         [now, now, openid]
@@ -781,6 +809,8 @@ export async function openDb() {
   base.purgeUser = async function purgeUser(openid) {
     return base.tx(async (q) => {
       if (base.driver === 'mysql') {
+        // 先锁 users 行：与 syncPushBatch 的整批写入串行，保证注销确认后旧同步批次无法再提交
+        await q.one('SELECT openid FROM users WHERE openid = ? FOR UPDATE', [openid]);
         await q.one('SELECT openid FROM pk_members WHERE openid = ? FOR UPDATE', [openid]);
       }
       await q.run('DELETE FROM records WHERE openid = ?', [openid]);
