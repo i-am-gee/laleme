@@ -2,6 +2,7 @@
   "navigationStyle": "custom",
   "usingComponents": {
     "roll-number": "/components/roll-number/roll-number",
-    "timer-bar": "/components/timer-bar/index"
+    "timer-bar": "/components/timer-bar/index",
+    "sign-intro": "/components/sign-intro/index"
   }
 }
