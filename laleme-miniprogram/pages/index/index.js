@@ -145,7 +145,7 @@ Page({
         this.checkPrivacy();
         // 回到前台时把抽屉里的计时补上（切后台期间也计入）
         const form = this.selectComponent('#recordForm');
-        if (form) {
+        if (form && typeof form.resume === 'function') {
             form.resume();
         }
         // 组件 attached 早于页面 onShow，这里主动同步一次分享进度
@@ -784,7 +784,7 @@ Page({
             this._noticeTimer = null;
         }
         const form = this.selectComponent('#recordForm');
-        if (form) {
+        if (form && typeof form.pause === 'function') {
             form.pause();
         }
         // 页面隐藏时清理动画状态与锁，避免返回后按钮卡住

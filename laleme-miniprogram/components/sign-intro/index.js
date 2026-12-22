@@ -1,7 +1,7 @@
 // 好运签开屏：每天首次打开小程序（任意 tab 落地）展示一次全屏动画
 const haptics = require('../../utils/haptics.js');
 
-const STORAGE_KEY = 'laleme_sign_intro_day_v2';
+const STORAGE_KEY = 'laleme_sign_intro_day_v3';
 
 function todayKey() {
     const d = new Date();
@@ -67,13 +67,21 @@ Component({
                 if (!wx.getStorageSync('laleme_privacy_agreed')) {
                     return;
                 }
-                wx.setStorageSync(STORAGE_KEY, today);
             } catch (e) {
                 // 存储不可用时本次照常展示，不阻断
             }
             this.setData({ show: true }, () => {
                 this._setTabBarHidden(true);
             });
+        },
+
+        // 用户关闭开屏时才记为「今天已看」：应用刚启动即被系统重建/刷新时仍能再次展示
+        _markSeen() {
+            try {
+                wx.setStorageSync(STORAGE_KEY, todayKey());
+            } catch (e) {
+                // 写不进去只会当天多展示一次，不影响主流程
+            }
         },
 
         _setTabBarHidden(hidden) {
@@ -95,12 +103,14 @@ Component({
 
         close() {
             haptics.light();
+            this._markSeen();
             this.setData({ show: false });
             this._setTabBarHidden(false);
         },
 
         goPk() {
             haptics.tap();
+            this._markSeen();
             this.setData({ show: false });
             this._setTabBarHidden(false);
             const pages = getCurrentPages();
