@@ -12,15 +12,6 @@ const CONFETTI_COLORS = ['#f0997b', '#97c459', '#85b7eb', '#ed93b1', '#fac775', 
 // 分享致谢走金色系，和「闪闪发光」的文案对上
 const THANKS_COLORS = ['#f3d18a', '#e9cb80', '#ffd980', '#c9a04e', '#f6e3b0', '#f0997b'];
 
-// 好运签开屏：每天首次进入展示一次（按日期存标记，跨天自然失效；升级展示内容时换 key 即可重新触达）
-const SIGN_INTRO_KEY = 'laleme_sign_intro_day_v2';
-function signIntroDay() {
-    const d = new Date();
-    const m = d.getMonth() + 1;
-    const day = d.getDate();
-    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
-}
-
 const PRIVACY_SUMMARY = [
     '1. 你的打卡记录仅保存在本机（本地存储），不上传、不收集任何个人信息。',
     '2. 仅在你主动点击分享时，微信向你选择的好友发送打卡统计卡片。',
@@ -84,7 +75,6 @@ Page({
     data: {
         statusClass: 'notyet',
         xmas: false,
-        showSignIntro: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -139,7 +129,7 @@ Page({
         this._visible = true;
         // 主题在 onShow 结算：跨天后从后台回来能立刻切换
         this.setData({ xmas: theme.enabled() });
-        if (!this.data.sheetShow && !this.data.showSignIntro) {
+        if (!this.data.sheetShow) {
             this.setTabBarHidden(false);
         }
         syncTabBar(this, 0);
@@ -153,16 +143,6 @@ Page({
         // refresh 读完记录后顺手结算段位，再决定播哪一场庆祝（顺序不能拆开）
         this.refresh();
         this.checkPrivacy();
-        // 新功能开屏：等隐私窗处理完再播，看过一次即不再打扰
-        const that = this;
-        clearTimeout(this._signIntroTimer);
-        this._signIntroTimer = setTimeout(function () {
-            that._signIntroTimer = null;
-            if (that.data.showPrivacy || !that._visible) {
-                return;
-            }
-            that.maybeShowSignIntro();
-        }, 500);
         // 回到前台时把抽屉里的计时补上（切后台期间也计入）
         const form = this.selectComponent('#recordForm');
         if (form) {
@@ -564,42 +544,6 @@ Page({
         }
     },
 
-    // 好运签开屏：每天首次进入展示一次
-    maybeShowSignIntro() {
-        if (this.data.showSignIntro) {
-            return;
-        }
-        const today = signIntroDay();
-        try {
-            if (wx.getStorageSync(SIGN_INTRO_KEY) === today) {
-                return;
-            }
-            wx.setStorageSync(SIGN_INTRO_KEY, today);
-        } catch (e) {
-            // 存储不可用时本次照常展示，不阻断
-        }
-        this.setData({ showSignIntro: true });
-        this.setTabBarHidden(true);
-        this.setTabBarDim(false);
-    },
-
-    noopSignIntro() {},
-
-    closeSignIntro() {
-        haptics.light();
-        this.setData({ showSignIntro: false });
-        this.setTabBarHidden(false);
-        this.setTabBarDim(false);
-    },
-
-    goSignFromIntro() {
-        haptics.tap();
-        this.setData({ showSignIntro: false });
-        this.setTabBarHidden(false);
-        this.setTabBarDim(false);
-        wx.switchTab({ url: '/pages/friends/friends' });
-    },
-
     hideCelebrate() {
         if (this._celebrateTimer) {
             clearTimeout(this._celebrateTimer);
@@ -673,8 +617,12 @@ Page({
         this.resolvePendingPrivacy();
         const that = this;
         setTimeout(function () {
-            if (that._visible && !that.data.showPrivacy) {
-                that.maybeShowSignIntro();
+            if (!that._visible || that.data.showPrivacy) {
+                return;
+            }
+            const si = that.selectComponent('#signIntro');
+            if (si && typeof si.maybeShow === 'function') {
+                si.maybeShow();
             }
         }, 320);
     },
@@ -831,11 +779,6 @@ Page({
     onHide() {
         this._visible = false;
         this.stopTick();
-        // 开屏定时器：隐藏时要么已经弹过，要么这次不弹了，别让它在后台改状态
-        if (this._signIntroTimer) {
-            clearTimeout(this._signIntroTimer);
-            this._signIntroTimer = null;
-        }
         if (this._noticeTimer) {
             clearTimeout(this._noticeTimer);
             this._noticeTimer = null;

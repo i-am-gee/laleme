@@ -60,3 +60,5 @@
 
 <!-- 计时浮条：任意页都能看到还在计时 -->
 <timer-bar />
+
+<sign-intro id="signIntro" />

@@ -1,0 +1,69 @@
+
+<view class="si-mask" wx:if="{{show}}" bindtap="close">
+    <view class="si-glow"></view>
+    <view class="si-dot d1"></view>
+    <view class="si-dot d2"></view>
+    <view class="si-dot d3"></view>
+    <view class="si-dot d4"></view>
+    <view class="si-dot d5"></view>
+    <view class="si-dot d6"></view>
+
+    <!-- 拉了么平面图标作为背景水印，融入暖色底，不再单独悬在顶部 -->
+    <image class="si-mark" src="/assets/brand/app-mark.png" mode="aspectFit" />
+
+    <view class="si-stage" catchtap="noop">
+        <view class="si-brand">
+            <view class="si-brand-line"></view>
+            <text class="si-brand-name">拉了么</text>
+            <view class="si-brand-line"></view>
+        </view>
+
+        <view class="si-hero">
+            <view class="si-ring r1"></view>
+            <view class="si-ring r2"></view>
+            <view class="si-sign si-left">
+                <text class="si-sign-tag">畅通上上签</text>
+                <text class="si-sign-word">一泻千里</text>
+            </view>
+            <view class="si-sign si-right">
+                <text class="si-sign-tag">养身上上签</text>
+                <text class="si-sign-word">多喝热水</text>
+            </view>
+            <view class="si-sign si-main">
+                <text class="si-sign-char">签</text>
+                <view class="si-sign-badge">3</view>
+            </view>
+        </view>
+
+        <view class="si-title">好运签上线了</view>
+        <view class="si-sub">给 PK 榜的朋友递张好运签，送一句顺畅</view>
+
+        <view class="si-list">
+            <view class="si-item i1">
+                <view class="si-item-ico">送</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">点榜友行尾的「签」</view>
+                    <view class="si-item-d">挑一张预设好运签，递给 TA</view>
+                </view>
+            </view>
+            <view class="si-item i2">
+                <view class="si-item-ico">数</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">签上的小数字</view>
+                    <view class="si-item-d">是 TA 近 7 天收到的好运签数量</view>
+                </view>
+            </view>
+            <view class="si-item i3">
+                <view class="si-item-ico">看</view>
+                <view class="si-item-main">
+                    <view class="si-item-t">点自己的「签」</view>
+                    <view class="si-item-d">看谁递来了签，明细只有自己能看</view>
+                </view>
+            </view>
+        </view>
+
+        <view class="si-btn" hover-class="si-btn-hover" catchtap="goPk">去 PK 榜看看</view>
+        <view class="si-skip" catchtap="close">知道啦，先逛逛</view>
+    </view>
+</view>
+

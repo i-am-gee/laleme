@@ -214,3 +214,5 @@
 </view>
 
 <timer-bar />
+
+<sign-intro id="signIntro" />
