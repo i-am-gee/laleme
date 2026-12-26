@@ -142,14 +142,24 @@
 
         <view class="panel-line"></view>
 
-        <!-- 记录时间：一行，左右各半天 -->
-        <picker mode="date" value="{{dateValue}}" bindchange="onDateChange" class="time-half">
-            <view class="acc-row">
-                <text class="acc-label">记录时间</text>
-                <text class="acc-value filled">{{dateText}} {{timeText}}</text>
-                <view class="acc-arrow next"></view>
+        <!-- 记录时间：日期与时间可分别点击修改 -->
+        <view class="acc-row time-row">
+            <text class="acc-label">记录时间</text>
+            <view class="time-controls">
+                <picker mode="date" value="{{dateValue}}" end="{{todayValue}}" bindchange="onDateChange" class="time-pick">
+                    <view class="time-pill" hover-class="time-pill-hover" aria-role="button" aria-label="修改记录日期">
+                        <text class="time-pill-text">{{dateText}}</text>
+                        <view class="time-caret"></view>
+                    </view>
+                </picker>
+                <picker mode="time" value="{{timeValue}}" bindchange="onTimeChange" class="time-pick">
+                    <view class="time-pill" hover-class="time-pill-hover" aria-role="button" aria-label="修改记录时间">
+                        <text class="time-pill-text">{{timeText}}</text>
+                        <view class="time-caret"></view>
+                    </view>
+                </picker>
             </view>
-        </picker>
+        </view>
 
         <view class="panel-line"></view>
 

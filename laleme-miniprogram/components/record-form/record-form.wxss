@@ -785,8 +785,49 @@
 }
 
 /* ---------- 记录时间整行 ---------- */
-.time-half {
+/* 记录时间行：日期、时间各一个胶囊 picker，点哪项改哪项 */
+.time-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12rpx;
+}
+
+.time-pick {
     display: block;
+}
+
+.time-pill {
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    height: 56rpx;
+    padding: 0 18rpx;
+    border-radius: 999rpx;
+    background: var(--fill-1);
+    box-sizing: border-box;
+    transition: opacity 0.16s ease;
+}
+
+.time-pill-hover {
+    opacity: 0.62;
+}
+
+.time-pill-text {
+    font-size: 26rpx;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--deep);
+    font-variant-numeric: tabular-nums;
+}
+
+.time-caret {
+    width: 8rpx;
+    height: 8rpx;
+    border-right: 2rpx solid var(--muted);
+    border-bottom: 2rpx solid var(--muted);
+    transform: translateY(-3rpx) rotate(45deg);
+    flex-shrink: 0;
 }
 
 /* ---------- 底部缺项说明与禁用态 ---------- */

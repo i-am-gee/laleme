@@ -237,6 +237,7 @@ Component({
         isEdit: false,
         dateValue: '',
         timeValue: '',
+        todayValue: '',
         dateText: '',
         amountIndex: 0,
         smellIndex: 0,
@@ -294,7 +295,7 @@ Component({
         },
         attached() {
             // 组件本地兜底了令牌，继承不到页面的 .xmas，自己判一次
-            this.setData({ xmas: theme.enabled() });
+            this.setData({ xmas: theme.enabled(), todayValue: dateValueOf(Date.now()) });
         },
     },
 
@@ -326,7 +327,7 @@ Component({
             if (this.data.isEdit || this._prefill) {
                 return;
             }
-            wx.setStorageSync(DRAFT_KEY, {
+            const draft = {
                 bristol: this.selBristol,
                 mood: this.selMood,
                 color: this.selColor,
@@ -334,7 +335,13 @@ Component({
                 smell: this.selSmell,
                 aux: this.selAux,
                 savedAt: Date.now(),
-            });
+            };
+            // 用户手动改过日期/时间才写进草稿：没改过的草稿下次继续用打开时的当前时间
+            if (this._dateTimeEdited) {
+                draft.dateValue = this.data.dateValue;
+                draft.timeValue = this.data.timeValue;
+            }
+            wx.setStorageSync(DRAFT_KEY, draft);
         },
 
         clearDraft() {
@@ -353,7 +360,7 @@ Component({
                 this.selSmell = draft.smell === undefined ? null : draft.smell;
                 this.selAux = draft.aux === undefined ? null : draft.aux;
                 this.bristolPicked = draft.bristol !== undefined;
-                this.setData({
+                const patch = {
                     bristolOptions: bristolOptions(this.selBristol, this.bristolPicked),
                     bristolHint: this.selBristol ? BRISTOL[this.selBristol - 1].hint : '',
                     colorOptions: colorOptions(this.selColor),
@@ -372,7 +379,18 @@ Component({
                     moreOpen: !!(this.selAmount || this.selSmell || this.selAux),
                     extraSummary: this.extraSummary(),
                     draftTip: true,
-                });
+                };
+                // 手动改过的日期/时间随草稿恢复（旧草稿无此字段则保持打开时的当前时间）
+                const hasDraftDate = /^\d{4}-\d{2}-\d{2}$/.test(String(draft.dateValue || ''));
+                const hasDraftTime = /^\d{2}:\d{2}$/.test(String(draft.timeValue || ''));
+                if (hasDraftDate && hasDraftTime) {
+                    this._dateTimeEdited = true;
+                    patch.dateValue = draft.dateValue;
+                    patch.timeValue = draft.timeValue;
+                    patch.dateText = monthDayOf(draft.dateValue);
+                    patch.timeText = draft.timeValue;
+                }
+                this.setData(patch);
                 this.updateReady();
                 return;
             }
@@ -448,11 +466,13 @@ Component({
             this.bristolPicked = false;
             this._saving = false;
             this._lastRecord = null;
+            this._dateTimeEdited = false;
             this.setData({
                 isEdit: false,
                 manualMin: String(dur),
                 dateValue: dateValueOf(now),
                 timeValue: timeValueOf(now),
+                todayValue: dateValueOf(Date.now()),
                 dateText: monthDayOf(dateValueOf(now)),
                 timeText: timeValueOf(now),
                 bristolOptions: bristolOptions(null, false),
@@ -506,11 +526,13 @@ Component({
                 that.selAmount = rec.amount || null;
                 that.selSmell = rec.smell || null;
                 that.selAux = rec.aux || null;
+                that._dateTimeEdited = false;
                 that.setData({
                     isEdit: true,
                     manualMin: String(rec.durationMin),
                     dateValue: dateValueOf(rec.timestamp),
                     timeValue: timeValueOf(rec.timestamp),
+                    todayValue: dateValueOf(Date.now()),
                     dateText: monthDayOf(dateValueOf(rec.timestamp)),
                     timeText: timeValueOf(rec.timestamp),
                     bristolOptions: bristolOptions(rec.bristol, true),
@@ -679,13 +701,21 @@ Component({
         onDateChange(event) {
             haptics.light();
             const value = event.detail.value;
-            this.setData({ dateValue: value, dateText: monthDayOf(value) });
+            this._dateTimeEdited = true;
+            this.setData({
+                dateValue: value,
+                dateText: monthDayOf(value),
+                todayValue: dateValueOf(Date.now()),
+            });
+            this.saveDraft();
         },
 
         onTimeChange(event) {
             haptics.light();
             const value = event.detail.value;
+            this._dateTimeEdited = true;
             this.setData({ timeValue: value, timeText: value });
+            this.saveDraft();
         },
 
         pickBristol(event) {
@@ -866,16 +896,7 @@ Component({
                 }
             }
 
-            // 校验通过后立刻请求订阅：仍在点击的同步栈里，弹窗才拉得起来
-            try {
-                require('../../utils/subscribe.js').askSync('daily');
-            } catch (e) {
-                // 订阅不可用不影响记录
-            }
-
-            const manual = parseInt(this.data.manualMin, 10);
-            const duration = Math.min(!isNaN(manual) && manual > 0 ? manual : DURATION_DEFAULT, 720);
-
+            // 记录时间校验：日期、时间均可改，但不能晚于当前时刻（保存/展示都用这里算出的时间戳）
             const parts = String(this.data.dateValue).split('-');
             const timeParts = String(this.data.timeValue).split(':');
             const ts = new Date(
@@ -885,6 +906,24 @@ Component({
                 Number(timeParts[0]),
                 Number(timeParts[1])
             ).getTime();
+            if (!isFinite(ts)) {
+                wx.showToast({ title: '记录时间无效，请重新选择', icon: 'none' });
+                return;
+            }
+            if (ts > Date.now()) {
+                wx.showToast({ title: '记录时间不能晚于现在', icon: 'none' });
+                return;
+            }
+
+            // 校验通过后立刻请求订阅：仍在点击的同步栈里，弹窗才拉得起来
+            try {
+                require('../../utils/subscribe.js').askSync('daily');
+            } catch (e) {
+                // 订阅不可用不影响记录
+            }
+
+            const manual = parseInt(this.data.manualMin, 10);
+            const duration = Math.min(!isNaN(manual) && manual > 0 ? manual : DURATION_DEFAULT, 720);
 
             const payload = {
                 timestamp: ts,
