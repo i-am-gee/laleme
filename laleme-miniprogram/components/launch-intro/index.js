@@ -101,6 +101,27 @@ Component({
             this._setTabBarHidden(false);
         },
 
+        // 「先沾沾喜气」：关闭开屏并直接去 PK 榜沾喜气（已在 PK 榜则只关闭）
+        goPk() {
+            haptics.tap();
+            this._clearPending();
+            this.setData({ show: false });
+            this._setTabBarHidden(false);
+            const pages = getCurrentPages();
+            const pg = pages[pages.length - 1];
+            if (pg && pg.route === 'pages/friends/friends') {
+                return;
+            }
+            wx.switchTab({
+                url: '/pages/friends/friends',
+                fail: function () {
+                    if (wx.showToast) {
+                        wx.showToast({ title: '打开 PK 榜失败', icon: 'none' });
+                    }
+                },
+            });
+        },
+
         // 「顺势记一笔」：收起开屏并直接唤起记录抽屉（任意 tab 页都能进入）
         onPrimary() {
             haptics.tap();

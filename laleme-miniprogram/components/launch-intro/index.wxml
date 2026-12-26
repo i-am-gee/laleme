@@ -38,6 +38,6 @@
 多晒羊光，羊年吉祥如意。</view>
 
         <view class="li-btn" hover-class="li-btn-hover" hover-stay-time="80" catchtap="onPrimary" aria-role="button" aria-label="顺势记一笔">顺势记一笔</view>
-        <view class="li-later" catchtap="close" aria-role="button" aria-label="先沾沾喜气">先沾沾喜气</view>
+        <view class="li-later" catchtap="goPk" aria-role="button" aria-label="先沾沾喜气，去 PK 榜">先沾沾喜气</view>
     </view>
 </view>
