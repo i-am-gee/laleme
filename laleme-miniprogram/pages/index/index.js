@@ -71,30 +71,36 @@ function buildSnow() {
     return pieces;
 }
 
-// 羊年庆祝粒子：参考设计稿预览的 20 个分布（横向位置、尺寸、素材）
+// 羊年庆祝粒子：参考设计稿预览的 20 个横向分布，尺寸做成大/中/小阶梯拉开层次
 // 横向位置 x 为设计稿（750rpx 宽）中的中心百分比
 const GOAT_PARTICLES = [
-    { kind: 'foil', x: 80.3, width: 22 },
-    { kind: 'spark', x: 17.6, width: 39 },
-    { kind: 'spark', x: 60.3, width: 22 },
-    { kind: 'plum', x: 39.6, width: 39 },
+    { kind: 'foil', x: 80.3, width: 32 },
+    { kind: 'spark', x: 17.6, width: 52 },
+    { kind: 'spark', x: 60.3, width: 24 },
+    { kind: 'plum', x: 39.6, width: 46 },
     { kind: 'spark', x: 22.5, width: 20 },
-    { kind: 'plum', x: 92.0, width: 29 },
-    { kind: 'foil', x: 76.9, width: 26 },
+    { kind: 'plum', x: 92.0, width: 34 },
+    { kind: 'foil', x: 76.9, width: 42 },
     { kind: 'foil', x: 14.5, width: 22 },
-    { kind: 'foil', x: 93.4, width: 22 },
-    { kind: 'spark', x: 23.9, width: 28 },
-    { kind: 'foil', x: 84.9, width: 30 },
-    { kind: 'spark', x: 92.6, width: 38 },
-    { kind: 'foil', x: 22.5, width: 22 },
-    { kind: 'foil', x: 65.4, width: 22 },
-    { kind: 'plum', x: 79.6, width: 39 },
-    { kind: 'spark', x: 18.5, width: 36 },
-    { kind: 'plum', x: 32.9, width: 29 },
-    { kind: 'foil', x: 88.5, width: 22 },
-    { kind: 'foil', x: 53.4, width: 22 },
-    { kind: 'plum', x: 46.0, width: 30 },
+    { kind: 'foil', x: 93.4, width: 36 },
+    { kind: 'spark', x: 23.9, width: 30 },
+    { kind: 'foil', x: 84.9, width: 44 },
+    { kind: 'spark', x: 92.6, width: 40 },
+    { kind: 'foil', x: 22.5, width: 24 },
+    { kind: 'foil', x: 65.4, width: 20 },
+    { kind: 'plum', x: 79.6, width: 42 },
+    { kind: 'spark', x: 18.5, width: 34 },
+    { kind: 'plum', x: 32.9, width: 26 },
+    { kind: 'foil', x: 88.5, width: 30 },
+    { kind: 'foil', x: 53.4, width: 26 },
+    { kind: 'plum', x: 46.0, width: 38 },
 ];
+
+// 羊年庆祝节奏：所有粒子同一下落时长（同速、线性下落）+ 等间隔入场（稳定节奏）
+const GOAT_PARTICLE_DURATION = 4.8;   // 单粒下落时长（秒）
+const GOAT_PARTICLE_STAGGER = 0.12;   // 相邻粒子入场间隔（秒）
+const GOAT_FALL_RATIO = 0.68;         // 下落高度占屏高比例（约七成后淡出）
+const GOAT_CELEBRATE_MS = 7200;       // 整场庆祝自动收起时长（末粒 2.28+4.8=7.08s 内走完）
 
 // 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢飘落，单次播放
 function buildGoatParticles() {
@@ -107,13 +113,12 @@ function buildGoatParticles() {
     const w = Number(win.windowWidth) || 375;
     const h = Number(win.windowHeight) || 812;
     // 屏幕高度按设备窗口计算：从顶部出发，约走完七成屏高后淡出
-    const fall = Math.round((h * 750 / w) * 0.7);
+    const fall = Math.round((h * 750 / w) * GOAT_FALL_RATIO);
     const src = {
         plum: '/assets/goat-new-year/plum-success.png',
         spark: '/assets/goat-new-year/spark-gold.png',
         foil: '/assets/goat-new-year/foil-gold.png',
     };
-    const total = GOAT_PARTICLES.length;
     return GOAT_PARTICLES.map(function (p, i) {
         const isFoil = p.kind === 'foil';
         const width = p.width;
@@ -121,12 +126,17 @@ function buildGoatParticles() {
         const height = isFoil ? Math.round(width * 60 / 96) : width;
         // 中心对齐设计稿位置，再换算成相对 750rpx 的百分比
         const leftRpx = (p.x / 100) * 750 - width / 2;
-        // 0–1.24 秒错峰进入；单粒 3.55–3.76 秒；轻微横移、旋转
-        const delay = +((i / (total - 1)) * 1.24).toFixed(2);
-        const duration = +(3.55 + ((i * 3) % 5) * 0.05 + (i % 2) * 0.01).toFixed(2);
-        const drift = (i % 2 === 0 ? 1 : -1) * (6 + (i * 3) % 11);
+        // 等间隔错峰入场、单粒同速下落（线性）：下落速度均匀、整体节奏稳定
+        const delay = +(i * GOAT_PARTICLE_STAGGER).toFixed(2);
+        const duration = GOAT_PARTICLE_DURATION;
+        // 大件更稳（横移小、转得慢、透明度略低做远景），小件更灵动
+        const large = width >= 42;
+        const small = width <= 24;
+        const driftAmp = large ? 10 : (small ? 18 : 14);
+        const drift = (i % 2 === 0 ? 1 : -1) * (driftAmp + (i * 3) % 5);
         const rot0 = ((i * 17) % 31) - 15;
-        const rot1 = rot0 + (i % 2 === 0 ? 1 : -1) * (28 + (i * 7) % 28);
+        const rotWeight = large ? 0.72 : (small ? 1.18 : 0.95);
+        const rot1 = rot0 + (i % 2 === 0 ? 1 : -1) * Math.round((26 + (i * 7) % 26) * rotWeight);
         return {
             goat: true,
             kind: p.kind,
@@ -134,7 +144,7 @@ function buildGoatParticles() {
             left: +(leftRpx / 7.5).toFixed(2),
             width: width,
             height: height,
-            opacity: isFoil ? 0.62 : 0.90,
+            opacity: isFoil ? 0.62 : (large ? 0.80 : 0.90),
             delay: delay,
             duration: duration,
             fall: fall,
@@ -531,7 +541,7 @@ Page({
             wx.removeStorageSync('laleme_celebrate_flag');
             haptics.tap();
             if (this.data.goat) {
-                this.playCelebrate('新年顺顺', '今天也轻松一点', false, 5000, { kind: 'goat' });
+                this.playCelebrate('新年顺顺', '今天也轻松一点', false, GOAT_CELEBRATE_MS, { kind: 'goat' });
             } else {
                 this.playCelebrate(
                     '打卡成功！',

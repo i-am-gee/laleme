@@ -1616,10 +1616,10 @@
         transform: translate3d(0, 0, 0) rotate(var(--g-rot0));
         opacity: 0;
     }
-    6% {
+    5% {
         opacity: var(--g-op);
     }
-    70% {
+    74% {
         opacity: var(--g-op);
     }
     100% {
