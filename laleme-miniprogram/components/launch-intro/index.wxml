@@ -33,8 +33,9 @@
         <view class="li-rule"></view>
         <!-- 文案：参照圣诞版的节奏（双关 + 祝福 + 落点「顺」），融入三羊开泰、喜气洋洋等羊年吉语 -->
         <view class="li-body">羊年到，福气到。
-愿你三羊开泰，喜气洋洋，
-吃得香，拉得顺，日子顺顺当当。</view>
+愿你羊眉吐气，三羊开泰，
+羊羊得意，喜气羊羊，
+多晒羊光，羊年吉祥如意。</view>
 
         <view class="li-btn" hover-class="li-btn-hover" hover-stay-time="80" catchtap="onPrimary" aria-role="button" aria-label="顺势记一笔">顺势记一笔</view>
         <view class="li-later" catchtap="close" aria-role="button" aria-label="先沾沾喜气">先沾沾喜气</view>

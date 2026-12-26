@@ -16,12 +16,12 @@ const CHEER_RETAIN_MS = 7 * 24 * 3600 * 1000;
 
 export const CHEER_CODES = ['FLOW', 'SMOOTH', 'BREEZE', 'WATER', 'REST', 'RELIEF'];
 export const CHEER_LABELS = {
-  FLOW: '一泻千里',
-  SMOOTH: '顺顺利利',
-  BREEZE: '通畅如风',
-  WATER: '多喝热水',
-  REST: '别蹲太久',
-  RELIEF: '早日脱离苦海',
+  FLOW: '羊眉吐气',
+  SMOOTH: '三羊开泰',
+  BREEZE: '羊羊得意',
+  WATER: '多晒羊光',
+  REST: '喜气羊羊',
+  RELIEF: '羊年吉祥如意',
 };
 
 // 公开成员标识：稳定哈希，不暴露 openid；未落库，避免老库迁移风险

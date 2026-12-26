@@ -21,12 +21,12 @@ const PENDING_START_KEY = 'laleme_squat_pending_start';
 const PENDING_CHEER_KEY = 'laleme_squat_pending_cheer';
 
 const CHEER_OPTIONS = [
-    { code: 'FLOW', label: '一泻千里', tag: '畅通上上签' },
-    { code: 'SMOOTH', label: '顺顺利利', tag: '平安上上签' },
-    { code: 'BREEZE', label: '通畅如风', tag: '轻盈上上签' },
-    { code: 'WATER', label: '多喝热水', tag: '养生上上签' },
-    { code: 'REST', label: '别蹲太久', tag: '护菊上上签' },
-    { code: 'RELIEF', label: '早日脱离苦海', tag: '解脱上上签' },
+    { code: 'FLOW', label: '羊眉吐气', tag: '顺气上上签' },
+    { code: 'SMOOTH', label: '三羊开泰', tag: '开泰上上签' },
+    { code: 'BREEZE', label: '羊羊得意', tag: '得意上上签' },
+    { code: 'WATER', label: '多晒羊光', tag: '暖羊上上签' },
+    { code: 'REST', label: '喜气羊羊', tag: '喜乐上上签' },
+    { code: 'RELIEF', label: '羊年吉祥如意', tag: '吉祥上上签' },
 ];
 const CHEER_LABEL = {};
 CHEER_OPTIONS.forEach(function (o) { CHEER_LABEL[o.code] = o.label; });
@@ -44,7 +44,7 @@ function genRecordId() {
 }
 
 function cheerLabel(code) {
-    return CHEER_LABEL[code] || '顺顺利利';
+    return CHEER_LABEL[code] || '三羊开泰';
 }
 
 function agoText(sec) {

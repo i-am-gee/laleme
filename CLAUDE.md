@@ -375,7 +375,7 @@ wechatide -c ide auto_preview --project $P
 - 仅作用于首页（米纸底、朱砂红圆钮 + 165rpx 卷角便便、8 个静态装饰）与普通打卡成功的全屏庆祝（`playCelebrate(..., { kind: 'goat' })`：深枣红径向渐变、微笑版 360rpx 主视觉、20 个下落粒子、5 秒自动收起/点任意处关闭）。晋级、称号、分享致谢、好运签与其余页面沿用原逻辑。
 - 开发验收开关（仅 `envVersion === 'develop'` 生效，不影响预览/体验/正式版）：
   `wx.setStorageSync('laleme_theme_dev_today', '2027-02-06')` + `wx.setStorageSync('laleme_theme_dev_goat_window', '2027-02-01~2027-02-07')`，在首页 `onShow()` 后生效；验证完清掉这两个 key。
-- 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。羊年主题期内每日首次打开（任意 tab）延迟 450ms 展示，关闭或「顺势记一笔」时才写 `laleme_launch_intro_day_v1=当天`（关闭前不写，冷启动重建仍会展示）；非羊年主题期不展示任何开屏。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你三羊开泰，喜气洋洋，吃得香，拉得顺，日子顺顺当当。」/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。主按钮在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
+- 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。羊年主题期内每日首次打开（任意 tab）延迟 450ms 展示，关闭或「顺势记一笔」时才写 `laleme_launch_intro_day_v1=当天`（关闭前不写，冷启动重建仍会展示）；非羊年主题期不展示任何开屏。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
 - 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.7` 计算。
 
 ## 十一、给下一个 AI 的三句话
