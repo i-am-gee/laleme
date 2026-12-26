@@ -368,6 +368,15 @@ wechatide -c ide auto_preview --project $P
 
 ---
 
+## 羊年限定主题「羊年顺顺」（待配置启用日期）
+
+- 规格来源：`羊年顺顺-WorkBuddy开发包.zip`；切图放在 `laleme-miniprogram/assets/goat-new-year/`（poop-horns-home / poop-horns-success / plum-home / plum-success / spark-gold / foil-gold）。
+- 门控在 `utils/theme.js`：`GOAT_START` / `GOAT_END` 目前留空（正式起止日期待产品确认；填上 YYYY-MM-DD 后首尾日均含生效）。`active()` 返回 `'goat' | 'xmas' | ''`，两个窗口重叠时羊年优先、互斥；`enabled()` 仍只代表圣诞（其他页面据此保持常态），`festive()` 供记录保存判断写 `laleme_celebrate_flag`。
+- 仅作用于首页（米纸底、朱砂红圆钮 + 165rpx 卷角便便、8 个静态装饰）与普通打卡成功的全屏庆祝（`playCelebrate(..., { kind: 'goat' })`：深枣红径向渐变、微笑版 360rpx 主视觉、20 个下落粒子、5 秒自动收起/点任意处关闭）。晋级、称号、分享致谢、好运签与其余页面沿用原逻辑。
+- 开发验收开关（仅 `envVersion === 'develop'` 生效，不影响预览/体验/正式版）：
+  `wx.setStorageSync('laleme_theme_dev_today', '2027-02-06')` + `wx.setStorageSync('laleme_theme_dev_goat_window', '2027-02-01~2027-02-07')`，在首页 `onShow()` 后生效；验证完清掉这两个 key。
+- 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.7` 计算。
+
 ## 十一、给下一个 AI 的三句话
 
 1. **先读 `app.wxss` 的变量表**，再动手改样式——这个项目的视觉一致性靠令牌维持，硬编码一个色值就会破坏它。

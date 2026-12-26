@@ -71,10 +71,85 @@ function buildSnow() {
     return pieces;
 }
 
+// 羊年庆祝粒子：参考设计稿预览的 20 个分布（横向位置、尺寸、素材）
+// 横向位置 x 为设计稿（750rpx 宽）中的中心百分比
+const GOAT_PARTICLES = [
+    { kind: 'foil', x: 80.3, width: 22 },
+    { kind: 'spark', x: 17.6, width: 39 },
+    { kind: 'spark', x: 60.3, width: 22 },
+    { kind: 'plum', x: 39.6, width: 39 },
+    { kind: 'spark', x: 22.5, width: 20 },
+    { kind: 'plum', x: 92.0, width: 29 },
+    { kind: 'foil', x: 76.9, width: 26 },
+    { kind: 'foil', x: 14.5, width: 22 },
+    { kind: 'foil', x: 93.4, width: 22 },
+    { kind: 'spark', x: 23.9, width: 28 },
+    { kind: 'foil', x: 84.9, width: 30 },
+    { kind: 'spark', x: 92.6, width: 38 },
+    { kind: 'foil', x: 22.5, width: 22 },
+    { kind: 'foil', x: 65.4, width: 22 },
+    { kind: 'plum', x: 79.6, width: 39 },
+    { kind: 'spark', x: 18.5, width: 36 },
+    { kind: 'plum', x: 32.9, width: 29 },
+    { kind: 'foil', x: 88.5, width: 22 },
+    { kind: 'foil', x: 53.4, width: 22 },
+    { kind: 'plum', x: 46.0, width: 30 },
+];
+
+// 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢飘落，单次播放
+function buildGoatParticles() {
+    let win = {};
+    try {
+        win = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+    } catch (err) {
+        win = {};
+    }
+    const w = Number(win.windowWidth) || 375;
+    const h = Number(win.windowHeight) || 812;
+    // 屏幕高度按设备窗口计算：从顶部出发，约走完七成屏高后淡出
+    const fall = Math.round((h * 750 / w) * 0.7);
+    const src = {
+        plum: '/assets/goat-new-year/plum-success.png',
+        spark: '/assets/goat-new-year/spark-gold.png',
+        foil: '/assets/goat-new-year/foil-gold.png',
+    };
+    const total = GOAT_PARTICLES.length;
+    return GOAT_PARTICLES.map(function (p, i) {
+        const isFoil = p.kind === 'foil';
+        const width = p.width;
+        // 金箔按原图 96×60 比例缩放，其余为方形
+        const height = isFoil ? Math.round(width * 60 / 96) : width;
+        // 中心对齐设计稿位置，再换算成相对 750rpx 的百分比
+        const leftRpx = (p.x / 100) * 750 - width / 2;
+        // 0–1.24 秒错峰进入；单粒 3.55–3.76 秒；轻微横移、旋转
+        const delay = +((i / (total - 1)) * 1.24).toFixed(2);
+        const duration = +(3.55 + ((i * 3) % 5) * 0.05 + (i % 2) * 0.01).toFixed(2);
+        const drift = (i % 2 === 0 ? 1 : -1) * (6 + (i * 3) % 11);
+        const rot0 = ((i * 17) % 31) - 15;
+        const rot1 = rot0 + (i % 2 === 0 ? 1 : -1) * (28 + (i * 7) % 28);
+        return {
+            goat: true,
+            kind: p.kind,
+            src: src[p.kind],
+            left: +(leftRpx / 7.5).toFixed(2),
+            width: width,
+            height: height,
+            opacity: isFoil ? 0.62 : 0.90,
+            delay: delay,
+            duration: duration,
+            fall: fall,
+            drift: drift,
+            rot0: rot0,
+            rot1: rot1,
+        };
+    });
+}
+
 Page({
     data: {
         statusClass: 'notyet',
         xmas: false,
+        goat: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -109,6 +184,7 @@ Page({
         rankNotice: '',
         rankIcon: '/assets/rank/none.png',
         celebrateIcon: '',
+        celebrateKind: '',
         celebrateActions: false,
         celebrateHold: false,
     },
@@ -127,8 +203,9 @@ Page({
 
     onShow() {
         this._visible = true;
-        // 主题在 onShow 结算：跨天后从后台回来能立刻切换
-        this.setData({ xmas: theme.enabled() });
+        // 主题在 onShow 结算：跨天后从后台回来能立刻切换；羊年与圣诞互斥
+        const activeTheme = theme.active();
+        this.setData({ xmas: activeTheme === 'xmas', goat: activeTheme === 'goat' });
         if (!this.data.sheetShow) {
             this.setTabBarHidden(false);
         }
@@ -451,12 +528,16 @@ Page({
         if (flag && Date.now() - Number(flag) < 10000) {
             wx.removeStorageSync('laleme_celebrate_flag');
             haptics.tap();
-            this.playCelebrate(
-                '打卡成功！',
-                CHEERS[Math.floor(Math.random() * CHEERS.length)],
-                false,
-                5000
-            );
+            if (this.data.goat) {
+                this.playCelebrate('新年顺顺', '今天也轻松一点', false, 5000, { kind: 'goat' });
+            } else {
+                this.playCelebrate(
+                    '打卡成功！',
+                    CHEERS[Math.floor(Math.random() * CHEERS.length)],
+                    false,
+                    5000
+                );
+            }
         }
     },
 
@@ -506,9 +587,13 @@ Page({
     },
 
     // persistent：不自动退场，等用户点「确认」；用于晋级，让动画一直跑到用户看完
+    // opts.kind：'goat' = 羊年普通打卡庆祝（独立全屏样式）；其余沿用现有庆祝形态
     playCelebrate(title, text, grand, duration, opts) {
         const that = this;
         const hold = !!(opts && opts.persistent);
+        const kind = (opts && opts.kind) || '';
+        const goat = kind === 'goat';
+        const xmas = !goat && this.data.xmas;
         if (this._celebrateTimer) {
             clearTimeout(this._celebrateTimer);
             this._celebrateTimer = null;
@@ -516,20 +601,23 @@ Page({
         this.setTabBarDim(true);
         this.setData({
             showCelebrate: true,
-            celebrateTitle: title,
-            celebrateText: this.data.xmas && title === '打卡成功！' ? '圣诞快乐，万事顺顺' : text,
-            celebrateGrand: !!grand,
-            celebrateIcon: (opts && opts.icon) || (this.data.xmas ? this.data.rankIcon : ''),
+            celebrateKind: kind,
+            celebrateTitle: goat ? '新年顺顺' : title,
+            celebrateText: goat
+                ? '今天也轻松一点'
+                : (xmas && title === '打卡成功！' ? '圣诞快乐，万事顺顺' : text),
+            celebrateGrand: goat ? false : !!grand,
+            celebrateIcon: goat ? '' : ((opts && opts.icon) || (xmas ? this.data.rankIcon : '')),
             celebrateActions: hold,
             celebrateHold: hold,
-            confetti: this.data.xmas ? buildSnow() : buildConfetti(),
+            confetti: goat ? buildGoatParticles() : (xmas ? buildSnow() : buildConfetti()),
         });
         if (hold) {
             return;
         }
         this._celebrateTimer = setTimeout(function () {
-            that.setData({ showCelebrate: false });
-            that.setTabBarDim(false);
+            that._celebrateTimer = null;
+            that.hideCelebrate();
         }, duration || 3200);
     },
 
@@ -555,6 +643,7 @@ Page({
             celebrateActions: false,
             celebrateHold: false,
             celebrateIcon: '',
+            celebrateKind: '',
         });
         this.setTabBarDim(false);
     },
@@ -778,7 +867,14 @@ Page({
 
     onHide() {
         this._visible = false;
-        this.stopTick();
+        if (typeof this.stopTick === 'function') {
+            this.stopTick();
+        }
+        // 页面离开：普通庆祝（含羊年）立即收起并清理计时，避免底栏压暗残留；
+        // 晋级常驻庆祝保留，由用户确认或右上角关闭
+        if (this.data.showCelebrate && !this.data.celebrateHold) {
+            this.hideCelebrate();
+        }
         if (this._noticeTimer) {
             clearTimeout(this._noticeTimer);
             this._noticeTimer = null;
@@ -796,6 +892,31 @@ Page({
         if (this.data.fabPressed) {
             this.setData({ fabPressed: false });
         }
+    },
+
+    onUnload() {
+        this._visible = false;
+        if (typeof this.stopTick === 'function') {
+            this.stopTick();
+        }
+        if (this._celebrateTimer) {
+            clearTimeout(this._celebrateTimer);
+            this._celebrateTimer = null;
+        }
+        if (this._thanksTimer) {
+            clearTimeout(this._thanksTimer);
+            this._thanksTimer = null;
+        }
+        if (this._noticeTimer) {
+            clearTimeout(this._noticeTimer);
+            this._noticeTimer = null;
+        }
+        if (this._fabTimer) {
+            clearTimeout(this._fabTimer);
+            this._fabTimer = null;
+        }
+        this._fabLock = false;
+        this.setTabBarDim(false);
     },
 
     goHistory() {

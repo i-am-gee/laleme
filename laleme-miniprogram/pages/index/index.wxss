@@ -1394,3 +1394,251 @@
     opacity: 0.3;
 }
 
+
+/* ============================================================
+   羊年「羊年顺顺」· 首页与普通打卡庆祝
+   只作用于首页：其他页面保持品牌棕常态；与圣诞主题互斥。
+   ============================================================ */
+
+/* 主视觉舞台：羊年装饰的定位基准（覆盖按钮与统计卡上方的区域） */
+.hero-stage {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* 页面底色米纸 */
+.page.goat {
+    min-height: 100vh;
+    background: #FAF6EE;
+}
+
+/* 羊年舞台比常态高 16rpx，收紧统计卡上边距，整体高度与常态一致 */
+.page.goat .hero-stage {
+    height: 300rpx;
+}
+
+.page.goat .fab-wrap,
+.page.goat .chips {
+    position: relative;
+    z-index: 1;
+}
+
+.page.goat .chips {
+    margin-top: 0;
+}
+
+/* 主按钮：朱砂红圆钮 */
+.page.goat .fab,
+.page.goat .hero.is-badge .fab {
+    background: #A63730;
+    box-shadow: 0 16rpx 40rpx rgba(166, 55, 48, 0.21);
+}
+
+.page.goat .fab-hover {
+    box-shadow: 0 8rpx 28rpx rgba(166, 55, 48, 0.2);
+}
+
+/* 光晕固定 8rpx 宽，不再呼吸 */
+.page.goat .fab-halo,
+.page.goat .hero.is-badge .fab-halo {
+    width: 252rpx;
+    height: 252rpx;
+    background: rgba(215, 160, 85, 0.21);
+    animation: none;
+}
+
+/* 主视觉：带金色卷角的便便，展示盒 165rpx */
+.page.goat .fab-img,
+.page.goat .hero.is-badge .fab-img {
+    width: 165rpx;
+    height: 165rpx;
+    filter: none;
+}
+
+.page.goat .fab-label,
+.page.goat .hero.is-badge .fab-label {
+    margin-top: 4rpx;
+    font-size: 34rpx;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: 2rpx;
+    text-indent: 2rpx;
+    color: #FFFAF2;
+    text-shadow: none;
+}
+
+/* 背景装饰：绝对定位、静态渲染、点击穿透 */
+.goat-deco {
+    position: absolute;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.gd-plum-a {
+    left: 9%;
+    top: 20%;
+    width: 45rpx;
+    height: 45rpx;
+    opacity: 0.16;
+}
+
+.gd-plum-b {
+    right: 6%;
+    bottom: 13%;
+    width: 68rpx;
+    height: 68rpx;
+    opacity: 0.09;
+}
+
+.gd-plum-c {
+    left: 21%;
+    bottom: 15%;
+    width: 30rpx;
+    height: 30rpx;
+    opacity: 0.14;
+}
+
+.gd-plum-d {
+    right: 12%;
+    top: 10%;
+    width: 35rpx;
+    height: 35rpx;
+    opacity: 0.12;
+}
+
+.gd-spark-a {
+    left: 27%;
+    top: 15%;
+    width: 31rpx;
+    height: 31rpx;
+    opacity: 0.72;
+}
+
+.gd-spark-b {
+    right: 25%;
+    top: 22%;
+    width: 41rpx;
+    height: 41rpx;
+    opacity: 0.72;
+}
+
+.gd-spark-c {
+    right: 28%;
+    bottom: 15%;
+    width: 20rpx;
+    height: 20rpx;
+    opacity: 0.72;
+}
+
+.gd-foil-a {
+    left: 27%;
+    bottom: 28%;
+    width: 15rpx;
+    height: 9.4rpx;
+    opacity: 0.47;
+    transform: rotate(32deg);
+}
+
+/* ---------- 羊年普通打卡庆祝：全屏深枣红 ---------- */
+.celebrate-mask.goat {
+    background: radial-gradient(circle at 50% 50%, #632D2C 0%, #4c2225 46%, #391C21 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 140rpx 0 164rpx;
+    box-sizing: border-box;
+}
+
+/* 羊年不要彩色烟花环 */
+.celebrate-mask.goat .fw {
+    display: none;
+}
+
+.celebrate-mask.goat .celebrate-center {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 48rpx;
+    box-sizing: border-box;
+}
+
+.celebrate-icon.goat {
+    width: 360rpx;
+    height: 360rpx;
+    margin: 0 auto;
+    animation: none;
+}
+
+.celebrate-mask.goat .celebrate-title {
+    margin-top: 24rpx;
+    font-size: 68rpx;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 2rpx;
+    color: #FFF2DF;
+    text-shadow: none;
+}
+
+.celebrate-mask.goat .celebrate-sub {
+    margin-top: 16rpx;
+    font-size: 30rpx;
+    line-height: 1.5;
+    color: #F5D6B8;
+    max-width: none;
+}
+
+/* 粒子：花瓣、金星、金箔缓慢下落，单次播放 */
+.goat-particle {
+    position: absolute;
+    top: 0;
+    display: block;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+    animation-name: goatParticleFall;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-iteration-count: 1;
+}
+
+@keyframes goatParticleFall {
+    0% {
+        transform: translate3d(0, 0, 0) rotate(var(--g-rot0));
+        opacity: 0;
+    }
+    6% {
+        opacity: var(--g-op);
+    }
+    70% {
+        opacity: var(--g-op);
+    }
+    100% {
+        transform: translate3d(var(--g-drift), var(--g-fall), 0) rotate(var(--g-rot1));
+        opacity: 0;
+    }
+}
+
+/* 底部关闭提示：按安全区定位，落在自定义 tabBar 上方 */
+.goat-close-hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(env(safe-area-inset-bottom) + 150rpx);
+    z-index: 3;
+    text-align: center;
+    font-size: 26rpx;
+    line-height: 1.4;
+    letter-spacing: 2rpx;
+    color: #F2D1BF;
+    pointer-events: none;
+}

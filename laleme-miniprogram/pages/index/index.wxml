@@ -1,4 +1,4 @@
-<view class="page {{xmas ? 'xmas' : ''}}">
+<view class="page {{xmas ? 'xmas' : ''}} {{goat ? 'goat' : ''}}">
     <!-- iOS Large Title -->
     <view class="nav-bar {{statusClass}}" style="padding-top: {{navTop}}px;">
         <view class="nav-main">
@@ -35,10 +35,23 @@
 
         <image wx:if="{{xmas}}" class="xmas-flake flake-g" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
         <image wx:if="{{xmas}}" class="xmas-flake flake-h" src="/assets/xmas/snow-soft.png" mode="aspectFit" />
-        <view class="fab-wrap">
-            <view class="fab-halo"></view>
-            <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
-                <image class="fab-img {{xmas ? 'xmas-fab-img' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat-home.png' : rankIcon}}" mode="aspectFit" />
+        <view class="hero-stage">
+            <!-- 羊年装饰：以主视觉容器为基准；静态、点击穿透，垫在按钮与统计卡后 -->
+            <block wx:if="{{goat}}">
+                <image class="goat-deco gd-plum-a" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+                <image class="goat-deco gd-plum-b" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+                <image class="goat-deco gd-plum-c" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+                <image class="goat-deco gd-plum-d" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+                <image class="goat-deco gd-spark-a" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+                <image class="goat-deco gd-spark-b" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+                <image class="goat-deco gd-spark-c" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+                <image class="goat-deco gd-foil-a" src="/assets/goat-new-year/foil-gold.png" mode="aspectFit" />
+            </block>
+
+            <view class="fab-wrap">
+                <view class="fab-halo"></view>
+            <view class="fab {{fabPressed ? 'fab-pressed' : ''}} {{goat ? 'goat-fab' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
+                <image class="fab-img {{xmas ? 'xmas-fab-img' : ''}} {{goat ? 'goat-fab-img' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat-home.png' : (goat ? '/assets/goat-new-year/poop-horns-home.png' : rankIcon)}}" mode="aspectFit" />
                 <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
@@ -50,6 +63,7 @@
             <image wx:if="{{xmas}}" class="xmas-spark spark-e" src="/assets/xmas/star.png" mode="aspectFit" />
             <image wx:if="{{xmas}}" class="xmas-spark spark-f" src="/assets/xmas/star.png" mode="aspectFit" />
             <image wx:if="{{xmas}}" class="xmas-rays" src="/assets/xmas/accent-rays.png" mode="aspectFit" />
+            </view>
         </view>
 
         <!-- iOS 分组统计：数字拉霸滚动 -->
@@ -147,7 +161,7 @@
 </view>
 
 <!-- 成就庆祝动画：打卡成功 / 获得称号 -->
-<view class="celebrate-mask {{celebrateGrand ? 'grand' : ''}} {{celebrateHold ? 'hold' : ''}} {{xmas ? 'xmas' : ''}}" wx:if="{{showCelebrate}}" bindtap="onCelebrateMaskTap">
+<view class="celebrate-mask {{celebrateGrand ? 'grand' : ''}} {{celebrateHold ? 'hold' : ''}} {{xmas ? 'xmas' : ''}} {{celebrateKind === 'goat' ? 'goat' : ''}}" wx:if="{{showCelebrate}}" bindtap="onCelebrateMaskTap">
     <!-- 晋级庆祝常驻，右上角留一个关闭；点了按钮不会误关 -->
     <view class="celeb-close" wx:if="{{celebrateActions}}" catchtap="hideCelebrate">✕</view>
 
@@ -164,7 +178,14 @@
     </button>
     <block wx:for="{{confetti}}" wx:key="index">
         <image
-            wx:if="{{item.snow}}"
+            wx:if="{{item.goat}}"
+            class="goat-particle"
+            src="{{item.src}}"
+            mode="aspectFit"
+            style="left: {{item.left}}%; width: {{item.width}}rpx; height: {{item.height}}rpx; --g-fall: {{item.fall}}rpx; --g-drift: {{item.drift}}rpx; --g-rot0: {{item.rot0}}deg; --g-rot1: {{item.rot1}}deg; --g-op: {{item.opacity}}; animation-delay: {{item.delay}}s; animation-duration: {{item.duration}}s;"
+        />
+        <image
+            wx:elif="{{item.snow}}"
             class="snow-piece"
             src="{{item.star ? '/assets/xmas/star.png' : '/assets/xmas/snow-white.png'}}"
             mode="aspectFit"
@@ -180,7 +201,10 @@
     <view class="fw fw2"></view>
     <view class="fw fw3"></view>
     <view class="celebrate-center">
-        <view class="celebrate-vis" wx:if="{{celebrateIcon}}">
+        <view class="celebrate-vis" wx:if="{{celebrateKind === 'goat'}}">
+            <image class="celebrate-icon goat" src="/assets/goat-new-year/poop-horns-success.png" mode="aspectFit" />
+        </view>
+        <view class="celebrate-vis" wx:elif="{{celebrateIcon}}">
             <view class="celebrate-crown" wx:if="{{celebrateGrand}}">👑</view>
             <image class="celebrate-icon {{xmas ? 'xmas' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat-success.png' : celebrateIcon}}" mode="aspectFit" />
         </view>
@@ -198,6 +222,7 @@
             </button>
         </view>
     </view>
+    <view class="goat-close-hint" wx:if="{{celebrateKind === 'goat'}}">轻触关闭</view>
 </view>
 
 <sign-intro id="signIntro" />
