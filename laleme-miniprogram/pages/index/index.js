@@ -239,6 +239,8 @@ Page({
         if (app && app.globalData && app.globalData.openTimer) {
             app.globalData.openTimer = false;
             const that = this;
+            // 跨页唤起记录抽屉时也要先收起自定义 tabBar，避免压住抽屉底部
+            this.setTabBarHidden(true);
             this.setData({ sheetShow: true }, function () {
                 that.openSheetForm();
             });
@@ -709,9 +711,9 @@ Page({
             if (!that._visible || that.data.showPrivacy) {
                 return;
             }
-            const si = that.selectComponent('#signIntro');
-            if (si && typeof si.maybeShow === 'function') {
-                si.maybeShow();
+            const intro = that.selectComponent('#launchIntro');
+            if (intro && typeof intro.maybeShow === 'function') {
+                intro.maybeShow();
             }
         }, 320);
     },

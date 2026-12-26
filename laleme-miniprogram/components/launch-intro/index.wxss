@@ -1,0 +1,343 @@
+/* 羊年「羊年顺顺」启动动画：深枣红底 + 米白卡片，延续圣诞弹屏的版式与节庆仪式感 */
+.li-mask {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 40%, #6b3230 0%, #4c2326 44%, #391c21 100%);
+    animation: liFade 0.26s ease both;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+}
+
+.li-glow {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 820rpx;
+    height: 820rpx;
+    margin: -460rpx 0 0 -410rpx;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 220, 165, 0.24) 0%, rgba(255, 220, 165, 0.07) 42%, rgba(255, 220, 165, 0) 68%);
+    pointer-events: none;
+    animation: liGlow 4.6s ease-in-out infinite alternate;
+}
+
+/* 背景金点：呼吸闪烁 */
+.li-star {
+    position: absolute;
+    border-radius: 50%;
+    background: #FFE4B8;
+    opacity: 0;
+    pointer-events: none;
+    animation: liTwinkle 2.8s ease-in-out infinite;
+}
+
+.li-star.s1 { width: 8rpx; height: 8rpx; top: 12%; left: 14%; animation-delay: 0.2s; }
+.li-star.s2 { width: 6rpx; height: 6rpx; top: 20%; right: 16%; animation-delay: 1.1s; }
+.li-star.s3 { width: 10rpx; height: 10rpx; top: 38%; left: 8%; animation-delay: 1.8s; }
+.li-star.s4 { width: 6rpx; height: 6rpx; top: 46%; right: 10%; animation-delay: 0.6s; }
+.li-star.s5 { width: 7rpx; height: 7rpx; bottom: 19%; left: 18%; animation-delay: 1.4s; }
+.li-star.s6 { width: 9rpx; height: 9rpx; bottom: 24%; right: 21%; animation-delay: 2.1s; }
+.li-star.s7 { width: 5rpx; height: 5rpx; top: 8%; left: 42%; animation-delay: 0.9s; }
+.li-star.s8 { width: 7rpx; height: 7rpx; bottom: 9%; left: 46%; animation-delay: 1.7s; }
+
+.li-bg-plum {
+    position: absolute;
+    display: block;
+    pointer-events: none;
+}
+
+.li-bg-plum.p1 {
+    width: 180rpx;
+    height: 180rpx;
+    left: -28rpx;
+    top: 120rpx;
+    opacity: 0.16;
+    animation: liBgDrift 6.4s ease-in-out infinite;
+}
+
+.li-bg-plum.p2 {
+    width: 130rpx;
+    height: 130rpx;
+    right: -20rpx;
+    bottom: 150rpx;
+    opacity: 0.12;
+    animation: liBgDrift 7.2s ease-in-out 0.8s infinite reverse;
+}
+
+/* ---------- 卡片 ---------- */
+.li-card {
+    position: relative;
+    width: 600rpx;
+    box-sizing: border-box;
+    padding: 0 44rpx 34rpx;
+    border-radius: 44rpx;
+    background: #FFFDF8;
+    box-shadow: 0 36rpx 90rpx rgba(15, 6, 4, 0.52), 0 4rpx 16rpx rgba(15, 6, 4, 0.18);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    animation: liCardIn 0.58s cubic-bezier(0.2, 1.16, 0.3, 1) both;
+}
+
+/* ---------- 顶部主视觉 ---------- */
+.li-hero {
+    position: relative;
+    width: 600rpx;
+    height: 332rpx;
+    margin: 0 -44rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: linear-gradient(180deg, #FAF6EE 0%, #FFFDF8 100%);
+}
+
+.li-hero-glow {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 340rpx;
+    height: 340rpx;
+    margin: -170rpx 0 0 -170rpx;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(215, 160, 85, 0.24) 0%, rgba(215, 160, 85, 0.08) 45%, rgba(215, 160, 85, 0) 70%);
+    pointer-events: none;
+    animation: liGlow 3.8s ease-in-out infinite alternate;
+}
+
+.li-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 200rpx;
+    height: 200rpx;
+    margin: -100rpx 0 0 -100rpx;
+    border-radius: 50%;
+    border: 2rpx solid rgba(215, 160, 85, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    animation: liRing 3.1s ease-out 0.35s infinite;
+}
+
+.li-ring.r2 {
+    animation-delay: 1.9s;
+}
+
+.li-deco {
+    position: absolute;
+    display: block;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.d-plum-a {
+    left: 52rpx;
+    top: 54rpx;
+    width: 44rpx;
+    height: 44rpx;
+    opacity: 0.46;
+    animation: liDrift 4.6s ease-in-out infinite;
+}
+
+.d-plum-b {
+    right: 56rpx;
+    bottom: 44rpx;
+    width: 28rpx;
+    height: 28rpx;
+    opacity: 0.34;
+    animation: liDrift 5.2s ease-in-out 0.7s infinite reverse;
+}
+
+.d-spark-a {
+    right: 64rpx;
+    top: 48rpx;
+    width: 34rpx;
+    height: 34rpx;
+    animation: liSparkle 2.6s ease-in-out 0.2s infinite;
+}
+
+.d-spark-b {
+    left: 74rpx;
+    bottom: 56rpx;
+    width: 22rpx;
+    height: 22rpx;
+    animation: liSparkle 2.4s ease-in-out 1.3s infinite;
+}
+
+.d-spark-c {
+    left: 140rpx;
+    top: 98rpx;
+    width: 16rpx;
+    height: 16rpx;
+    animation: liSparkle 2.2s ease-in-out 0.8s infinite;
+}
+
+.d-foil {
+    right: 104rpx;
+    bottom: 56rpx;
+    width: 34rpx;
+    height: 21rpx;
+    opacity: 0.72;
+    transform: rotate(-20deg);
+    animation: liFoil 4.8s ease-in-out 1s infinite;
+}
+
+/* 主视觉：微笑版卷角便便，弹簧入场后轻微浮动 */
+.li-poop {
+    position: relative;
+    z-index: 2;
+    width: 230rpx;
+    height: 230rpx;
+    display: block;
+    filter: drop-shadow(0 14rpx 24rpx rgba(122, 48, 20, 0.22));
+    animation: liPop 0.72s cubic-bezier(0.2, 1.38, 0.3, 1) 0.1s both, liFloat 3.4s ease-in-out 0.95s infinite;
+}
+
+/* ---------- 文案（沿用圣诞弹屏层级：标题 / 英文 / 金线 / 祝语） ---------- */
+.li-title {
+    margin-top: 2rpx;
+    font-size: 52rpx;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 8rpx;
+    text-indent: 8rpx;
+    color: #A63730;
+    animation: liUp 0.48s ease 0.26s both;
+}
+
+.li-en {
+    margin-top: 10rpx;
+    font-size: 20rpx;
+    font-weight: 500;
+    letter-spacing: 4rpx;
+    color: rgba(139, 94, 60, 0.56);
+    animation: liUp 0.48s ease 0.33s both;
+}
+
+.li-rule {
+    width: 64rpx;
+    height: 3rpx;
+    border-radius: 2rpx;
+    background: #D7A055;
+    margin: 22rpx 0 24rpx;
+    transform-origin: 50% 50%;
+    animation: liRule 0.42s ease 0.38s both;
+}
+
+.li-body {
+    font-size: 28rpx;
+    line-height: 1.75;
+    color: rgba(73, 47, 32, 0.76);
+    text-align: center;
+    white-space: pre-line;
+    animation: liUp 0.48s ease 0.46s both;
+}
+
+/* ---------- 操作 ---------- */
+.li-btn {
+    width: 100%;
+    height: 92rpx;
+    margin-top: 34rpx;
+    border-radius: 999rpx;
+    background: #A63730;
+    color: #FFFAF2;
+    font-size: 32rpx;
+    font-weight: 600;
+    letter-spacing: 2rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 12rpx 28rpx rgba(166, 55, 48, 0.24), inset 0 1rpx 0 rgba(255, 255, 255, 0.18);
+    transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.16s ease;
+    animation: liUp 0.48s ease 0.56s backwards;
+}
+
+.li-btn-hover {
+    transform: scale(0.97);
+    opacity: 0.92;
+}
+
+.li-later {
+    margin-top: 16rpx;
+    padding: 12rpx 28rpx;
+    font-size: 26rpx;
+    letter-spacing: 1rpx;
+    color: rgba(73, 47, 32, 0.44);
+    animation: liUp 0.44s ease 0.64s backwards;
+}
+
+/* ---------- 动效 ---------- */
+@keyframes liFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes liCardIn {
+    0% { opacity: 0; transform: translateY(34rpx) scale(0.92); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes liUp {
+    from { opacity: 0; transform: translateY(18rpx); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes liRule {
+    from { opacity: 0; transform: scaleX(0); }
+    to { opacity: 1; transform: scaleX(1); }
+}
+
+@keyframes liGlow {
+    from { opacity: 0.7; transform: scale(0.94); }
+    to { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes liTwinkle {
+    0%, 100% { opacity: 0; transform: scale(0.6); }
+    50% { opacity: 0.85; transform: scale(1); }
+}
+
+@keyframes liRing {
+    0% { transform: scale(0.78); opacity: 0.62; }
+    70% { opacity: 0.24; }
+    100% { transform: scale(1.42); opacity: 0; }
+}
+
+@keyframes liPop {
+    0% { opacity: 0; transform: scale(0.5) rotate(-10deg) translateY(24rpx); }
+    65% { opacity: 1; transform: scale(1.06) rotate(2deg) translateY(0); }
+    100% { opacity: 1; transform: scale(1) rotate(0deg) translateY(0); }
+}
+
+@keyframes liFloat {
+    0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+    50% { transform: translateY(-10rpx) rotate(1.5deg); }
+}
+
+@keyframes liDrift {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-8deg) scale(1); }
+    50% { transform: translate3d(5rpx, -9rpx, 0) rotate(7deg) scale(1.05); }
+}
+
+@keyframes liSparkle {
+    0%, 100% { opacity: 0.28; transform: scale(0.78) rotate(0deg); }
+    50% { opacity: 0.96; transform: scale(1.1) rotate(18deg); }
+}
+
+@keyframes liFoil {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-20deg); }
+    50% { transform: translate3d(-6rpx, -8rpx, 0) rotate(-6deg); }
+}
+
+@keyframes liBgDrift {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-14deg); }
+    50% { transform: translate3d(8rpx, -14rpx, 0) rotate(-6deg); }
+}

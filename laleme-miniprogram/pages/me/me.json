@@ -3,6 +3,6 @@
   "usingComponents": {
     "timer-bar": "/components/timer-bar/index",
     "challenge-btn": "/components/challenge-btn/index",
-    "sign-intro": "/components/sign-intro/index"
+    "launch-intro": "/components/launch-intro/index"
   }
 }

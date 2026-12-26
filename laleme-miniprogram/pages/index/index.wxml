@@ -225,7 +225,7 @@
     <view class="goat-close-hint" wx:if="{{celebrateKind === 'goat'}}">轻触关闭</view>
 </view>
 
-<sign-intro id="signIntro" />
+<launch-intro id="launchIntro" />
 
 <!-- 隐私保护指引弹窗 -->
 <view class="privacy-mask" wx:if="{{showPrivacy}}">

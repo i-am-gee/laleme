@@ -1,14 +1,9 @@
-// 好运签开屏：每天首次打开小程序（任意 tab 落地）展示一次全屏动画
+// 羊年启动动画：羊年主题期内，每天首次打开小程序（任意 tab 落地）展示一次
+// 替代原「好运签（PK）」开屏；非羊年主题期不展示任何开屏
 const haptics = require('../../utils/haptics.js');
+const theme = require('../../utils/theme.js');
 
-const STORAGE_KEY = 'laleme_sign_intro_day_v3';
-
-function todayKey() {
-    const d = new Date();
-    const m = d.getMonth() + 1;
-    const day = d.getDate();
-    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
-}
+const STORAGE_KEY = 'laleme_launch_intro_day_v1';
 
 Component({
     data: {
@@ -44,7 +39,7 @@ Component({
                 if (that._visible) {
                     that.maybeShow();
                 }
-            }, 500);
+            }, 450);
         },
 
         _clearTimer() {
@@ -59,8 +54,11 @@ Component({
             if (this.data.show) {
                 return;
             }
-            const today = todayKey();
+            const today = theme.dayKey();
             try {
+                if (!theme.goatEnabled()) {
+                    return;
+                }
                 if (wx.getStorageSync(STORAGE_KEY) === today) {
                     return;
                 }
@@ -78,7 +76,7 @@ Component({
         // 用户关闭开屏时才记为「今天已看」：应用刚启动即被系统重建/刷新时仍能再次展示
         _markSeen() {
             try {
-                wx.setStorageSync(STORAGE_KEY, todayKey());
+                wx.setStorageSync(STORAGE_KEY, theme.dayKey());
             } catch (e) {
                 // 写不进去只会当天多展示一次，不影响主流程
             }
@@ -108,17 +106,34 @@ Component({
             this._setTabBarHidden(false);
         },
 
-        goPk() {
+        // 「记一次」：收起开屏并直接唤起记录抽屉（任意 tab 页都能进入）
+        onPrimary() {
             haptics.tap();
             this._markSeen();
             this.setData({ show: false });
             this._setTabBarHidden(false);
             const pages = getCurrentPages();
             const pg = pages[pages.length - 1];
-            if (pg && pg.route === 'pages/friends/friends') {
+            if (!pg) {
                 return;
             }
-            wx.switchTab({ url: '/pages/friends/friends' });
+            if (pg.route === 'pages/index/index' && typeof pg.openRecordSheet === 'function') {
+                pg.openRecordSheet();
+                return;
+            }
+            const app = getApp();
+            if (app && app.globalData) {
+                app.globalData.openTimer = true;
+            }
+            wx.switchTab({
+                url: '/pages/index/index',
+                fail: function () {
+                    const a = getApp();
+                    if (a && a.globalData && a.globalData.openTimer) {
+                        a.globalData.openTimer = false;
+                    }
+                },
+            });
         },
     },
 });

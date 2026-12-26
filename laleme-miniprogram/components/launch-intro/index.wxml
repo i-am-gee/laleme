@@ -1,0 +1,42 @@
+<!-- 羊年启动动画：羊年主题期内每日首次打开小程序，全屏播放一次；替代原好运签（PK）开屏 -->
+<view class="li-mask" wx:if="{{show}}" bindtap="close" aria-role="dialog" aria-label="羊年顺顺启动动画">
+    <view class="li-glow"></view>
+    <!-- 深枣红底上的零星光点 -->
+    <view class="li-star s1"></view>
+    <view class="li-star s2"></view>
+    <view class="li-star s3"></view>
+    <view class="li-star s4"></view>
+    <view class="li-star s5"></view>
+    <view class="li-star s6"></view>
+    <view class="li-star s7"></view>
+    <view class="li-star s8"></view>
+    <!-- 背景两侧的淡梅枝 -->
+    <image class="li-bg-plum p1" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+    <image class="li-bg-plum p2" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+
+    <view class="li-card" catchtap="noop">
+        <view class="li-hero">
+            <view class="li-hero-glow"></view>
+            <view class="li-ring r1"></view>
+            <view class="li-ring r2"></view>
+            <image class="li-deco d-plum-a" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+            <image class="li-deco d-plum-b" src="/assets/goat-new-year/plum-home.png" mode="aspectFit" />
+            <image class="li-deco d-spark-a" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+            <image class="li-deco d-spark-b" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+            <image class="li-deco d-spark-c" src="/assets/goat-new-year/spark-gold.png" mode="aspectFit" />
+            <image class="li-deco d-foil" src="/assets/goat-new-year/foil-gold.png" mode="aspectFit" />
+            <image class="li-poop" src="/assets/goat-new-year/poop-horns-success.png" mode="aspectFit" />
+        </view>
+
+        <view class="li-title">羊年顺顺</view>
+        <view class="li-en">LALEME · YEAR OF THE GOAT</view>
+        <view class="li-rule"></view>
+        <!-- 文案：参照圣诞版的节奏（双关 + 祝福 + 落点「顺」），融入三羊开泰、喜气洋洋等羊年吉语 -->
+        <view class="li-body">羊年到，福气到。
+愿你三羊开泰，喜气洋洋，
+吃得香，拉得顺，日子顺顺当当。</view>
+
+        <view class="li-btn" hover-class="li-btn-hover" hover-stay-time="80" catchtap="onPrimary" aria-role="button" aria-label="顺势记一笔">顺势记一笔</view>
+        <view class="li-later" catchtap="close" aria-role="button" aria-label="先沾沾喜气">先沾沾喜气</view>
+    </view>
+</view>

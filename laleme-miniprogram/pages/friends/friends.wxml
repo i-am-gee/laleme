@@ -215,4 +215,4 @@
 
 <timer-bar />
 
-<sign-intro id="signIntro" />
+<launch-intro id="launchIntro" />
