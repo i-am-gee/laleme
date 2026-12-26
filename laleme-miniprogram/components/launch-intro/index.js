@@ -1,9 +1,7 @@
-// 羊年启动动画：羊年主题期内，每天首次打开小程序（任意 tab 落地）展示一次
-// 替代原「好运签（PK）」开屏；非羊年主题期不展示任何开屏
+// 羊年启动动画：每次打开小程序（冷启动或从后台回到前台）展示一次
+// 由 app.onShow 置 globalData.launchIntroPending，当前 tab 页组件消费后即清；
+// 同一次打开内切换 tab、返回子页不再重复。隐私未同意时不消费，同意后补播。
 const haptics = require('../../utils/haptics.js');
-const theme = require('../../utils/theme.js');
-
-const STORAGE_KEY = 'laleme_launch_intro_day_v1';
 
 Component({
     data: {
@@ -49,36 +47,33 @@ Component({
             }
         },
 
-        // 页面隐私弹窗关闭后可主动调用，立即补播当天未播的开屏
+        // 页面隐私弹窗关闭后可主动调用，补播本次打开尚未播出的开屏
         maybeShow() {
             if (this.data.show) {
                 return;
             }
-            const today = theme.dayKey();
+            const app = getApp();
+            const gd = app && app.globalData;
+            if (!gd || !gd.launchIntroPending) {
+                return;
+            }
             try {
-                if (!theme.goatEnabled()) {
-                    return;
-                }
-                if (wx.getStorageSync(STORAGE_KEY) === today) {
-                    return;
-                }
                 if (!wx.getStorageSync('laleme_privacy_agreed')) {
                     return;
                 }
             } catch (e) {
                 // 存储不可用时本次照常展示，不阻断
             }
+            gd.launchIntroPending = false;
             this.setData({ show: true }, () => {
                 this._setTabBarHidden(true);
             });
         },
 
-        // 用户关闭开屏时才记为「今天已看」：应用刚启动即被系统重建/刷新时仍能再次展示
-        _markSeen() {
-            try {
-                wx.setStorageSync(STORAGE_KEY, theme.dayKey());
-            } catch (e) {
-                // 写不进去只会当天多展示一次，不影响主流程
+        _clearPending() {
+            const app = getApp();
+            if (app && app.globalData) {
+                app.globalData.launchIntroPending = false;
             }
         },
 
@@ -101,15 +96,15 @@ Component({
 
         close() {
             haptics.light();
-            this._markSeen();
+            this._clearPending();
             this.setData({ show: false });
             this._setTabBarHidden(false);
         },
 
-        // 「记一次」：收起开屏并直接唤起记录抽屉（任意 tab 页都能进入）
+        // 「顺势记一笔」：收起开屏并直接唤起记录抽屉（任意 tab 页都能进入）
         onPrimary() {
             haptics.tap();
-            this._markSeen();
+            this._clearPending();
             this.setData({ show: false });
             this._setTabBarHidden(false);
             const pages = getCurrentPages();

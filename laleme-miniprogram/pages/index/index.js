@@ -71,38 +71,54 @@ function buildSnow() {
     return pieces;
 }
 
-// 羊年庆祝粒子：参考设计稿预览的 20 个横向分布，尺寸做成大/中/小阶梯拉开层次
+// 羊年庆祝粒子：36 个（原 20 个），覆盖全屏横向分布；尺寸 16–60rpx 拉开大中小层次
 // 横向位置 x 为设计稿（750rpx 宽）中的中心百分比
 const GOAT_PARTICLES = [
-    { kind: 'foil', x: 80.3, width: 32 },
-    { kind: 'spark', x: 17.6, width: 52 },
-    { kind: 'spark', x: 60.3, width: 24 },
-    { kind: 'plum', x: 39.6, width: 46 },
-    { kind: 'spark', x: 22.5, width: 20 },
-    { kind: 'plum', x: 92.0, width: 34 },
-    { kind: 'foil', x: 76.9, width: 42 },
-    { kind: 'foil', x: 14.5, width: 22 },
-    { kind: 'foil', x: 93.4, width: 36 },
-    { kind: 'spark', x: 23.9, width: 30 },
-    { kind: 'foil', x: 84.9, width: 44 },
-    { kind: 'spark', x: 92.6, width: 40 },
-    { kind: 'foil', x: 22.5, width: 24 },
-    { kind: 'foil', x: 65.4, width: 20 },
-    { kind: 'plum', x: 79.6, width: 42 },
-    { kind: 'spark', x: 18.5, width: 34 },
-    { kind: 'plum', x: 32.9, width: 26 },
-    { kind: 'foil', x: 88.5, width: 30 },
-    { kind: 'foil', x: 53.4, width: 26 },
-    { kind: 'plum', x: 46.0, width: 38 },
+    { kind: 'plum', x: 19.6, width: 56 },
+    { kind: 'spark', x: 50.7, width: 60 },
+    { kind: 'foil', x: 83.0, width: 48 },
+    { kind: 'plum', x: 27.6, width: 30 },
+    { kind: 'spark', x: 57.9, width: 36 },
+    { kind: 'foil', x: 92.1, width: 26 },
+    { kind: 'plum', x: 31.9, width: 44 },
+    { kind: 'spark', x: 66.4, width: 20 },
+    { kind: 'foil', x: 10.1, width: 38 },
+    { kind: 'plum', x: 39.8, width: 22 },
+    { kind: 'spark', x: 74.9, width: 52 },
+    { kind: 'foil', x: 13.9, width: 18 },
+    { kind: 'plum', x: 49.9, width: 38 },
+    { kind: 'spark', x: 81.0, width: 32 },
+    { kind: 'foil', x: 22.4, width: 42 },
+    { kind: 'plum', x: 57.9, width: 26 },
+    { kind: 'spark', x: 88.3, width: 24 },
+    { kind: 'foil', x: 31.4, width: 30 },
+    { kind: 'plum', x: 62.2, width: 50 },
+    { kind: 'spark', x: 5.8, width: 44 },
+    { kind: 'foil', x: 40.4, width: 22 },
+    { kind: 'plum', x: 70.1, width: 34 },
+    { kind: 'spark', x: 14.2, width: 16 },
+    { kind: 'foil', x: 44.2, width: 52 },
+    { kind: 'plum', x: 80.3, width: 18 },
+    { kind: 'spark', x: 20.3, width: 40 },
+    { kind: 'foil', x: 52.7, width: 34 },
+    { kind: 'plum', x: 88.3, width: 40 },
+    { kind: 'spark', x: 27.6, width: 28 },
+    { kind: 'foil', x: 61.8, width: 20 },
+    { kind: 'plum', x: 92.5, width: 28 },
+    { kind: 'spark', x: 36.1, width: 48 },
+    { kind: 'foil', x: 70.8, width: 44 },
+    { kind: 'plum', x: 9.4, width: 54 },
+    { kind: 'spark', x: 44.6, width: 22 },
+    { kind: 'foil', x: 74.5, width: 28 },
 ];
 
-// 羊年庆祝节奏：所有粒子同一下落时长（同速、线性下落）+ 等间隔入场（稳定节奏）
+// 羊年庆祝节奏：所有粒子同一下落时长（同速、线性下落）+ 等间隔持续入场（一直持续到收起前）
 const GOAT_PARTICLE_DURATION = 4.8;   // 单粒下落时长（秒）
-const GOAT_PARTICLE_STAGGER = 0.12;   // 相邻粒子入场间隔（秒）
+const GOAT_PARTICLE_STAGGER = 0.16;   // 相邻粒子入场间隔（秒）：36 粒覆盖 0–5.6 秒，全程不断有新粒子落下
 const GOAT_FALL_RATIO = 0.68;         // 下落高度占屏高比例（约七成后淡出）
-const GOAT_CELEBRATE_MS = 7200;       // 整场庆祝自动收起时长（末粒 2.28+4.8=7.08s 内走完）
+const GOAT_CELEBRATE_MS = 7200;       // 整场庆祝自动收起时长
 
-// 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢飘落，单次播放
+// 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢持续飘落，单次播放
 function buildGoatParticles() {
     let win = {};
     try {
@@ -126,16 +142,16 @@ function buildGoatParticles() {
         const height = isFoil ? Math.round(width * 60 / 96) : width;
         // 中心对齐设计稿位置，再换算成相对 750rpx 的百分比
         const leftRpx = (p.x / 100) * 750 - width / 2;
-        // 等间隔错峰入场、单粒同速下落（线性）：下落速度均匀、整体节奏稳定
+        // 等间隔错峰入场、单粒同速线性下落：下落速度均匀，全程持续有粒子飘落
         const delay = +(i * GOAT_PARTICLE_STAGGER).toFixed(2);
         const duration = GOAT_PARTICLE_DURATION;
-        // 大件更稳（横移小、转得慢、透明度略低做远景），小件更灵动
-        const large = width >= 42;
-        const small = width <= 24;
-        const driftAmp = large ? 10 : (small ? 18 : 14);
+        // 大件更稳（横移小、转得慢、透明度略低做远景），小件更灵动（近景）
+        const large = width >= 46;
+        const small = width <= 26;
+        const driftAmp = large ? 9 : (small ? 20 : 14);
         const drift = (i % 2 === 0 ? 1 : -1) * (driftAmp + (i * 3) % 5);
         const rot0 = ((i * 17) % 31) - 15;
-        const rotWeight = large ? 0.72 : (small ? 1.18 : 0.95);
+        const rotWeight = large ? 0.68 : (small ? 1.2 : 0.95);
         const rot1 = rot0 + (i % 2 === 0 ? 1 : -1) * Math.round((26 + (i * 7) % 26) * rotWeight);
         return {
             goat: true,
@@ -144,7 +160,7 @@ function buildGoatParticles() {
             left: +(leftRpx / 7.5).toFixed(2),
             width: width,
             height: height,
-            opacity: isFoil ? 0.62 : (large ? 0.80 : 0.90),
+            opacity: isFoil ? 0.62 : (large ? 0.78 : (small ? 0.94 : 0.88)),
             delay: delay,
             duration: duration,
             fall: fall,
