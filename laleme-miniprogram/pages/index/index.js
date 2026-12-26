@@ -71,54 +71,36 @@ function buildSnow() {
     return pieces;
 }
 
-// 羊年庆祝粒子：36 个（原 20 个），覆盖全屏横向分布；尺寸 16–60rpx 拉开大中小层次
-// 横向位置 x 为设计稿（750rpx 宽）中的中心百分比
-const GOAT_PARTICLES = [
-    { kind: 'plum', x: 19.6, width: 56 },
-    { kind: 'spark', x: 50.7, width: 60 },
-    { kind: 'foil', x: 83.0, width: 48 },
-    { kind: 'plum', x: 27.6, width: 30 },
-    { kind: 'spark', x: 57.9, width: 36 },
-    { kind: 'foil', x: 92.1, width: 26 },
-    { kind: 'plum', x: 31.9, width: 44 },
-    { kind: 'spark', x: 66.4, width: 20 },
-    { kind: 'foil', x: 10.1, width: 38 },
-    { kind: 'plum', x: 39.8, width: 22 },
-    { kind: 'spark', x: 74.9, width: 52 },
-    { kind: 'foil', x: 13.9, width: 18 },
-    { kind: 'plum', x: 49.9, width: 38 },
-    { kind: 'spark', x: 81.0, width: 32 },
-    { kind: 'foil', x: 22.4, width: 42 },
-    { kind: 'plum', x: 57.9, width: 26 },
-    { kind: 'spark', x: 88.3, width: 24 },
-    { kind: 'foil', x: 31.4, width: 30 },
-    { kind: 'plum', x: 62.2, width: 50 },
-    { kind: 'spark', x: 5.8, width: 44 },
-    { kind: 'foil', x: 40.4, width: 22 },
-    { kind: 'plum', x: 70.1, width: 34 },
-    { kind: 'spark', x: 14.2, width: 16 },
-    { kind: 'foil', x: 44.2, width: 52 },
-    { kind: 'plum', x: 80.3, width: 18 },
-    { kind: 'spark', x: 20.3, width: 40 },
-    { kind: 'foil', x: 52.7, width: 34 },
-    { kind: 'plum', x: 88.3, width: 40 },
-    { kind: 'spark', x: 27.6, width: 28 },
-    { kind: 'foil', x: 61.8, width: 20 },
-    { kind: 'plum', x: 92.5, width: 28 },
-    { kind: 'spark', x: 36.1, width: 48 },
-    { kind: 'foil', x: 70.8, width: 44 },
-    { kind: 'plum', x: 9.4, width: 54 },
-    { kind: 'spark', x: 44.6, width: 22 },
-    { kind: 'foil', x: 74.5, width: 28 },
-];
+// 羊年庆祝粒子：36 个（梅花/金星/金箔各 12），尺寸池覆盖 16–60rpx 大中小层次
+// 每次触发用分层随机：横向 36 条细带内抖动 + 相位 36 个时段内抖动，分布均匀但不成规律排列、不扎堆
+const GOAT_PARTICLE_COUNT = 36;
+const GOAT_PARTICLE_DURATION_MIN = 4.6;   // 单粒下落时长（秒）；单粒保持线性匀速，仅小幅差异避免整屏同拍
+const GOAT_PARTICLE_DURATION_MAX = 5.0;
+const GOAT_FALL_RATIO = 0.68;              // 下落高度占屏高比例（约七成后淡出）
+const GOAT_CELEBRATE_MS = 7200;            // 整场庆祝自动收起时长（粒子在此前无限循环飘落）
 
-// 羊年庆祝节奏：所有粒子同一下落时长（同速、线性下落）+ 等间隔持续入场（一直持续到收起前）
-const GOAT_PARTICLE_DURATION = 4.8;   // 单粒下落时长（秒）
-const GOAT_PARTICLE_STAGGER = 0.16;   // 相邻粒子入场间隔（秒）：36 粒覆盖 0–5.6 秒，全程不断有新粒子落下
-const GOAT_FALL_RATIO = 0.68;         // 下落高度占屏高比例（约七成后淡出）
-const GOAT_CELEBRATE_MS = 7200;       // 整场庆祝自动收起时长
+// 三种素材各自的尺寸池（打乱后随机分配，保证大小配置齐全）
+const GOAT_WIDTH_POOL = {
+    plum: [56, 30, 44, 22, 38, 26, 50, 34, 18, 40, 28, 54],
+    spark: [60, 36, 20, 52, 32, 24, 44, 16, 40, 28, 48, 22],
+    foil: [48, 26, 38, 18, 42, 30, 22, 52, 34, 20, 44, 28],
+};
 
-// 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢持续飘落，单次播放
+function goatRand(min, max) {
+    return min + Math.random() * (max - min);
+}
+
+function goatShuffle(list) {
+    for (let i = list.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const t = list[i];
+        list[i] = list[j];
+        list[j] = t;
+    }
+    return list;
+}
+
+// 羊年「新年顺顺」庆祝粒子：花瓣、金星与金箔缓慢飘落，无限循环
 function buildGoatParticles() {
     let win = {};
     try {
@@ -135,29 +117,70 @@ function buildGoatParticles() {
         spark: '/assets/goat-new-year/spark-gold.png',
         foil: '/assets/goat-new-year/foil-gold.png',
     };
-    return GOAT_PARTICLES.map(function (p, i) {
-        const isFoil = p.kind === 'foil';
-        const width = p.width;
+    const total = GOAT_PARTICLE_COUNT;
+
+    // 1) 素材等量混合后打乱（每类 12 颗），避免同类扎堆在相邻位置
+    const kinds = [];
+    Object.keys(GOAT_WIDTH_POOL).forEach(function (kind) {
+        for (let i = 0; i < 12; i += 1) {
+            kinds.push(kind);
+        }
+    });
+    goatShuffle(kinds);
+    const pools = {};
+    const used = {};
+    Object.keys(GOAT_WIDTH_POOL).forEach(function (kind) {
+        pools[kind] = goatShuffle(GOAT_WIDTH_POOL[kind].slice());
+        used[kind] = 0;
+    });
+
+    // 2) 横向：36 条细带各放一颗，带内随机抖动并打乱带序 → 覆盖均匀但无等距栅格、不聚集
+    const lanes = [];
+    const slots = [];
+    for (let i = 0; i < total; i += 1) {
+        lanes.push(i);
+        slots.push(i);
+    }
+    goatShuffle(lanes);
+    goatShuffle(slots);
+
+    const items = [];
+    for (let i = 0; i < total; i += 1) {
+        const kind = kinds[i];
+        const width = pools[kind][used[kind]];
+        used[kind] += 1;
+        const isFoil = kind === 'foil';
         // 金箔按原图 96×60 比例缩放，其余为方形
         const height = isFoil ? Math.round(width * 60 / 96) : width;
-        // 中心对齐设计稿位置，再换算成相对 750rpx 的百分比
-        const leftRpx = (p.x / 100) * 750 - width / 2;
-        // 等间隔错峰入场、单粒同速线性下落：下落速度均匀，全程持续有粒子飘落
-        const delay = +(i * GOAT_PARTICLE_STAGGER).toFixed(2);
-        const duration = GOAT_PARTICLE_DURATION;
-        // 大件更稳（横移小、转得慢、透明度略低做远景），小件更灵动（近景）
+
+        // 横向中心：带内随机抖动，限制在 4%–96%，再按自身宽度反推左边界并防出屏
+        const lane = lanes[i];
+        const xPct = 4 + ((lane + goatRand(0.12, 0.88)) / total) * 92;
+        const widthPct = width / 7.5;
+        let leftPct = xPct - widthPct / 2;
+        leftPct = Math.max(0.2, Math.min(99.8 - widthPct, leftPct));
+
+        // 3) 单粒时长小幅随机（4.6–5.0s），相位在 36 个时段内随机取负延迟：
+        //    开播瞬间粒子已错落分布在不同高度，之后无限循环、源源不断，不会集中堆在某一带
+        const duration = +goatRand(GOAT_PARTICLE_DURATION_MIN, GOAT_PARTICLE_DURATION_MAX).toFixed(2);
+        const progress = (slots[i] + goatRand(0.15, 0.85)) / total;
+        const delay = +(-(progress * duration)).toFixed(2);
+
+        // 4) 大小层次：大件更稳（横移小、转得慢、透明度略低做远景），小件更灵动
         const large = width >= 46;
         const small = width <= 26;
         const driftAmp = large ? 9 : (small ? 20 : 14);
-        const drift = (i % 2 === 0 ? 1 : -1) * (driftAmp + (i * 3) % 5);
-        const rot0 = ((i * 17) % 31) - 15;
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        const drift = dir * (driftAmp + Math.floor(Math.random() * 5));
+        const rot0 = Math.round(goatRand(-18, 18));
         const rotWeight = large ? 0.68 : (small ? 1.2 : 0.95);
-        const rot1 = rot0 + (i % 2 === 0 ? 1 : -1) * Math.round((26 + (i * 7) % 26) * rotWeight);
-        return {
+        const rot1 = rot0 + dir * Math.round(goatRand(26, 52) * rotWeight);
+
+        items.push({
             goat: true,
-            kind: p.kind,
-            src: src[p.kind],
-            left: +(leftRpx / 7.5).toFixed(2),
+            kind: kind,
+            src: src[kind],
+            left: +leftPct.toFixed(2),
             width: width,
             height: height,
             opacity: isFoil ? 0.62 : (large ? 0.78 : (small ? 0.94 : 0.88)),
@@ -167,8 +190,9 @@ function buildGoatParticles() {
             drift: drift,
             rot0: rot0,
             rot1: rot1,
-        };
-    });
+        });
+    }
+    return items;
 }
 
 Page({

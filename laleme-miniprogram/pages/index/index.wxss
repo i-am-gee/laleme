@@ -1596,7 +1596,7 @@
     max-width: none;
 }
 
-/* 粒子：花瓣、金星、金箔缓慢下落，单次播放 */
+/* 粒子：花瓣、金星、金箔缓慢下落，无限循环（负延迟相位让开播即满屏错落；首尾透明度为 0 隐藏重置） */
 .goat-particle {
     position: absolute;
     top: 0;
@@ -1608,7 +1608,7 @@
     animation-name: goatParticleFall;
     animation-timing-function: linear;
     animation-fill-mode: both;
-    animation-iteration-count: 1;
+    animation-iteration-count: infinite;
 }
 
 @keyframes goatParticleFall {
