@@ -1430,45 +1430,8 @@
     margin-top: 0;
 }
 
-/* 主按钮：朱砂红圆钮 */
-.page.goat .fab,
-.page.goat .hero.is-badge .fab {
-    background: #A63730;
-    box-shadow: 0 16rpx 40rpx rgba(166, 55, 48, 0.21);
-}
-
-.page.goat .fab-hover {
-    box-shadow: 0 8rpx 28rpx rgba(166, 55, 48, 0.2);
-}
-
-/* 光晕固定 8rpx 宽，不再呼吸 */
-.page.goat .fab-halo,
-.page.goat .hero.is-badge .fab-halo {
-    width: 252rpx;
-    height: 252rpx;
-    background: rgba(215, 160, 85, 0.21);
-    animation: none;
-}
-
-/* 主视觉：带金色卷角的便便，展示盒 165rpx */
-.page.goat .fab-img,
-.page.goat .hero.is-badge .fab-img {
-    width: 165rpx;
-    height: 165rpx;
-    filter: none;
-}
-
-.page.goat .fab-label,
-.page.goat .hero.is-badge .fab-label {
-    margin-top: 4rpx;
-    font-size: 34rpx;
-    font-weight: 650;
-    line-height: 1.2;
-    letter-spacing: 2rpx;
-    text-indent: 2rpx;
-    color: #FFFAF2;
-    text-shadow: none;
-}
+/* 主按钮配色沿用各段位原样（品牌棕圆钮 / 黄金大屎官黑金态），只把段位图标换成带金羊角的羊年款；
+   羊年窗口结束后 goatRankIcon 切回 rankIcon，按钮自动恢复原段位图标。 */
 
 /* 背景装饰：绝对定位、静态渲染、点击穿透 */
 .goat-deco {

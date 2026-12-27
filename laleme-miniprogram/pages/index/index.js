@@ -195,6 +195,12 @@ function buildGoatParticles() {
     return items;
 }
 
+// 羊年款打卡按钮：沿用当前段位图标的配色，只把切图换成带金羊角的版本
+function goatRankIconOf(icon) {
+    const name = String(icon || '').split('/').pop();
+    return '/assets/goat-new-year/rank/' + (name || 'none.png');
+}
+
 Page({
     data: {
         statusClass: 'notyet',
@@ -233,6 +239,7 @@ Page({
         rankName: '',
         rankNotice: '',
         rankIcon: '/assets/rank/none.png',
+        goatRankIcon: '/assets/goat-new-year/rank/none.png',
         celebrateIcon: '',
         celebrateKind: '',
         celebrateActions: false,
@@ -383,6 +390,7 @@ Page({
                 rankLabel: rk.level >= 0 ? '段位 · ' + rk.short : '连续记录',
                 rankName: rk.name,
                 rankIcon: rk.icon,
+                goatRankIcon: goatRankIconOf(rk.icon),
                 rankNotice: rank.notice(),
             }, function () {
                 share.ensurePoster(that, that._stats);

@@ -50,8 +50,8 @@
 
             <view class="fab-wrap">
                 <view class="fab-halo"></view>
-            <view class="fab {{fabPressed ? 'fab-pressed' : ''}} {{goat ? 'goat-fab' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
-                <image class="fab-img {{xmas ? 'xmas-fab-img' : ''}} {{goat ? 'goat-fab-img' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat-home.png' : (goat ? '/assets/goat-new-year/poop-horns-home.png' : rankIcon)}}" mode="aspectFit" />
+            <view class="fab {{fabPressed ? 'fab-pressed' : ''}}" hover-class="fab-hover" bindtouchstart="onFabTouchStart" bindtap="onFabTap">
+                <image class="fab-img {{xmas ? 'xmas-fab-img' : ''}}" src="{{xmas ? '/assets/xmas/poop-hat-home.png' : (goat ? goatRankIcon : rankIcon)}}" mode="aspectFit" />
                 <text class="fab-label">记一次</text>
                 <view class="fab-ripple" wx:if="{{fabPressed}}"></view>
             </view>
