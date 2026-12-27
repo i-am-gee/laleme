@@ -89,7 +89,6 @@
     background: var(--bg-card);
     border-radius: var(--r-lg);
     padding: var(--sp-3) 0;
-    margin-bottom: var(--sp-2);
 }
 
 .metric {
@@ -143,6 +142,12 @@
     background: var(--bg-card);
     border-radius: var(--r-lg);
     padding: var(--sp-4);
+}
+
+/* 分析数据区：指标卡与分布卡之间、分布卡彼此之间，统一用卡片间距令牌 */
+.metrics + .card,
+.card + .card {
+    margin-top: var(--gap-card);
 }
 
 .card-title {
