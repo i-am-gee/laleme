@@ -1,7 +1,18 @@
-// 羊年启动动画：每次打开小程序（冷启动或从后台回到前台）展示一次
+// 羊年启动动画：每天第一次打开小程序（冷启动或从后台回到前台）展示一次
 // 由 app.onShow 置 globalData.launchIntroPending，当前 tab 页组件消费后即清；
-// 同一次打开内切换 tab、返回子页不再重复。隐私未同意时不消费，同意后补播。
+// 同一次打开内切换 tab、返回子页不再重复；当天已展示过（laleme_launch_intro_day = 今天）则不再弹出。
+// 当日标记只在用户关闭开屏时写入（避免开屏没渲染出来就把当天次数用掉）。隐私未同意时不消费，同意后补播。
 const haptics = require('../../utils/haptics.js');
+
+// 上次展示启动动画的自然日（YYYY-MM-DD，本地时区）
+const DAY_KEY = 'laleme_launch_intro_day';
+
+function todayKey() {
+    const d = new Date();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+}
 
 Component({
     data: {
@@ -64,7 +75,20 @@ Component({
             } catch (e) {
                 // 存储不可用时本次照常展示，不阻断
             }
+            // 同一天只弹第一次：标记只在关闭时写入，这里只读判断
+            let shownDay = '';
+            try {
+                shownDay = String(wx.getStorageSync(DAY_KEY) || '');
+            } catch (e) {
+                // 存储不可用时不做当日去重，本次照常展示
+            }
+            const day = todayKey();
+            if (shownDay === day) {
+                gd.launchIntroPending = false;
+                return;
+            }
             gd.launchIntroPending = false;
+            this._shownDay = day;
             this.setData({ show: true }, () => {
                 this._setTabBarHidden(true);
             });
@@ -74,6 +98,17 @@ Component({
             const app = getApp();
             if (app && app.globalData) {
                 app.globalData.launchIntroPending = false;
+            }
+        },
+
+        // 关闭开屏时记下展示日：只有真正展示并收起过，今天才算完成
+        _markShown() {
+            const day = this._shownDay || todayKey();
+            this._shownDay = '';
+            try {
+                wx.setStorageSync(DAY_KEY, day);
+            } catch (e) {
+                // 忽略：存储失败时下次打开可能再弹一次
             }
         },
 
@@ -97,6 +132,7 @@ Component({
         close() {
             haptics.light();
             this._clearPending();
+            this._markShown();
             this.setData({ show: false });
             this._setTabBarHidden(false);
         },
@@ -105,6 +141,7 @@ Component({
         goPk() {
             haptics.tap();
             this._clearPending();
+            this._markShown();
             this.setData({ show: false });
             this._setTabBarHidden(false);
             const pages = getCurrentPages();
@@ -126,6 +163,7 @@ Component({
         onPrimary() {
             haptics.tap();
             this._clearPending();
+            this._markShown();
             this.setData({ show: false });
             this._setTabBarHidden(false);
             const pages = getCurrentPages();

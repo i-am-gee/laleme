@@ -143,6 +143,7 @@ laleme-miniprogram/
 | `laleme_thanks_flag` | 分享后待播放的致谢（时间戳） | `share.js` 写入、首页消费 |
 | `laleme_timer_start` | 计时开始时间戳（有值即在计时） | `timer.js` 维护 |
 | `laleme_draft` | 未保存的草稿：性状/感受/手填时长/手动改过的日期时间（未改不写），24 小时过期 | `record-form` 读写 |
+| `laleme_launch_intro_day` | 上次展示并关闭启动动画的自然日（YYYY-MM-DD） | `components/launch-intro` 读写 |
 | `laleme_pk_profile` | PK 身份：随机 id + 可改昵称 | `pk/local-api.js` |
 | `laleme_pk_mode` | 是否开启 PK（=1）。未开启时不产生任何 PK 数据 | 同上 |
 | `laleme_pk_friends` | 已授权好友：id / nick / since | 同上 |
@@ -337,6 +338,7 @@ wechatide -c ide auto_preview --project $P
 | 1.23.3 | 段位改为按全部记录确定性重算（跨设备一致）；后台同步拉取到新数据后通知当前页面刷新；打卡/编辑/删除/导入后立即补推云端，打开 PK 榜前先完成同步，修复「打卡后 PK 榜仍显示今天还未打卡」 |
 | 1.24.0 | PK 榜移除顺气池（一起蹲/隐身/收工/小结界面），行尾「签」保留并显示每人近 7 天收到数量角标（送签后即时 +1，未读红色/已读灰色），点自己的签看收件箱明细（单收起入口、显式已读、回赠）；榜单首屏不再等待全量同步并后台补同步；新增好运签开屏动画（平面风图标背景水印、每日首次弹出），取消圣诞弹屏 |
 | 1.24.1 | 优化运行速度，改善体验（体验版发布说明） |
+| 1.25.3（待发布） | 启动动画改为「每天第一次打开小程序展示一次」：`components/launch-intro` 在 `maybeShow()` 里比对 `laleme_launch_intro_day` 与本地日期，同一天再次打开/回前台只消费待播标记不弹出；当日标记只在关闭开屏（`close` / `goPk` / `onPrimary`）时写入，避免开屏未渲染就被吞；跨自然日后首次打开重新展示；隐私未同意仍不消费、同意后补播 |
 | 1.25.2 | 段位页分析数据区卡片间距统一为 `--gap-card`（24rpx）：指标卡到首张分布卡、三张分布卡彼此之间一致（原为指标卡下 16rpx、分布卡之间 0）；羊年首页打卡按钮改为「沿用原段位按钮配色 + 段位图标叠加金色羊角」（`assets/goat-new-year/rank/*.png`，由 `gen-rank-icons.py` 生成），不再统一替换为朱砂红卷角便便；羊年窗口结束后自动切回原 `rankIcon` |
 | 1.25.1 | 打卡与编辑记录时可改本次记录的日期和时间：记录时间行拆为日期、时间两个胶囊 picker（`record-form.wxml/wxss`），日期上限今天、提交校验非法值与晚于当前时刻；保存与编辑均以所选时刻生成 `timestamp`，草稿会记住手动改过的日期时间；历史/日历/今日次数按新时间展示 |
 | 1.25.0 | 羊年限定主题「羊年顺顺」（12-26 至 2027-02-20，覆盖春节到元宵）：首页米纸底 + 朱砂红圆钮 + 165rpx 卷角便便 + 8 个静态装饰；普通打卡庆祝深枣红全屏 + 微笑版 360rpx 主视觉 + 36 个分层随机、大小错落（16–60rpx）无限循环粒子（4.6–5.0s 线性匀速、7.2s 自动收起/轻触关闭）；好运签 6 条祝福语换羊年新签（羊眉吐气/三羊开泰/羊羊得意/多晒羊光/喜气羊羊/羊年吉祥如意）；新启动动画（深枣红米白卡、每次打开一次、顺势记一笔开记录、先沾沾喜气跳 PK 榜）替代旧好运签开屏；移除旧 `components/sign-intro` |
@@ -378,7 +380,7 @@ wechatide -c ide auto_preview --project $P
 - 仅作用于首页（米纸底 + 8 个静态装饰，主按钮沿用原段位配色）与普通打卡成功的全屏庆祝（`playCelebrate(..., { kind: 'goat' })`：深枣红径向渐变、微笑版 360rpx 主视觉、36 个循环粒子、7.2 秒自动收起/点任意处关闭）。首页主按钮在羊年窗口内沿用各段位原有按钮配色与布局（品牌棕圆钮 / 黄金大屎官黑金态、132rpx 图标、原 `--tint` 光晕与按下动效），只把图标切到 `goatRankIcon`（当前段位图标叠加一对金羊角，原段位材质、皇冠、星轨等全部保留）；`goat=false` 时自动用回 `rankIcon`，无需恢复代码。粒子每次触发用分层随机：36 条横向细带带内抖动（4%–96%）并打乱带序，36 个相位时段内随机取负延迟，素材各 12 颗、尺寸 16–60rpx；单粒 4.6–5.0s 线性匀速、`animation-iteration-count: infinite` 无限循环（首尾 opacity 0 隐藏重置），开播即满屏错落、永不空场；大件≥46 更稳（透明度 0.78）、中件 0.88、小件≤26 更灵动（0.94），金箔按 60/96 比例（0.62）。晋级、称号、分享致谢、好运签与其余页面沿用原逻辑。
 - 开发验收开关（仅 `envVersion === 'develop'` 生效，不影响预览/体验/正式版）：
   `wx.setStorageSync('laleme_theme_dev_today', '2027-02-06')` + `wx.setStorageSync('laleme_theme_dev_goat_window', '2027-02-01~2027-02-07')`，在首页 `onShow()` 后生效；验证完清掉这两个 key。
-- 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。每次打开小程序（冷启动或从后台回到前台）由 `app.onShow` 置 `globalData.launchIntroPending=true`，当前 tab 延迟 450ms 由 `maybeShow()` 消费后置 false 并展示；同一次打开内切换 tab、返回子页不重复；不再按自然日写标记，也不依赖羊年主题窗口。隐私未同意时不消费 pending，首页同意后经 `#launchIntro` 补播。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮「顺势记一笔」在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）；次按钮「先沾沾喜气」`goPk()` 关闭开屏并 `switchTab` 到 PK 榜（已在 PK 榜则只关闭）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
+- 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。每天第一次打开小程序（冷启动或从后台回到前台）由 `app.onShow` 置 `globalData.launchIntroPending=true`，当前 tab 延迟 450ms 由 `maybeShow()` 消费后置 false 并展示；同一次打开内切换 tab、返回子页不重复；是否当天首次通过 storage `laleme_launch_intro_day`（YYYY-MM-DD 本地日期）比对，**当日标记只在用户关闭开屏时写入**（`close`/`goPk`/`onPrimary` → `_markShown()`），同一天再次打开只清 pending 不再弹出，跨过零点后的第一次打开重新展示；不依赖羊年主题窗口。隐私未同意时不消费 pending、不写标记，首页同意后经 `#launchIntro` 补播。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮「顺势记一笔」在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）；次按钮「先沾沾喜气」`goPk()` 关闭开屏并 `switchTab` 到 PK 榜（已在 PK 榜则只关闭）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
 - 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.68` 计算，约走完七成屏高后淡出。
 
 ## 十一、给下一个 AI 的三句话

@@ -11,7 +11,7 @@ App({
         historyTargetDay: '',
         // 计时浮条被点击后，让首页把记录抽屉弹出来
         openTimer: false,
-        // 每次打开小程序（冷启动/从后台回到前台）由 onShow 置 true，启动动画组件展示后消费
+        // 每次打开小程序（冷启动/从后台回到前台）由 onShow 置 true，启动动画组件展示后消费（组件内按自然日判断是否当天首次）
         launchIntroPending: false,
     },
 
@@ -61,7 +61,7 @@ App({
     },
 
     onShow() {
-        // 每次打开小程序都展示一次启动动画（同一次打开内切换 tab/页面不重复）
+        // 每次打开小程序先置待播；是否真正弹出由启动动画组件按「当天首次」判断（同一次打开内切换 tab/页面不重复）
         this.globalData.launchIntroPending = true;
         // 一起蹲：优先补办退出/关云/注销的待确认清理，再恢复心跳与待确认结束
         try {
