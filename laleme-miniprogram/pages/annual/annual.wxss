@@ -1,0 +1,877 @@
+/* ============================================================
+   羊年顺顺年报（2026）· 专属视觉
+   色值来自开发包 DEVELOPMENT.md 与 preview.html；局部变量只作用于本页。
+   ============================================================ */
+.annual-page {
+    --an-paper: #fff9f1;
+    --an-ink: #30241e;
+    --an-muted: #736359;
+    --an-line: #dfd1c3;
+    --an-rust: #9d3e31;
+    --an-rust-dark: #792a21;
+    --an-sand: #f3e6d8;
+    --an-serif: "Songti SC", "Noto Serif CJK SC", STSong, SimSun, serif;
+    min-height: 100vh;
+    box-sizing: border-box;
+    background: var(--an-paper);
+    color: var(--an-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    flex-direction: column;
+    padding-left: 32rpx;
+    padding-right: 32rpx;
+}
+
+.annual-appbar {
+    flex: none;
+    height: 96rpx;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2rpx solid #ebdfd3;
+    margin: 0 -32rpx;
+    padding: 0 32rpx;
+    box-sizing: border-box;
+}
+
+.annual-back {
+    width: 160rpx;
+    font-size: 26rpx;
+    color: var(--an-rust-dark);
+    text-align: left;
+}
+
+.annual-back-pressed {
+    opacity: 0.55;
+}
+
+.annual-apptitle {
+    flex: 1;
+    text-align: center;
+    font-size: 28rpx;
+    font-weight: 600;
+    color: var(--an-ink);
+}
+
+.annual-year {
+    width: 160rpx;
+    text-align: right;
+    font-size: 24rpx;
+    color: var(--an-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.annual-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 40rpx 0 calc(28rpx + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+}
+
+.annual-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 32rpx;
+    animation: annualEnter 0.25s ease-out backwards;
+}
+
+@keyframes annualEnter {
+    from { opacity: 0; transform: translateY(10rpx); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.annual-overline {
+    font-size: 22rpx;
+    font-weight: 700;
+    color: var(--an-rust);
+    letter-spacing: 2rpx;
+    margin-bottom: 10rpx;
+}
+
+.annual-overline-inset {
+    position: relative;
+    z-index: 1;
+}
+
+.annual-h2 {
+    font-family: var(--an-serif);
+    font-size: 58rpx;
+    font-weight: 700;
+    line-height: 1.14;
+    letter-spacing: -2rpx;
+    color: var(--an-ink);
+}
+
+.annual-intro {
+    color: var(--an-muted);
+    font-size: 26rpx;
+    line-height: 1.65;
+    margin-top: 12rpx;
+}
+
+/* ---------- 授权 / 中心态插画 ---------- */
+.annual-hero-art {
+    position: relative;
+    height: 244rpx;
+    border-radius: 36rpx;
+    background: #f5e4d4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex: none;
+}
+
+.annual-hero-art-wide {
+    width: 100%;
+}
+
+.annual-hero-ring {
+    position: absolute;
+    width: 224rpx;
+    height: 224rpx;
+    border-radius: 50%;
+    background: #f9eddf;
+    border: 2rpx solid #e8ccaf;
+    box-shadow: 0 0 0 28rpx rgba(249, 237, 223, 0.46), 0 0 0 56rpx rgba(249, 237, 223, 0.31);
+}
+
+.annual-hero-mascot {
+    position: relative;
+    width: 196rpx;
+    height: 196rpx;
+    transform: rotate(-8deg);
+    z-index: 1;
+}
+
+.annual-hero-star {
+    position: absolute;
+    z-index: 2;
+}
+
+.annual-hero-star.star-a {
+    left: calc(50% + 112rpx);
+    top: 50rpx;
+    width: 26rpx;
+    height: 26rpx;
+}
+
+.annual-hero-star.star-b {
+    left: calc(50% - 132rpx);
+    top: 146rpx;
+    width: 18rpx;
+    height: 18rpx;
+}
+
+.annual-copy {
+    display: block;
+}
+
+.annual-scope {
+    border: 2rpx solid #e9d9ca;
+    background: #fffdf8;
+    border-radius: 30rpx;
+    padding: 0 28rpx;
+}
+
+.annual-scope-row {
+    display: flex;
+    align-items: baseline;
+    gap: 16rpx;
+    padding: 22rpx 0;
+    font-size: 26rpx;
+    line-height: 1.55;
+}
+
+.annual-scope-row + .annual-scope-row {
+    border-top: 2rpx solid #efe3d7;
+}
+
+.annual-scope-dt {
+    flex: none;
+    width: 126rpx;
+    font-weight: 700;
+    color: var(--an-ink);
+}
+
+.annual-scope-dd {
+    flex: 1;
+    min-width: 0;
+    color: var(--an-muted);
+}
+
+/* ---------- 动作区 ---------- */
+.annual-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10rpx;
+    margin-top: auto;
+}
+
+.annual-actions-center {
+    width: 100%;
+    margin-top: 12rpx;
+    align-self: stretch;
+}
+
+.annual-actions-report {
+    margin-top: auto;
+    padding-top: 12rpx;
+}
+
+.annual-btn {
+    width: 100% !important;
+    min-height: 92rpx;
+    border-radius: 80rpx;
+    font-size: 28rpx;
+    font-weight: 700;
+    border: 2rpx solid transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 24rpx;
+    box-sizing: border-box;
+    line-height: 1.2;
+}
+
+.annual-btn::after {
+    border: none;
+}
+
+.annual-btn-primary {
+    background: var(--an-rust);
+    color: #fffaf4;
+    box-shadow: 0 10rpx 24rpx rgba(136, 62, 39, 0.16);
+}
+
+.annual-btn-primary-hover {
+    background: var(--an-rust-dark);
+}
+
+.annual-btn-secondary {
+    background: transparent;
+    color: var(--an-rust-dark);
+}
+
+.annual-btn-secondary-hover {
+    background: #f5e9dd;
+}
+
+.annual-btn.is-saving {
+    opacity: 0.6;
+}
+
+.annual-btn-arrow {
+    padding-left: 12rpx;
+}
+
+.annual-foot {
+    text-align: center;
+    color: var(--an-muted);
+    font-size: 22rpx;
+    line-height: 1.5;
+    padding-top: 10rpx;
+}
+
+.annual-foot-error {
+    color: var(--an-rust);
+}
+
+/* ---------- 中心态 ---------- */
+.annual-center {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding-bottom: 80rpx;
+    gap: 38rpx;
+}
+
+.annual-center-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
+}
+
+.annual-center .annual-hero-art {
+    width: 100%;
+}
+
+.annual-loader {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14rpx;
+    height: 42rpx;
+}
+
+.annual-loader-dot {
+    width: 18rpx;
+    height: 18rpx;
+    border-radius: 50%;
+    background: var(--an-rust);
+    animation: annualRise 0.7s ease-in-out infinite alternate;
+}
+
+.annual-loader-dot.dot-2 {
+    animation-delay: 0.12s;
+}
+
+.annual-loader-dot.dot-3 {
+    animation-delay: 0.24s;
+}
+
+@keyframes annualRise {
+    from { transform: translateY(4rpx); opacity: 0.4; }
+    to { transform: translateY(-8rpx); opacity: 1; }
+}
+
+/* ---------- 年报四屏 ---------- */
+.annual-report {
+    gap: 30rpx;
+}
+
+.annual-progress {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10rpx;
+}
+
+.annual-progress-bar {
+    height: 6rpx;
+    border-radius: 10rpx;
+    background: #e9dace;
+}
+
+.annual-progress-bar.seen {
+    background: #a6543d;
+}
+
+.annual-report-head {
+    display: block;
+}
+
+.annual-report-head .annual-overline {
+    margin-bottom: 14rpx;
+}
+
+.annual-h2-report {
+    font-size: 56rpx;
+    line-height: 1.16;
+}
+
+/* 第 1 屏：指标 + 月历 */
+.annual-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #efdfce;
+    border-radius: 34rpx;
+    padding: 28rpx 0;
+}
+
+.annual-metric {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8rpx;
+}
+
+.annual-metric + .annual-metric {
+    border-left: 2rpx solid #d9bfac;
+}
+
+.annual-metric-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+}
+
+.annual-metric-num {
+    font-family: Georgia, var(--an-serif);
+    font-weight: 700;
+    font-size: 112rpx;
+    line-height: 0.9;
+    letter-spacing: -6rpx;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.annual-metric-unit {
+    font-size: 28rpx;
+    margin-left: 8rpx;
+}
+
+.annual-metric-cap {
+    font-size: 24rpx;
+    color: var(--an-muted);
+}
+
+.annual-months {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18rpx 14rpx;
+}
+
+.annual-month {
+    padding: 12rpx 8rpx;
+    background: #f5e9dd;
+    border-radius: 14rpx;
+    text-align: center;
+}
+
+.annual-month-title {
+    font-size: 20rpx;
+    font-weight: 700;
+    margin-bottom: 10rpx;
+    color: #655248;
+}
+
+.annual-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4rpx;
+    max-width: 126rpx;
+    margin: 0 auto;
+}
+
+.annual-day {
+    height: 14rpx;
+    background: #e8d8ca;
+    border-radius: 2rpx;
+}
+
+.annual-day.mark {
+    background: #a9543c;
+}
+
+.annual-day.blank {
+    visibility: hidden;
+}
+
+.annual-legend {
+    display: flex;
+    align-items: center;
+    gap: 12rpx;
+    color: var(--an-muted);
+    font-size: 22rpx;
+}
+
+.annual-legend::before {
+    content: "";
+    width: 16rpx;
+    height: 16rpx;
+    background: #a9543c;
+    border-radius: 4rpx;
+}
+
+/* 第 2 屏：时段 */
+.annual-time-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 36rpx;
+    padding: 36rpx;
+    background: #efdfcc;
+    color: #653927;
+    box-sizing: border-box;
+}
+
+.annual-sun {
+    position: absolute;
+    top: 52rpx;
+    right: -50rpx;
+    width: 320rpx;
+    height: 320rpx;
+    border-radius: 50%;
+    border: 2rpx solid #ba795d;
+    opacity: 0.4;
+    box-shadow: 0 0 0 26rpx rgba(186, 121, 93, 0.21), 0 0 0 60rpx rgba(186, 121, 93, 0.15), inset 0 0 0 48rpx rgba(186, 121, 93, 0.14);
+}
+
+.annual-time-card .annual-overline,
+.annual-time-name,
+.annual-time-hours,
+.annual-time-pct {
+    position: relative;
+    z-index: 1;
+}
+
+.annual-time-name {
+    font-family: var(--an-serif);
+    font-size: 90rpx;
+    font-weight: 700;
+    line-height: 1;
+    margin-top: 20rpx;
+}
+
+.annual-time-hours {
+    font-size: 26rpx;
+    margin-top: 20rpx;
+}
+
+.annual-time-pct {
+    font-size: 26rpx;
+    margin-top: 8rpx;
+    line-height: 1.5;
+}
+
+.annual-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 22rpx;
+}
+
+.annual-bar-row {
+    display: grid;
+    grid-template-columns: 78rpx 1fr 88rpx;
+    gap: 16rpx;
+    align-items: center;
+    font-size: 24rpx;
+    color: #594a42;
+}
+
+.annual-bar-label {
+    display: block;
+}
+
+.annual-track {
+    height: 18rpx;
+    border-radius: 100rpx;
+    background: #efdfd3;
+    overflow: hidden;
+}
+
+.annual-track-fill {
+    display: block;
+    height: 100%;
+    background: #bf8d76;
+    border-radius: 100rpx;
+    transform-origin: left center;
+    animation: annualGrowBar 0.48s ease-out backwards;
+}
+
+.annual-bar-row.peak .annual-track-fill {
+    background: #9c4a35;
+}
+
+@keyframes annualGrowBar {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+.annual-bar-count {
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 第 3 屏：连签 */
+.annual-streak-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 36rpx;
+    padding: 36rpx;
+    background: #efdfcc;
+    color: #653927;
+    box-sizing: border-box;
+}
+
+.annual-streak-line {
+    display: flex;
+    align-items: baseline;
+    margin-top: 16rpx;
+}
+
+.annual-streak-num {
+    font-family: Georgia, var(--an-serif);
+    font-size: 170rpx;
+    font-weight: 700;
+    line-height: 0.9;
+    letter-spacing: -10rpx;
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.annual-streak-unit {
+    font-size: 38rpx;
+    margin-left: 10rpx;
+}
+
+.annual-streak-range {
+    margin-top: 18rpx;
+    font-size: 26rpx;
+}
+
+.annual-dots {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12rpx;
+}
+
+.annual-dot {
+    text-align: center;
+    border: 2rpx solid #e8d4c4;
+    border-radius: 200rpx;
+    padding: 16rpx 4rpx;
+    font-size: 28rpx;
+    font-weight: 600;
+    line-height: 1.1;
+    font-family: Georgia, var(--an-serif);
+    background: #fff7ef;
+    color: #88412f;
+    font-variant-numeric: tabular-nums;
+    animation: annualDotIn 0.27s ease-out backwards;
+}
+
+.annual-dot.edge {
+    background: #9b4b36;
+    border-color: #9b4b36;
+    color: #ffffff;
+}
+
+@keyframes annualDotIn {
+    from { opacity: 0; transform: translateY(8rpx); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.annual-streak-note {
+    font-size: 26rpx;
+    line-height: 1.65;
+    color: var(--an-muted);
+}
+
+/* 第 4 屏与分享卡 */
+.annual-share-card {
+    position: relative;
+    overflow: hidden;
+    min-height: 480rpx;
+    border-radius: 30rpx;
+    padding: 34rpx 32rpx 28rpx;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: #fff5e6;
+}
+
+.annual-share-preview {
+    gap: 0;
+}
+
+.annual-card-rings {
+    position: absolute;
+    width: 380rpx;
+    height: 380rpx;
+    right: -122rpx;
+    top: 62rpx;
+    border-radius: 50%;
+    border: 2rpx solid rgba(242, 180, 129, 0.35);
+    box-shadow: 0 0 0 24rpx rgba(242, 180, 129, 0.16), 0 0 0 56rpx rgba(242, 180, 129, 0.12), inset 0 0 0 40rpx rgba(242, 180, 129, 0.09);
+    z-index: 0;
+    pointer-events: none;
+}
+
+.annual-card-top,
+.annual-card-body,
+.annual-card-bottom {
+    position: relative;
+    z-index: 1;
+}
+
+.annual-card-top,
+.annual-card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12rpx;
+    font-size: 22rpx;
+    color: #ffe5c9;
+}
+
+.annual-card-top {
+    padding-bottom: 14rpx;
+    border-bottom: 2rpx solid rgba(255, 229, 201, 0.38);
+}
+
+.annual-card-bottom {
+    padding-top: 16rpx;
+    border-top: 2rpx solid rgba(255, 229, 201, 0.38);
+}
+
+.annual-card-brand {
+    font-weight: 500;
+}
+
+.annual-card-year {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.annual-card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 24rpx 0;
+}
+
+.annual-card-title {
+    font-family: var(--an-serif);
+    font-size: 62rpx;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -2rpx;
+    width: 80%;
+    position: relative;
+    z-index: 1;
+}
+
+.annual-card-line {
+    font-size: 24rpx;
+    line-height: 1.5;
+    width: 74%;
+    color: #ffebd4;
+    margin-top: 14rpx;
+    position: relative;
+    z-index: 1;
+}
+
+.annual-card-count {
+    font-size: 24rpx;
+    font-weight: 700;
+    margin-top: 14rpx;
+    position: relative;
+    z-index: 1;
+}
+
+.annual-card-mascot {
+    position: absolute;
+    width: 184rpx;
+    height: 184rpx;
+    right: 26rpx;
+    top: 58rpx;
+    transform: rotate(-10deg);
+    z-index: 0;
+}
+
+.annual-card-greet {
+    font-size: 26rpx;
+    font-weight: 700;
+}
+
+.annual-card-question {
+    font-size: 25rpx;
+}
+
+.annual-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16rpx;
+}
+
+.annual-chip {
+    display: inline-block;
+    padding: 14rpx 22rpx;
+    background: #f2e4d7;
+    color: #7b412f;
+    border-radius: 50rpx;
+    font-size: 24rpx;
+}
+
+/* 分享页 */
+.annual-share {
+    gap: 30rpx;
+}
+
+.annual-share-head {
+    display: block;
+}
+
+.annual-choices {
+    display: block;
+}
+
+.annual-choices-legend {
+    font-size: 26rpx;
+    font-weight: 700;
+    margin-bottom: 14rpx;
+    color: var(--an-ink);
+}
+
+.annual-choice-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12rpx;
+}
+
+.annual-choice {
+    font-size: 24rpx;
+    padding: 14rpx 20rpx;
+    border: 2rpx solid #d9c5b5;
+    border-radius: 40rpx;
+    color: var(--an-ink);
+    background: transparent;
+}
+
+.annual-choice.selected {
+    background: #f3e3d5;
+    border-color: #a65842;
+    color: #772e1d;
+    font-weight: 700;
+}
+
+.annual-choice-hover {
+    opacity: 0.65;
+}
+
+.annual-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24rpx;
+    color: #463a32;
+    padding: 10rpx 4rpx;
+    font-size: 26rpx;
+}
+
+.annual-switch {
+    flex: none;
+    width: 76rpx;
+    height: 44rpx;
+    border-radius: 198rpx;
+    background: #e8d8ca;
+    border: 2rpx solid #cfb8a6;
+    box-sizing: border-box;
+    position: relative;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.annual-switch-knob {
+    position: absolute;
+    top: 4rpx;
+    left: 4rpx;
+    width: 32rpx;
+    height: 32rpx;
+    border-radius: 50%;
+    background: #fffaf4;
+    transition: transform 0.2s ease;
+}
+
+.annual-switch.on {
+    background: #984631;
+    border-color: #984631;
+}
+
+.annual-switch.on .annual-switch-knob {
+    transform: translateX(32rpx);
+}
+
+/* 离屏导出画布：固定 960 × 672 CSS 像素，导出时按同尺寸 1:1 输出 PNG */
+.annual-canvas {
+    position: fixed;
+    left: -9999px;
+    top: 0;
+    width: 960px;
+    height: 672px;
+    pointer-events: none;
+}

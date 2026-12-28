@@ -22,6 +22,17 @@
         <view class="challenge-close" bindtap="dismissRankNotice">✕</view>
     </view>
 
+    <!-- 羊年顺顺年报入口：只在已有 2026-01-01 ~ 12-30 有效记录时出现，不占隐藏时的布局 -->
+    <view class="annual-entry" wx:if="{{annualEntry}}" bindtap="goAnnualReport" hover-class="annual-entry-hover">
+        <view class="annual-entry-ring"></view>
+        <view class="annual-entry-main">
+            <text class="annual-entry-kicker">羊年限定 · 2026 年报</text>
+            <text class="annual-entry-title">你是哪只顺顺羊？</text>
+            <text class="annual-entry-link">查看我的年报 →</text>
+        </view>
+        <image class="annual-entry-art" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+    </view>
+
     <!-- 主视觉：居中的大圆按钮 -->
     <view class="hero {{statusClass}} {{goldMode ? 'is-badge' : ''}}">
         <!-- 圣诞点缀：雪花与冬青散布在按钮四周的留白里 -->

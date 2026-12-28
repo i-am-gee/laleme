@@ -5,6 +5,7 @@ const share = require('../../utils/share.js');
 const { getNavTop } = require('../../utils/nav.js');
 const rank = require('../../utils/rank.js');
 const theme = require('../../utils/theme.js');
+const annualReport = require('../../utils/annual-report.js');
 
 const store = createRecordStore();
 
@@ -206,6 +207,7 @@ Page({
         statusClass: 'notyet',
         xmas: false,
         goat: false,
+        annualEntry: false,
         statusTitle: '拉了么？',
         statusSub: '今天还没拉',
         lastText: '还没有记录',
@@ -315,10 +317,15 @@ Page({
         const that = this;
         store.list().then(function (res) {
             if (res.error) {
+                // 读取失败时入口保持隐藏，不留空位
+                that.setData({ annualEntry: false });
                 wx.showToast({ title: '读取失败，请重试', icon: 'none' });
                 return;
             }
             const records = res.data;
+            // 年报入口资格只看已有记录是否落在 2026-01-01 ~ 2026-12-30（本地自然日），命中即停；
+            // 这里不排序、不汇总，年报统计要等用户在授权页点「同意并生成」后才读取计算。
+            const canAnnual = annualReport.hasEligibleRecord(records);
             const today = records.filter(function (r) { return dayStr(r.timestamp) === todayStr(); });
             if (today.length > 0) {
                 that.setData({
@@ -372,6 +379,7 @@ Page({
             const monthBase = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
             that._records = records;
             that.setData({
+                annualEntry: canAnnual,
                 lastText: lastText,
                 lastTime: lastTime,
                 lastDur: lastDur,
@@ -977,6 +985,22 @@ Page({
         }
         this._fabLock = false;
         this.setTabBarDim(false);
+    },
+
+    goAnnualReport() {
+        if (!this.data.annualEntry || this._annualNavLock) {
+            return;
+        }
+        this._annualNavLock = true;
+        haptics.light && haptics.light();
+        const that = this;
+        wx.navigateTo({
+            url: '/pages/annual/annual',
+            complete: function () {
+                // 返回首页后解除短锁；跳转失败也允许再次点击
+                that._annualNavLock = false;
+            },
+        });
     },
 
     goHistory() {
