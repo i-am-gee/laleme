@@ -1,12 +1,12 @@
 // 分享公共模块：5:4 分享卡片海报绘制（适配微信缩略图，不裁切）+ 三页统一分享内容
-// 海报内容 = 品牌名 + 口号 + 本月日历（图形化打卡记录）+ 已点亮徽章
+// 海报内容 = 单张九宫格（品牌 / 本月打卡 / 成就徽章 / 日历 / 利益点 / 连续记录 / 小程序码）
 // 缓存于模块级变量：同统计数据只绘制一次，index/stats/me 共用
 
 const { SHARE_TITLES, BADGES, monthCalendar, streakDays, achievements } = require('./constants.js');
 
 let cachedPath = '';
 let cachedKey = '';
-const POSTER_VERSION = 4; // 视觉改版时递增，避免复用旧海报缓存（4：加入小程序码）
+const POSTER_VERSION = 5; // 视觉改版时递增，避免复用旧海报缓存（5：单张九宫格海报）
 
 // 分享用的统计数据：一次算好，三页共用
 function makeStats(records) {
@@ -167,16 +167,22 @@ function getPosterPath() {
 }
 
 /* ---------------- 海报绘制 ---------------- */
-
+// 5:4 微信分享缩略图：单张九宫格（3×3），把品牌、记录数据、利益点和小程序码都排进格子里
 const W = 500;
-const H = 400; // 5:4，与微信分享卡片缩略图比例一致，完整展示不裁切
-const BROWN = '#8B5E3C';
-const CREAM = '#FAEEDA';
-const SOFT = '#D9BFA6';
-const DEEP = '#7A5230';
+const H = 400;
+const SANS = '"PingFang SC", "Microsoft YaHei", sans-serif';
+const SERIF = '"Songti SC", STSong, SimSun, serif';
+const PAPER = '#f7ecdc';
+const INK = '#35251d';
+const CREAM = '#fff8ee';
+const GOLD = '#f3c482';
+const PEACH = '#f4d3ad';
+const WHITE = '#fffdf9';
+const BROWN = '#8b5e3c';
+const DEEP = '#7a5230';
 const QR_SRC = '/assets/annual/miniprogram-code.png'; // 正式小程序码（scene=from=annual，落地首页）
 
-// 预加载徽章图标（canvas 2d 必须走 canvas.createImage）
+// 预加载徽章图标与小程序码（canvas 2d 必须走 canvas.createImage）
 function loadBadgeImages(canvas, badges, done) {
     const list = badges || [];
     const images = {};
@@ -251,155 +257,172 @@ function paint(canvas, stats, images) {
     canvas.height = H * dpr;
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = CREAM;
+    ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = BROWN;
-    ctx.fillRect(0, 0, W, 8);
-    ctx.fillRect(0, H - 8, W, 8);
-
-    // ---- 品牌区 ----
-    ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = BROWN;
-    ctx.font = 'bold 46px sans-serif';
-    ctx.fillText('拉了么', 30, 62);
-    ctx.fillStyle = DEEP;
-    ctx.font = '600 17px sans-serif';
-    ctx.fillText('记录每一次，读懂你的肠道', 31, 88);
-    ctx.fillStyle = SOFT;
-    ctx.fillRect(31, 98, 46, 4);
 
-    // ---- 本月日历（图形化打卡记录）----
-    drawCalendar(ctx, stats && stats.calendar);
+    const padX = 10;
+    const padY = 11;
+    const gap = 6;
+    const tw = 156;
+    const th = 122;
+    const radius = 13;
 
-    // ---- 右侧：徽章 + 品牌符号 + 小程序码 ----
-    drawBadges(ctx, (stats && stats.badges) || [], images);
-
-    ctx.textAlign = 'center';
-    ctx.font = '56px sans-serif';
-    ctx.fillText('💩', 448, 78);
-
-    drawQr(ctx, images && images.qr);
-}
-
-// 右下角小程序码：白底圆角块 + 引导文案「扫码一起 / 记录每一天」
-function drawQr(ctx, qrImg) {
-    if (!qrImg) {
-        return;
+    function txt(value, x, y, size, weight, color, align, serif) {
+        ctx.textAlign = align || 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = color;
+        ctx.font = (weight || 500) + ' ' + size + 'px ' + (serif ? SERIF : SANS);
+        ctx.fillText(value, x, y);
     }
-    const size = 104;
-    const x = 368;
-    const y = 274;
-    ctx.fillStyle = '#ffffff';
-    roundRect(ctx, x, y, size, size, 14);
+    function tile(col, row, bg) {
+        const x = padX + col * (tw + gap);
+        const y = padY + row * (th + gap);
+        ctx.fillStyle = bg;
+        roundRect(ctx, x, y, tw, th, radius);
+        ctx.fill();
+        return { x: x, y: y, cx: x + tw / 2 };
+    }
+
+    // 1 品牌
+    let t = tile(0, 0, INK);
+    txt('拉了么', t.x + 12, t.y + 43, 30, 700, CREAM, 'left', true);
+    txt('记录每一次，', t.x + 12, t.y + 69, 12, 500, PEACH, 'left');
+    txt('读懂你的肠道', t.x + 12, t.y + 87, 12, 500, PEACH, 'left');
+    ctx.fillStyle = GOLD;
+    roundRect(ctx, t.x + 12, t.y + 100, 26, 4, 2);
     ctx.fill();
-    ctx.drawImage(qrImg, x + 6, y + 6, size - 12, size - 12);
 
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = BROWN;
-    ctx.font = 'bold 15px sans-serif';
-    ctx.fillText('扫码一起', x - 12, y + 48);
-    ctx.fillStyle = DEEP;
-    ctx.font = '12px sans-serif';
-    ctx.fillText('记录每一天', x - 12, y + 68);
-}
+    // 2 本月打卡天数
+    t = tile(1, 0, GOLD);
+    txt('本月打卡', t.cx, t.y + 22, 12, 700, '#5b3320', 'center');
+    const monthStr = String((stats && stats.monthDays) || 0);
+    const monthSize = monthStr.length >= 3 ? 34 : 42;
+    ctx.font = '700 ' + monthSize + 'px ' + SANS;
+    const monthW = ctx.measureText(monthStr).width;
+    txt(monthStr, t.cx - 6, t.y + 80, monthSize, 700, INK, 'center');
+    txt('天', t.cx + monthW / 2 - 2, t.y + 80, 13, 700, '#5b3320', 'left');
 
-function drawCalendar(ctx, calendar) {
-    if (!calendar) {
-        return;
-    }
-    const x0 = 26;
-    const cell = 32;
-    const gap = 5;
-    const step = cell + gap;
-    const startY = 172;
-    const rowStep = 34;
-
-    // 月份
-    ctx.textAlign = 'left';
-    ctx.fillStyle = BROWN;
-    ctx.font = '600 17px sans-serif';
-    ctx.fillText(calendar.monthLabel, x0, 138);
-
-    // 星期表头（周一开始）
-    const weeks = ['一', '二', '三', '四', '五', '六', '日'];
-    ctx.textAlign = 'center';
-    ctx.font = '13px sans-serif';
-    ctx.fillStyle = '#B08D6A';
-    weeks.forEach(function (w, i) {
-        ctx.fillText(w, x0 + i * step + cell / 2, 160);
-    });
-
-    const cells = calendar.cells || [];
-    cells.forEach(function (c, index) {
-        if (c.blank) {
-            return;
-        }
-        const col = index % 7;
-        const row = Math.floor(index / 7);
-        const x = x0 + col * step;
-        const y = startY + row * rowStep;
-        const filled = c.count > 0;
-
-        if (filled) {
-            ctx.fillStyle = BROWN;
-            roundRect(ctx, x, y, cell, cell, 9);
-            ctx.fill();
-        } else if (c.today) {
-            ctx.strokeStyle = BROWN;
-            ctx.lineWidth = 2;
-            roundRect(ctx, x + 1, y + 1, cell - 2, cell - 2, 8);
-            ctx.stroke();
-        }
-
-        ctx.font = (filled ? 'bold 13px' : '12px') + ' sans-serif';
-        if (filled) {
-            ctx.fillStyle = CREAM;
-        } else if (c.future) {
-            ctx.fillStyle = '#DCC9AE';
-        } else {
-            ctx.fillStyle = '#C0A588';
-        }
-        ctx.fillText(String(c.day), x + cell / 2, y + cell / 2 + 4);
-
-        // 两次及以上：右上角小角标
-        if (c.count > 1) {
-            ctx.beginPath();
-            ctx.arc(x + cell - 3, y + 3, 5, 0, Math.PI * 2);
-            ctx.fillStyle = '#F0B27A';
-            ctx.fill();
-        }
-    });
-}
-
-function drawBadges(ctx, badges, images) {
-    const size = 62;
-    const gapX = 10;
-    const gapY = 10;
-    const x0 = 325;
-    const y0 = 132;
-    badges.forEach(function (b, i) {
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const x = x0 + col * (size + gapX);
-        const y = y0 + row * (size + gapY);
+    // 3 成就徽章（2×2，未点亮半透明）
+    t = tile(2, 0, CREAM);
+    txt('成就徽章', t.cx, t.y + 21, 11, 700, DEEP, 'center');
+    const badgeList = (stats && stats.badges) || [];
+    const bSize = 34;
+    const bgapX = 8;
+    const bgapY = 4;
+    const gx = t.cx - (bSize * 2 + bgapX) / 2;
+    const gy = t.y + 31;
+    for (let i = 0; i < 4; i += 1) {
+        const b = badgeList[i] || { id: '', on: false };
+        const bx = gx + (i % 2) * (bSize + bgapX);
+        const by = gy + Math.floor(i / 2) * (bSize + bgapY);
         const img = images && images[b.id];
         if (img) {
             ctx.save();
             if (!b.on) {
                 ctx.globalAlpha = 0.3;
             }
-            ctx.drawImage(img, x, y, size, size);
+            ctx.drawImage(img, bx, by, bSize, bSize);
             ctx.restore();
         } else {
-            // 图标未就绪时的降级：同色系圆点
             ctx.beginPath();
-            ctx.arc(x + size / 2, y + size / 2, size / 2 - 2, 0, Math.PI * 2);
+            ctx.arc(bx + bSize / 2, by + bSize / 2, bSize / 2 - 2, 0, Math.PI * 2);
             ctx.fillStyle = b.on ? BROWN : '#EFE4D2';
             ctx.fill();
         }
-    });
+    }
+
+    // 4 品牌符号
+    t = tile(0, 1, PEACH);
+    ctx.beginPath();
+    ctx.arc(t.cx, t.y + 55, 34, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.55)';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = INK;
+    ctx.font = '44px ' + SANS;
+    ctx.fillText('💩', t.cx, t.y + 70);
+    txt('顺顺打卡', t.cx, t.y + 103, 12, 700, '#6b3b1f', 'center');
+
+    // 5 中心格：核心利益点
+    t = tile(1, 1, INK);
+    txt('每天 10 秒', t.cx, t.y + 39, 19, 700, GOLD, 'center');
+    txt('记下肠道小信号', t.cx, t.y + 64, 14, 700, CREAM, 'center');
+    txt('看懂自己的节律', t.cx, t.y + 84, 12, 500, PEACH, 'center');
+
+    // 6 本月日历（图形化打卡，无数字小块）
+    t = tile(2, 1, CREAM);
+    const cal = stats && stats.calendar;
+    if (cal) {
+        txt(cal.monthLabel + ' · 记了 ' + cal.activeDays + ' 天', t.cx, t.y + 19, 11, 700, DEEP, 'center');
+        const cell = 11;
+        const cgap = 2.5;
+        const startX = t.cx - (7 * cell + 6 * cgap) / 2;
+        const startY = t.y + 30;
+        (cal.cells || []).forEach(function (c, index) {
+            if (c.blank) {
+                return;
+            }
+            const row = Math.floor(index / 7);
+            if (row > 5) {
+                return;
+            }
+            const col = index % 7;
+            const x = startX + col * (cell + cgap);
+            const y = startY + row * (cell + cgap);
+            if (c.count > 0) {
+                ctx.fillStyle = BROWN;
+                roundRect(ctx, x, y, cell, cell, 3);
+                ctx.fill();
+            } else if (c.today) {
+                ctx.strokeStyle = BROWN;
+                ctx.lineWidth = 1.4;
+                roundRect(ctx, x + 0.7, y + 0.7, cell - 1.4, cell - 1.4, 2.5);
+                ctx.stroke();
+            } else {
+                ctx.fillStyle = '#efe0cc';
+                roundRect(ctx, x, y, cell, cell, 3);
+                ctx.fill();
+            }
+            if (c.count > 1) {
+                ctx.beginPath();
+                ctx.arc(x + cell - 1.5, y + 1.5, 2, 0, Math.PI * 2);
+                ctx.fillStyle = GOLD;
+                ctx.fill();
+            }
+        });
+    } else {
+        txt('本月日历', t.cx, t.y + 62, 12, 600, BROWN, 'center');
+    }
+
+    // 7 连续记录
+    t = tile(0, 2, GOLD);
+    txt('连续记录', t.cx, t.y + 22, 12, 700, '#5b3320', 'center');
+    const streakStr = String((stats && stats.streak) || 0);
+    const streakSize = streakStr.length >= 3 ? 32 : 42;
+    ctx.font = '700 ' + streakSize + 'px ' + SANS;
+    const streakW = ctx.measureText(streakStr).width;
+    txt(streakStr, t.cx - 6, t.y + 80, streakSize, 700, INK, 'center');
+    txt('天', t.cx + streakW / 2 - 2, t.y + 80, 13, 700, '#5b3320', 'left');
+
+    // 8 长期好处
+    t = tile(1, 2, PEACH);
+    txt('连续记录攒段位', t.cx, t.y + 48, 16, 700, INK, 'center');
+    txt('每年有顺顺年报', t.cx, t.y + 73, 13, 600, '#5a3a26', 'center');
+
+    // 9 小程序码（右下角独立一格）
+    t = tile(2, 2, WHITE);
+    const qr = images && images.qr;
+    const qs = 84;
+    if (qr) {
+        ctx.drawImage(qr, t.cx - qs / 2, t.y + 10, qs, qs);
+    } else {
+        ctx.strokeStyle = '#d9bfa6';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, t.cx - qs / 2, t.y + 10, qs, qs, 6);
+        ctx.stroke();
+    }
+    txt('微信扫码 · 免费记录', t.cx, t.y + 112, 12, 700, INK, 'center');
 }
 
 // 圆角矩形路径

@@ -12,6 +12,32 @@ const PARTS = [
 const GREETING = '愿你新年，事事顺顺！';
 const QUESTION = '你是哪只羊？';
 const BRAND = '拉了么 · 羊年称号卡';
+// 小程序 2026 年 11 月上线：月历只展示上线后的月份（11、12 月），不铺整年
+const LAUNCH_MONTH = 10; // 0 基下标，10 = 11 月
+const CALENDAR_START_MONTH = LAUNCH_MONTH + 1;
+
+// 九宫格分享卡的固定文案（不含任何用户数据；预览与导出画布共用同一份）
+const SHARE_COPY = {
+    brandName: '拉了么',
+    brandKicker: '2026 · 羊年顺顺',
+    brandSub1: '记录每一次，',
+    brandSub2: '读懂你的肠道',
+    yearLabel: '羊年顺顺年报',
+    yearFoot: '每一格，都算数',
+    titleKicker: '我的羊年称号',
+    titleFoot: 'LALEME · 2026',
+    lineSign: '—— 我的顺顺年报',
+    greetKicker: '羊年祝福',
+    greetFoot: '2026 · 2027',
+    benefitKicker: '每天 10 秒',
+    benefitMain: '记下肠道小信号',
+    benefitSub: '看懂自己的节律',
+    questionKicker: '扫码测一测',
+    questionSub1: '记录攒段位',
+    questionSub2: '年年有报告',
+    qrCaption: '微信扫码 · 免费记录',
+    qrSub: '不用下载 · 打开即用',
+};
 
 function localYearStart(year) {
     return new Date(year, 0, 1, 0, 0, 0, 0).getTime();
@@ -68,7 +94,7 @@ function serialParts(serial) {
 
 function monthCalendar(monthSets) {
     const months = [];
-    for (let m = 0; m < 12; m += 1) {
+    for (let m = LAUNCH_MONTH; m < 12; m += 1) {
         const first = new Date(Date.UTC(YEAR, m, 1));
         const offset = (first.getUTCDay() + 6) % 7; // 周一为一周起点
         const days = new Date(Date.UTC(YEAR, m + 1, 0)).getUTCDate();
@@ -237,6 +263,8 @@ module.exports = {
     BRAND: BRAND,
     GREETING: GREETING,
     QUESTION: QUESTION,
+    CALENDAR_START_MONTH: CALENDAR_START_MONTH,
+    SHARE_COPY: SHARE_COPY,
     entryWindow: entryWindow,
     reportWindow: reportWindow,
     hasEligibleRecord: hasEligibleRecord,

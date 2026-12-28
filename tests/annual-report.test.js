@@ -62,7 +62,26 @@ check('年报窗口：包含 12 月 31 日，不包含 2027-01-01 00:00', () => 
     assert.strictEqual(report.longest.span, 2);
     assert.strictEqual(report.longestStart, '12 月 30 日');
     assert.strictEqual(report.longestEnd, '12 月 31 日');
-    assert.strictEqual(report.months[11].count, 2);
+    assert.strictEqual(report.months.find((m) => m.index === 12).count, 2);
+});
+check('月历只展示上线后的 11、12 月', () => {
+    const report = annual.buildReport([
+        rec('jun', local(2026, 6, 1, 9, 0)),
+        rec('nov', local(2026, 11, 2, 9, 0)),
+        rec('dec', local(2026, 12, 31, 0, 0)),
+    ]);
+    assert.strictEqual(annual.CALENDAR_START_MONTH, 11);
+    assert.deepStrictEqual(report.months.map((m) => m.index), [11, 12]);
+    assert.deepStrictEqual(report.months.map((m) => m.label), ['11 月', '12 月']);
+    assert.strictEqual(report.months.length, 2);
+    assert.strictEqual(report.months[0].count, 1);
+    assert.strictEqual(report.months[1].count, 1);
+    // 11 月 2 日被标记
+    const novDay2 = report.months[0].cells.filter((c) => !c.blank)[1];
+    assert.strictEqual(novDay2.mark, true);
+    // 上线前（6 月）的记录不进入月历
+    assert.strictEqual(report.months.every((m) => m.count <= 1), true);
+    assert.strictEqual(report.count, 3);
 });
 check('无 2026 有效记录时 buildReport 返回 null', () => {
     assert.strictEqual(annual.buildReport([rec('x', local(2027, 1, 1, 0, 0)), rec('y', local(2025, 12, 31, 23, 59))]), null);
@@ -70,14 +89,14 @@ check('无 2026 有效记录时 buildReport 返回 null', () => {
 });
 check('同日多条：次数累加、天数去重、最长连签仍为 1', () => {
     const report = annual.buildReport([
-        rec('a', local(2026, 3, 14, 8, 0)),
-        rec('b', local(2026, 3, 14, 9, 0)),
-        rec('c', local(2026, 3, 14, 19, 0)),
+        rec('a', local(2026, 11, 14, 8, 0)),
+        rec('b', local(2026, 11, 14, 9, 0)),
+        rec('c', local(2026, 11, 14, 19, 0)),
     ]);
     assert.strictEqual(report.count, 3);
     assert.strictEqual(report.activeDays, 1);
     assert.strictEqual(report.longest.span, 1);
-    assert.strictEqual(report.months[2].count, 1);
+    assert.strictEqual(report.months.find((m) => m.index === 11).count, 1);
 });
 check('跨月连续：11-30 与 12-01 连为 2 天', () => {
     const report = annual.buildReport([

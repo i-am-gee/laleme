@@ -26,7 +26,7 @@ function stageMeta(stage, report) {
         return {
             overline: '年度报告 · 3 / 4',
             pageTitle: '连续 ' + report.longest.span + ' 天，稳稳跟上羊队',
-            pageIntro: '一格接一格，这是你全年最长的一串。',
+            pageIntro: '一格接一格，这是上线以来最长的一串。',
             nextLabel: '揭晓羊年称号',
         };
     }
@@ -48,6 +48,61 @@ function themeOptions(themes, selectedKey) {
     });
 }
 
+const FONT_SANS = '"PingFang SC", "Microsoft YaHei", sans-serif';
+const FONT_SERIF = '"Songti SC", STSong, SimSun, serif';
+
+// 与导出画布共用的断行规则：先按中文逗号/感叹号切短句，避免预览与画布断行不一致
+function splitShareLines(text) {
+    const s = String(text || '');
+    const parts = [];
+    let cur = '';
+    for (let i = 0; i < s.length; i += 1) {
+        cur += s[i];
+        if (s[i] === '，' || s[i] === '！') {
+            parts.push(cur);
+            cur = '';
+        }
+    }
+    if (cur) {
+        parts.push(cur);
+    }
+    return parts.length ? parts : [''];
+}
+
+function canvasFont(size, weight, serif) {
+    return (weight || 500) + ' ' + size + 'px ' + (serif ? FONT_SERIF : FONT_SANS);
+}
+
+function measureLine(ctx, str, size, weight, serif) {
+    ctx.font = canvasFont(size, weight, serif);
+    return ctx.measureText(str).width;
+}
+
+function fitFontSize(ctx, str, maxWidth, size, weight, serif) {
+    let s = size;
+    while (s > 12 && measureLine(ctx, str, s, weight, serif) > maxWidth) {
+        s -= 1;
+    }
+    return s;
+}
+
+function wrapByWidth(ctx, text, maxWidth, size, weight, serif) {
+    const lines = [];
+    let cur = '';
+    for (let i = 0; i < text.length; i += 1) {
+        const next = cur + text[i];
+        if (cur && measureLine(ctx, next, size, weight, serif) > maxWidth) {
+            lines.push(cur);
+            cur = text[i];
+        } else {
+            cur = next;
+        }
+    }
+    if (cur) {
+        lines.push(cur);
+    }
+    return lines;
+}
 
 function roundRectPath(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -90,6 +145,11 @@ Page({
         themeOptions: [],
         reportCard: {},
         shareModel: {},
+        shareCopy: annual.SHARE_COPY,
+        reportLineLines: [],
+        reportGreetLines: [],
+        shareLineLines: [],
+        shareGreetLines: [],
         selectedThemeKey: '',
         cardBg: '#963b31',
         includeCount: false,
@@ -276,7 +336,8 @@ Page({
         this._themeBg = first.color;
         // 每次新生成报告：分享卡次数开关默认关闭
         this._includeCount = false;
-        this._shareModel = annual.buildShareModel(report, first, false);
+        const firstModel = annual.buildShareModel(report, first, false);
+        this._shareModel = firstModel;
         this._generating = false;
         this._saving = false;
         const meta = stageMeta(0, report);
@@ -301,8 +362,12 @@ Page({
             streakDots: report.streakDots,
             peakMonthLine: (report.peakMonth + 1) + ' 月是记录最多的一个月，共点亮 ' + report.peakMonthDays + ' 天。',
             themeOptions: themeOptions(this._themes, first.key),
-            reportCard: annual.buildShareModel(report, first, false),
-            shareModel: this._shareModel,
+            reportCard: firstModel,
+            shareModel: firstModel,
+            reportLineLines: splitShareLines(firstModel.line),
+            reportGreetLines: splitShareLines(firstModel.greeting),
+            shareLineLines: splitShareLines(firstModel.line),
+            shareGreetLines: splitShareLines(firstModel.greeting),
             selectedThemeKey: first.key,
             cardBg: first.color,
             includeCount: false,
@@ -355,6 +420,8 @@ Page({
             view: 'share',
             backLabel: '返回',
             shareModel: model,
+            shareLineLines: splitShareLines(model.line),
+            shareGreetLines: splitShareLines(model.greeting),
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             includeCount: this._includeCount,
@@ -380,6 +447,8 @@ Page({
         this._shareModel = model;
         this.setData({
             shareModel: model,
+            shareLineLines: splitShareLines(model.line),
+            shareGreetLines: splitShareLines(model.greeting),
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             themeOptions: themeOptions(this._themes, theme.key),
@@ -455,65 +524,175 @@ Page({
         });
     },
 
-    _drawCard(canvas, model, bg, img, qrImg) {
+    _drawCard(canvas, model, themeBg, img, qrImg) {
         const ctx = canvas.getContext('2d');
         const W = 960;
-        const H = 672;
+        const H = 960;
         canvas.width = W;
         canvas.height = H;
         ctx.clearRect(0, 0, W, H);
-        ctx.fillStyle = bg;
+
+        const copy = annual.SHARE_COPY;
+        const C = {
+            paper: '#f7ecdc',
+            ink: '#35251d',
+            cream: '#fff8ee',
+            gold: '#f3c482',
+            apricot: '#f4d3ad',
+            rust: '#9d3e31',
+            white: '#fffdf9',
+            soft: '#ffe2c4',
+            muted: '#8a6b58',
+            deepRust: '#6f2a1f',
+        };
+        const pad = 21;
+        const gap = 12;
+        const tile = 298;
+        const radius = 26;
+        const accent = themeBg || C.rust;
+
+        // 背景 = 九宫格的纸底留白
+        ctx.fillStyle = C.paper;
         ctx.fillRect(0, 0, W, H);
 
-        // 右侧同心圆环
-        ctx.strokeStyle = 'rgba(242, 180, 129, 0.22)';
-        ctx.lineWidth = 17;
-        [145, 172, 199, 226].forEach(function (radius) {
-            ctx.beginPath();
-            ctx.arc(858, 337, radius, 0, Math.PI * 2);
-            ctx.stroke();
-        });
-        // 上下两条分隔线
-        ctx.strokeStyle = 'rgba(255, 229, 201, 0.38)';
-        ctx.lineWidth = 2;
-        [111, 566].forEach(function (y) {
-            ctx.beginPath();
-            ctx.moveTo(54, y);
-            ctx.lineTo(906, y);
-            ctx.stroke();
-        });
-        if (img) {
-            ctx.drawImage(img, 688, 196, 208, 208 * 505 / 512);
+        function drawTile(col, row, bg) {
+            const x = pad + col * (tile + gap);
+            const y = pad + row * (tile + gap);
+            ctx.fillStyle = bg;
+            roundRectPath(ctx, x, y, tile, tile, radius);
+            ctx.fill();
+            return { x: x, y: y, cx: x + tile / 2 };
         }
-        // 小程序码白底圆角块（放在卡片右下、底部分隔线上方，和预览使用同一布局）
-        ctx.fillStyle = '#ffffff';
-        roundRectPath(ctx, 786, 414, 120, 120, 18);
-        ctx.fill();
-        if (qrImg) {
-            ctx.drawImage(qrImg, 792, 420, 108, 108);
-        }
-
-        ctx.fillStyle = '#fff0d9';
-        ctx.textBaseline = 'alphabetic';
-        const sans = '"PingFang SC", "Microsoft YaHei", sans-serif';
-        const serif = '"Songti SC", STSong, SimSun, serif';
-        function text(value, x, y, size, weight, useSerif, align) {
+        function text(value, x, y, size, weight, color, align, serif) {
             ctx.textAlign = align || 'left';
-            ctx.font = (weight || 500) + ' ' + size + 'px ' + (useSerif ? serif : sans);
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillStyle = color;
+            ctx.font = canvasFont(size, weight, serif);
             ctx.fillText(value, x, y);
         }
-        text(model.brand, 54, 81, 29, 500, false, 'left');
-        text(model.cardYear, 906, 81, 29, 600, false, 'right');
-        text(model.title, 54, 317, 87, 700, true, 'left');
-        text(model.line, 56, 387, 29, 500, false, 'left');
-        if (model.countText) {
-            text(model.countText, 56, 450, 31, 700, false, 'left');
+        function circle(cx, cy, r, color) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
         }
-        text(model.greeting, 54, 623, 33, 700, false, 'left');
-        text(model.question, 906, 623, 30, 500, false, 'right');
-        // 小程序码引导文案
-        text('扫码一起', 770, 460, 27, 700, false, 'right');
-        text('顺顺每一天', 770, 496, 23, 500, false, 'right');
+        function bar(x, y, w, h, color) {
+            ctx.fillStyle = color;
+            roundRectPath(ctx, x, y, w, h, h / 2);
+            ctx.fill();
+        }
+
+        // 1. 品牌
+        let t = drawTile(0, 0, C.ink);
+        text(copy.brandKicker, t.x + 26, t.y + 53, 21, 700, C.gold, 'left');
+        text(copy.brandName, t.x + 23, t.y + 149, 64, 700, C.cream, 'left', true);
+        text(copy.brandSub1, t.x + 26, t.y + 207, 23, 500, '#ffe9cf', 'left');
+        text(copy.brandSub2, t.x + 26, t.y + 237, 23, 500, '#ffe9cf', 'left');
+        bar(t.x + 26, t.y + 257, 42, 6, C.gold);
+
+        // 2. 年份 + 可选次数（默认隐藏，仅在用户主动开启时出现）
+        t = drawTile(1, 0, C.cream);
+        text('2026', t.cx, t.y + 105, 84, 700, '#8f3a2c', 'center', true);
+        text(copy.yearLabel, t.cx, t.y + 149, 25, 700, C.ink, 'center');
+        if (model.countText) {
+            let fs = 22;
+            let tw = measureLine(ctx, model.countText, fs, 700, false);
+            while (fs > 15 && tw > 222) {
+                fs -= 1;
+                tw = measureLine(ctx, model.countText, fs, 700, false);
+            }
+            const pillW = Math.max(120, tw + 30);
+            ctx.fillStyle = C.rust;
+            roundRectPath(ctx, t.cx - pillW / 2, t.y + 177, pillW, 44, 22);
+            ctx.fill();
+            text(model.countText, t.cx, t.y + 207, fs, 700, '#fff7ec', 'center');
+        } else {
+            circle(t.cx - 22, t.y + 199, 5, C.rust);
+            circle(t.cx, t.y + 199, 5, C.gold);
+            circle(t.cx + 22, t.y + 199, 5, '#e0a66c');
+        }
+        text(copy.yearFoot, t.cx, t.y + 257, 21, 500, C.muted, 'center');
+
+        // 3. 羊角便便
+        t = drawTile(2, 0, C.gold);
+        const mcx = t.cx;
+        const mcy = t.y + 149;
+        circle(mcx, mcy, 92, 'rgba(255, 248, 238, 0.55)');
+        if (img) {
+            const mw = 196;
+            const mh = 196 * 505 / 512;
+            ctx.drawImage(img, mcx - mw / 2, mcy - mh / 2, mw, mh);
+        }
+        text('羊年顺顺', mcx, t.y + 267, 20, 700, '#6b3b1f', 'center');
+
+        // 4. 称号（随所选称号换底色）
+        t = drawTile(0, 1, accent);
+        text(copy.titleKicker, t.x + 26, t.y + 60, 22, 700, C.soft, 'left');
+        const titleSize = fitFontSize(ctx, model.title, 250, 48, 700, true);
+        text(model.title, t.x + 24, t.y + 155, titleSize, 700, '#fff6e8', 'left', true);
+        bar(t.x + 26, t.y + 196, 36, 5, 'rgba(255, 222, 170, 0.78)');
+        text(copy.titleFoot, t.x + 26, t.y + 259, 18, 600, 'rgba(255, 240, 220, 0.78)', 'left');
+
+        // 5. 称号短句
+        t = drawTile(1, 1, C.cream);
+        text('“', t.x + 22, t.y + 92, 86, 700, '#e7b98f', 'left', true);
+        const lineSize = 27;
+        const lineH = 44;
+        const lineLines = [];
+        splitShareLines(model.line).forEach(function (seg) {
+            wrapByWidth(ctx, seg, 250, lineSize, 600, false).forEach(function (one) {
+                if (lineLines.length < 4) {
+                    lineLines.push(one);
+                }
+            });
+        });
+        let lineY = t.y + 151;
+        lineLines.forEach(function (one) {
+            text(one, t.x + 26, lineY, lineSize, 600, C.ink, 'left');
+            lineY += lineH;
+        });
+        const signY = Math.min(t.y + tile - 30, Math.max(t.y + 253, lineY - lineH + 46));
+        text(copy.lineSign, t.x + tile - 26, signY, 19, 500, C.muted, 'right');
+
+        // 6. 新年祝福
+        t = drawTile(2, 1, C.apricot);
+        text(copy.greetKicker, t.x + 26, t.y + 55, 21, 700, '#8a4a2d', 'left');
+        let greetY = t.y + 135;
+        splitShareLines(model.greeting).forEach(function (one) {
+            text(one, t.x + 24, greetY, 36, 700, C.deepRust, 'left', true);
+            greetY += 50;
+        });
+        text(copy.greetFoot, t.x + 26, t.y + 253, 22, 700, '#8a4a2d', 'left');
+
+        // 7. 用户利益点
+        t = drawTile(0, 2, C.ink);
+        text(copy.benefitKicker, t.x + 26, t.y + 83, 40, 700, C.gold, 'left');
+        text(copy.benefitMain, t.x + 26, t.y + 139, 31, 700, C.cream, 'left');
+        text(copy.benefitSub, t.x + 26, t.y + 181, 23, 500, C.soft, 'left');
+        bar(t.x + 26, t.y + 215, 42, 6, C.gold);
+
+        // 8. 互动钩子
+        t = drawTile(1, 2, C.gold);
+        text(copy.questionKicker, t.x + 26, t.y + 63, 21, 700, '#8a4a2d', 'left');
+        const qSize = fitFontSize(ctx, model.question, 250, 40, 700, true);
+        text(model.question, t.x + 24, t.y + 131, qSize, 700, '#4a2417', 'left', true);
+        text(copy.questionSub1, t.x + 26, t.y + 189, 24, 600, '#5e3520', 'left');
+        text(copy.questionSub2, t.x + 26, t.y + 223, 24, 600, '#5e3520', 'left');
+
+        // 9. 小程序码（作为九宫格的一格，而不是贴在角落）
+        t = drawTile(2, 2, C.white);
+        text(copy.qrCaption, t.cx, t.y + 44, 22, 700, C.ink, 'center');
+        if (qrImg) {
+            const qs = 176;
+            ctx.drawImage(qrImg, t.cx - qs / 2, t.y + 59, qs, qs);
+        } else {
+            ctx.strokeStyle = '#d9bfa6';
+            ctx.lineWidth = 2;
+            roundRectPath(ctx, t.cx - 88, t.y + 59, 176, 176, 14);
+            ctx.stroke();
+        }
+        text(copy.qrSub, t.cx, t.y + 267, 19, 500, C.muted, 'center');
+
         return ctx;
     },
 
@@ -531,9 +710,9 @@ Page({
                         x: 0,
                         y: 0,
                         width: 960,
-                        height: 672,
+                        height: 960,
                         destWidth: 960,
-                        destHeight: 672,
+                        destHeight: 960,
                         fileType: 'png',
                         quality: 1,
                         success: function (res) { resolve(res.tempFilePath); },
@@ -567,7 +746,7 @@ Page({
         const model = this._shareModel;
         const bg = this._themeBg;
         haptics.tap && haptics.tap();
-        this.setData({ saving: true, saveFeedback: '正在生成贺卡…', saveFeedbackError: false });
+        this.setData({ saving: true, saveFeedback: '正在生成九宫格贺卡…', saveFeedbackError: false });
         this._exportCard(model, bg).then(function (filePath) {
             that._lastExportPath = filePath;
             return that._saveToAlbum(filePath);
@@ -578,7 +757,7 @@ Page({
             that._saving = false;
             that.setData({
                 saving: false,
-                saveFeedback: '贺卡已保存到相册，可以发给朋友拜年。',
+                saveFeedback: '九宫格贺卡已保存到相册，可以发朋友圈或发给朋友啦。',
                 saveFeedbackError: false,
             });
         }).catch(function (err) {
@@ -600,7 +779,7 @@ Page({
             if (denied) {
                 wx.showModal({
                     title: '需要相册权限',
-                    content: '保存拜年贺卡需要「添加到相册」权限，开启后回来点保存即可重试。',
+                    content: '保存九宫格贺卡需要「添加到相册」权限，开启后回来点保存即可重试。',
                     confirmText: '去设置',
                     cancelText: '稍后',
                     success: function (res) {

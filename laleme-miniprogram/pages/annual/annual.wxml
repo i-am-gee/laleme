@@ -1,3 +1,77 @@
+<template name="annualNineGrid">
+    <view class="annual-grid-card" aria-label="羊年九宫格分享卡">
+        <!-- 1 品牌 -->
+        <view class="annual-tile tile-brand">
+            <view class="tile-kicker tile-kicker-gold">{{copy.brandKicker}}</view>
+            <view class="tile-brand-name">{{copy.brandName}}</view>
+            <view class="tile-brand-sub">{{copy.brandSub1}}</view>
+            <view class="tile-brand-sub">{{copy.brandSub2}}</view>
+            <view class="tile-brand-bar"></view>
+        </view>
+        <!-- 2 年份与可选次数 -->
+        <view class="annual-tile tile-year">
+            <view class="tile-year-num">2026</view>
+            <view class="tile-year-cap">{{copy.yearLabel}}</view>
+            <view class="tile-count-pill" wx:if="{{card.countText}}">{{card.countText}}</view>
+            <view class="tile-dots" wx:else>
+                <view class="tile-dot dot-rust"></view>
+                <view class="tile-dot dot-gold"></view>
+                <view class="tile-dot dot-amber"></view>
+            </view>
+            <view class="tile-year-foot">{{copy.yearFoot}}</view>
+        </view>
+        <!-- 3 羊角便便 -->
+        <view class="annual-tile tile-mascot">
+            <view class="tile-mascot-disc"></view>
+            <image class="tile-mascot-img" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+            <view class="tile-mascot-cap">羊年顺顺</view>
+        </view>
+        <!-- 4 称号 -->
+        <view class="annual-tile tile-title" style="background: {{accent}};">
+            <view class="tile-kicker tile-kicker-light">{{copy.titleKicker}}</view>
+            <view class="tile-title-text">{{card.title}}</view>
+            <view class="tile-title-bar"></view>
+            <view class="tile-title-foot">{{copy.titleFoot}}</view>
+        </view>
+        <!-- 5 短句 -->
+        <view class="annual-tile tile-line">
+            <view class="tile-quote">“</view>
+            <view class="tile-line-text">
+                <view class="tile-line-row" wx:for="{{lineLines}}" wx:key="*this">{{item}}</view>
+            </view>
+            <view class="tile-line-sign">{{copy.lineSign}}</view>
+        </view>
+        <!-- 6 祝福 -->
+        <view class="annual-tile tile-greet">
+            <view class="tile-kicker tile-kicker-brown">{{copy.greetKicker}}</view>
+            <view class="tile-greet-text">
+                <view class="tile-greet-row" wx:for="{{greetLines}}" wx:key="*this">{{item}}</view>
+            </view>
+            <view class="tile-greet-foot">{{copy.greetFoot}}</view>
+        </view>
+        <!-- 7 利益点 -->
+        <view class="annual-tile tile-benefit">
+            <view class="tile-benefit-kicker">{{copy.benefitKicker}}</view>
+            <view class="tile-benefit-main">{{copy.benefitMain}}</view>
+            <view class="tile-benefit-sub">{{copy.benefitSub}}</view>
+            <view class="tile-benefit-bar"></view>
+        </view>
+        <!-- 8 互动钩子 -->
+        <view class="annual-tile tile-hook">
+            <view class="tile-kicker tile-kicker-brown">{{copy.questionKicker}}</view>
+            <view class="tile-hook-main">{{card.question}}</view>
+            <view class="tile-hook-sub">{{copy.questionSub1}}</view>
+            <view class="tile-hook-sub">{{copy.questionSub2}}</view>
+        </view>
+        <!-- 9 小程序码 -->
+        <view class="annual-tile tile-qr">
+            <view class="tile-qr-caption">{{copy.qrCaption}}</view>
+            <image class="tile-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
+            <view class="tile-qr-sub">{{copy.qrSub}}</view>
+        </view>
+    </view>
+</template>
+
 <view class="annual-page" style="padding-top: {{navTop}}px;">
     <view class="annual-appbar">
         <view class="annual-back" bindtap="onBack" hover-class="annual-back-pressed">‹ {{backLabel}}</view>
@@ -130,14 +204,14 @@
                 <view class="annual-metrics">
                     <view class="annual-metric">
                         <view class="annual-metric-line"><text class="annual-metric-num">{{count}}</text><text class="annual-metric-unit">次</text></view>
-                        <view class="annual-metric-cap">全年记录</view>
+                        <view class="annual-metric-cap">上线以来记录</view>
                     </view>
                     <view class="annual-metric">
                         <view class="annual-metric-line"><text class="annual-metric-num">{{activeDays}}</text><text class="annual-metric-unit">天</text></view>
                         <view class="annual-metric-cap">有记录的日子</view>
                     </view>
                 </view>
-                <view class="annual-months" aria-label="2026 年记录日历">
+                <view class="annual-months" aria-label="上线以来记录日历（2026 年 11–12 月）">
                     <view class="annual-month" wx:for="{{months}}" wx:key="index" wx:for-item="m" aria-label="{{m.aria}}">
                         <view class="annual-month-title">{{m.label}}</view>
                         <view class="annual-days" aria-hidden="true">
@@ -145,7 +219,7 @@
                         </view>
                     </view>
                 </view>
-                <view class="annual-legend">有记录 · 同一天多次也只点亮一格</view>
+                <view class="annual-legend">仅展示上线后的 11–12 月 · 同一天多次只点亮一格</view>
             </block>
 
             <!-- 第 2 屏：常记时段 -->
@@ -155,7 +229,7 @@
                     <view class="annual-overline annual-overline-inset">最常记录的时段</view>
                     <view class="annual-time-name">{{peakName}}</view>
                     <view class="annual-time-hours">{{peakHours}}</view>
-                    <view class="annual-time-pct">全年 {{peakPct}}% 的记录集中在这段。</view>
+                    <view class="annual-time-pct">上线以来 {{peakPct}}% 的记录集中在这段。</view>
                 </view>
                 <view class="annual-chart" aria-label="按时段分组的记录次数">
                     <view class="annual-bar-row {{item.peak ? 'peak' : ''}}" wx:for="{{timeBars}}" wx:key="name">
@@ -169,7 +243,7 @@
             <!-- 第 3 屏：最长连续 -->
             <block wx:if="{{stage === 2}}">
                 <view class="annual-streak-card">
-                    <view class="annual-overline annual-overline-inset">全年最长连续记录</view>
+                    <view class="annual-overline annual-overline-inset">上线以来最长连续记录</view>
                     <view class="annual-streak-line"><text class="annual-streak-num">{{longestSpan}}</text><text class="annual-streak-unit">天</text></view>
                     <view class="annual-streak-range">{{longestStart}} – {{longestEnd}}</view>
                 </view>
@@ -181,29 +255,7 @@
 
             <!-- 第 4 屏：称号揭晓 -->
             <block wx:if="{{stage === 3}}">
-                <view class="annual-share-card" style="background: {{cardBg}};" aria-label="羊年称号贺卡">
-                    <view class="annual-card-rings"></view>
-                    <view class="annual-card-top">
-                        <text class="annual-card-brand">{{reportCard.brand}}</text>
-                        <text class="annual-card-year">{{reportCard.cardYear}}</text>
-                    </view>
-                    <view class="annual-card-body">
-                        <view class="annual-card-title">{{reportCard.title}}</view>
-                        <view class="annual-card-line">{{reportCard.line}}</view>
-                    </view>
-                    <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
-                    <view class="annual-card-qr">
-                        <image class="annual-card-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
-                    </view>
-                    <view class="annual-card-qr-tip">
-                        <text class="annual-card-qr-main">扫码一起</text>
-                        <text class="annual-card-qr-sub">顺顺每一天</text>
-                    </view>
-                    <view class="annual-card-bottom">
-                        <text class="annual-card-greet">{{reportCard.greeting}}</text>
-                        <text class="annual-card-question">{{reportCard.question}}</text>
-                    </view>
-                </view>
+                <template is="annualNineGrid" data="{{card: reportCard, accent: cardBg, lineLines: reportLineLines, greetLines: reportGreetLines, copy: shareCopy}}" />
                 <view class="annual-chips" aria-label="可选称号">
                     <view class="annual-chip" wx:for="{{themeOptions}}" wx:key="key">{{item.title}}</view>
                 </view>
@@ -219,32 +271,9 @@
             <view class="annual-share-head">
                 <view class="annual-overline">好友视角</view>
                 <view class="annual-h2">预览分享卡</view>
-                <view class="annual-intro">选一只羊，保存成图片发给朋友拜年。</view>
+                <view class="annual-intro">选一只羊，保存成九宫格贺卡，发朋友圈更有趣。</view>
             </view>
-            <view class="annual-share-card annual-share-preview" style="background: {{cardBg}};" aria-label="朋友看到的分享卡" aria-live="polite">
-                <view class="annual-card-rings"></view>
-                <view class="annual-card-top">
-                    <text class="annual-card-brand">{{shareModel.brand}}</text>
-                    <text class="annual-card-year">{{shareModel.cardYear}}</text>
-                </view>
-                <view class="annual-card-body">
-                    <view class="annual-card-title">{{shareModel.title}}</view>
-                    <view class="annual-card-line">{{shareModel.line}}</view>
-                    <view class="annual-card-count" wx:if="{{shareModel.countText}}">{{shareModel.countText}}</view>
-                </view>
-                <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
-                <view class="annual-card-qr">
-                    <image class="annual-card-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
-                </view>
-                <view class="annual-card-qr-tip">
-                    <text class="annual-card-qr-main">扫码一起</text>
-                    <text class="annual-card-qr-sub">顺顺每一天</text>
-                </view>
-                <view class="annual-card-bottom">
-                    <text class="annual-card-greet">{{shareModel.greeting}}</text>
-                    <text class="annual-card-question">{{shareModel.question}}</text>
-                </view>
-            </view>
+            <template is="annualNineGrid" data="{{card: shareModel, accent: cardBg, lineLines: shareLineLines, greetLines: shareGreetLines, copy: shareCopy}}" />
             <view class="annual-choices">
                 <view class="annual-choices-legend">选择一个称号</view>
                 <view class="annual-choice-row">
@@ -256,13 +285,13 @@
                 <view class="annual-switch {{includeCount ? 'on' : ''}}"><view class="annual-switch-knob"></view></view>
             </view>
             <view class="annual-actions annual-actions-report">
-                <button class="annual-btn annual-btn-primary {{saving ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : '保存拜年贺卡'}}</button>
+                <button class="annual-btn annual-btn-primary {{saving ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : '保存九宫格贺卡'}}</button>
                 <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
                 <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
             </view>
         </view>
     </view>
 
-    <!-- 导出用离屏画布：固定 960 × 672，保证导出不是屏幕截图 -->
+    <!-- 导出用离屏画布：固定 960 × 960（单张九宫格），保证导出不是屏幕截图 -->
     <canvas type="2d" id="annualCardCanvas" class="annual-canvas"></canvas>
 </view>
