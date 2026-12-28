@@ -190,7 +190,14 @@
                     <view class="annual-card-body">
                         <view class="annual-card-title">{{reportCard.title}}</view>
                         <view class="annual-card-line">{{reportCard.line}}</view>
-                        <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+                    </view>
+                    <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+                    <view class="annual-card-qr">
+                        <image class="annual-card-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
+                    </view>
+                    <view class="annual-card-qr-tip">
+                        <text class="annual-card-qr-main">扫码一起</text>
+                        <text class="annual-card-qr-sub">顺顺每一天</text>
                     </view>
                     <view class="annual-card-bottom">
                         <text class="annual-card-greet">{{reportCard.greeting}}</text>
@@ -224,7 +231,14 @@
                     <view class="annual-card-title">{{shareModel.title}}</view>
                     <view class="annual-card-line">{{shareModel.line}}</view>
                     <view class="annual-card-count" wx:if="{{shareModel.countText}}">{{shareModel.countText}}</view>
-                    <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+                </view>
+                <image class="annual-card-mascot" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
+                <view class="annual-card-qr">
+                    <image class="annual-card-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
+                </view>
+                <view class="annual-card-qr-tip">
+                    <text class="annual-card-qr-main">扫码一起</text>
+                    <text class="annual-card-qr-sub">顺顺每一天</text>
                 </view>
                 <view class="annual-card-bottom">
                     <text class="annual-card-greet">{{shareModel.greeting}}</text>

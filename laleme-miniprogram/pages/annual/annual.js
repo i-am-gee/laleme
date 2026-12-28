@@ -48,6 +48,21 @@ function themeOptions(themes, selectedKey) {
     });
 }
 
+
+function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
 Page({
     data: {
         navTop: 72,
@@ -440,7 +455,7 @@ Page({
         });
     },
 
-    _drawCard(canvas, model, bg, img) {
+    _drawCard(canvas, model, bg, img, qrImg) {
         const ctx = canvas.getContext('2d');
         const W = 960;
         const H = 672;
@@ -468,7 +483,14 @@ Page({
             ctx.stroke();
         });
         if (img) {
-            ctx.drawImage(img, 661, 199, 262, 262 * 505 / 512);
+            ctx.drawImage(img, 688, 196, 208, 208 * 505 / 512);
+        }
+        // 小程序码白底圆角块（放在卡片右下、底部分隔线上方，和预览使用同一布局）
+        ctx.fillStyle = '#ffffff';
+        roundRectPath(ctx, 786, 414, 120, 120, 18);
+        ctx.fill();
+        if (qrImg) {
+            ctx.drawImage(qrImg, 792, 420, 108, 108);
         }
 
         ctx.fillStyle = '#fff0d9';
@@ -489,14 +511,20 @@ Page({
         }
         text(model.greeting, 54, 623, 33, 700, false, 'left');
         text(model.question, 906, 623, 30, 500, false, 'right');
+        // 小程序码引导文案
+        text('扫码一起', 770, 460, 27, 700, false, 'right');
+        text('顺顺每一天', 770, 496, 23, 500, false, 'right');
         return ctx;
     },
 
     _exportCard(model, bg) {
         const that = this;
         return this._queryCanvas().then(function (canvas) {
-            return that._loadCanvasImage(canvas, '/assets/goat-new-year/poop-horns-home.png').then(function (img) {
-                that._drawCard(canvas, model, bg, img);
+            return Promise.all([
+                that._loadCanvasImage(canvas, '/assets/goat-new-year/poop-horns-home.png'),
+                that._loadCanvasImage(canvas, '/assets/annual/miniprogram-code.png').catch(function () { return null; }),
+            ]).then(function (imgs) {
+                that._drawCard(canvas, model, bg, imgs[0], imgs[1]);
                 return new Promise(function (resolve, reject) {
                     wx.canvasToTempFilePath({
                         canvas: canvas,

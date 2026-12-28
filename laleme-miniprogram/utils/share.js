@@ -6,7 +6,7 @@ const { SHARE_TITLES, BADGES, monthCalendar, streakDays, achievements } = requir
 
 let cachedPath = '';
 let cachedKey = '';
-const POSTER_VERSION = 3; // 视觉改版时递增，避免复用旧海报缓存
+const POSTER_VERSION = 4; // 视觉改版时递增，避免复用旧海报缓存（4：加入小程序码）
 
 // 分享用的统计数据：一次算好，三页共用
 function makeStats(records) {
@@ -174,16 +174,13 @@ const BROWN = '#8B5E3C';
 const CREAM = '#FAEEDA';
 const SOFT = '#D9BFA6';
 const DEEP = '#7A5230';
+const QR_SRC = '/assets/annual/miniprogram-code.png'; // 正式小程序码（scene=from=annual，落地首页）
 
 // 预加载徽章图标（canvas 2d 必须走 canvas.createImage）
 function loadBadgeImages(canvas, badges, done) {
     const list = badges || [];
-    if (!list.length) {
-        done({});
-        return;
-    }
     const images = {};
-    let pending = list.length;
+    let pending = list.length + 1; // 徽章 + 小程序码，码加载失败不阻塞海报
     let finished = false;
 
     function settle() {
@@ -193,6 +190,16 @@ function loadBadgeImages(canvas, badges, done) {
             done(images);
         }
     }
+
+    const qr = canvas.createImage();
+    qr.onload = function () {
+        images.qr = qr;
+        settle();
+    };
+    qr.onerror = function () {
+        settle();
+    };
+    qr.src = QR_SRC;
 
     list.forEach(function (b) {
         const meta = BADGES.filter(function (x) { return x.id === b.id; })[0];
@@ -265,12 +272,37 @@ function paint(canvas, stats, images) {
     // ---- 本月日历（图形化打卡记录）----
     drawCalendar(ctx, stats && stats.calendar);
 
-    // ---- 右侧：徽章 + 品牌符号 ----
+    // ---- 右侧：徽章 + 品牌符号 + 小程序码 ----
     drawBadges(ctx, (stats && stats.badges) || [], images);
 
     ctx.textAlign = 'center';
-    ctx.font = '88px sans-serif';
-    ctx.fillText('💩', 392, 372);
+    ctx.font = '56px sans-serif';
+    ctx.fillText('💩', 448, 78);
+
+    drawQr(ctx, images && images.qr);
+}
+
+// 右下角小程序码：白底圆角块 + 引导文案「扫码一起 / 记录每一天」
+function drawQr(ctx, qrImg) {
+    if (!qrImg) {
+        return;
+    }
+    const size = 104;
+    const x = 368;
+    const y = 274;
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, x, y, size, size, 14);
+    ctx.fill();
+    ctx.drawImage(qrImg, x + 6, y + 6, size - 12, size - 12);
+
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = BROWN;
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('扫码一起', x - 12, y + 48);
+    ctx.fillStyle = DEEP;
+    ctx.font = '12px sans-serif';
+    ctx.fillText('记录每一天', x - 12, y + 68);
 }
 
 function drawCalendar(ctx, calendar) {

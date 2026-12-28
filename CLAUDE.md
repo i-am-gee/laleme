@@ -97,6 +97,7 @@ laleme-miniprogram/
 │   ├── stats/               **段位页**：段位卡 → 好友 PK → 周/月指标、分布图、成就墙
 │   ├── me/                  我的：数据概览、入口聚合、致谢与开源地址
 │   ├── data/                备份恢复：导出/复制/导入（含确认）/清空
+│   ├── annual/              **羊年顺顺年报**：授权 → 生成中 → 四屏年报 → 分享卡预览/导出（本机计算，不预取）
 │   ├── record/              记录页薄壳，复用 record-form 组件
 │   ├── pk/                  **好友 PK**：pk 主页面（三态）+ invite 授权落地页
 │   └── privacy/             隐私指引全文
@@ -338,6 +339,7 @@ wechatide -c ide auto_preview --project $P
 | 1.23.3 | 段位改为按全部记录确定性重算（跨设备一致）；后台同步拉取到新数据后通知当前页面刷新；打卡/编辑/删除/导入后立即补推云端，打开 PK 榜前先完成同步，修复「打卡后 PK 榜仍显示今天还未打卡」 |
 | 1.24.0 | PK 榜移除顺气池（一起蹲/隐身/收工/小结界面），行尾「签」保留并显示每人近 7 天收到数量角标（送签后即时 +1，未读红色/已读灰色），点自己的签看收件箱明细（单收起入口、显式已读、回赠）；榜单首屏不再等待全量同步并后台补同步；新增好运签开屏动画（平面风图标背景水印、每日首次弹出），取消圣诞弹屏 |
 | 1.24.1 | 优化运行速度，改善体验（体验版发布说明） |
+| 1.25.5（开发中） | 接入羊年顺顺年报（2026）：首页入口按 12-30 前有效记录显隐，授权后才读本机记录生成四屏年报；分享卡次数默认关闭、可开关并导出 960×672 PNG；年报分享卡与 5:4 分享海报加入正式小程序码（扫码直达首页） |
 | 1.25.3（待发布） | 启动动画改为「每天第一次打开小程序展示一次」：`components/launch-intro` 在 `maybeShow()` 里比对 `laleme_launch_intro_day` 与本地日期，同一天再次打开/回前台只消费待播标记不弹出；当日标记只在关闭开屏（`close` / `goPk` / `onPrimary`）时写入，避免开屏未渲染就被吞；跨自然日后首次打开重新展示；隐私未同意仍不消费、同意后补播 |
 | 1.25.2 | 段位页分析数据区卡片间距统一为 `--gap-card`（24rpx）：指标卡到首张分布卡、三张分布卡彼此之间一致（原为指标卡下 16rpx、分布卡之间 0）；羊年首页打卡按钮改为「沿用原段位按钮配色 + 段位图标叠加金色羊角」（`assets/goat-new-year/rank/*.png`，由 `gen-rank-icons.py` 生成），不再统一替换为朱砂红卷角便便；羊年窗口结束后自动切回原 `rankIcon` |
 | 1.25.1 | 打卡与编辑记录时可改本次记录的日期和时间：记录时间行拆为日期、时间两个胶囊 picker（`record-form.wxml/wxss`），日期上限今天、提交校验非法值与晚于当前时刻；保存与编辑均以所选时刻生成 `timestamp`，草稿会记住手动改过的日期时间；历史/日历/今日次数按新时间展示 |
@@ -382,6 +384,16 @@ wechatide -c ide auto_preview --project $P
   `wx.setStorageSync('laleme_theme_dev_today', '2027-02-06')` + `wx.setStorageSync('laleme_theme_dev_goat_window', '2027-02-01~2027-02-07')`，在首页 `onShow()` 后生效；验证完清掉这两个 key。
 - 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。每天第一次打开小程序（冷启动或从后台回到前台）由 `app.onShow` 置 `globalData.launchIntroPending=true`，当前 tab 延迟 450ms 由 `maybeShow()` 消费后置 false 并展示；同一次打开内切换 tab、返回子页不重复；是否当天首次通过 storage `laleme_launch_intro_day`（YYYY-MM-DD 本地日期）比对，**当日标记只在用户关闭开屏时写入**（`close`/`goPk`/`onPrimary` → `_markShown()`），同一天再次打开只清 pending 不再弹出，跨过零点后的第一次打开重新展示；不依赖羊年主题窗口。隐私未同意时不消费 pending、不写标记，首页同意后经 `#launchIntro` 补播。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮「顺势记一笔」在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）；次按钮「先沾沾喜气」`goPk()` 关闭开屏并 `switchTab` 到 PK 榜（已在 PK 榜则只关闭）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
 - 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.68` 计算，约走完七成屏高后淡出。
+
+## 羊年顺顺年报（2026，v1.25.5 开发中）
+
+- 首页入口：`pages/index/index.wxml` 的 `.annual-entry`（主打卡区上方、标题状态行与提示横幅之后）。`index.js` 的 `refresh()` 用 `annualReport.hasEligibleRecord(records)` 只扫描已有记录 `timestamp` 是否存在 [2026-01-01 00:00, 2026-12-31 00:00) 本地时间；命中即提前返回。首次载入/读取失败隐藏且不占位（`annualEntry` 默认 false），onShow/保存/同步落地后沿用现有 `refresh()` 重算。样式为米金卡渐变 `#f8e4c8 → #f9d6ac` + 羊角便便（复用 `assets/goat-new-year/poop-horns-home.png`），不依赖主题窗口。
+- 年报页 `pages/annual/annual`（`navigationStyle:custom`，`app.json` 已注册）：状态机 consent → loading → report(stage 0..3) → share，另有 declined/empty/error。**onLoad/onShow 不读记录**；只有点「同意并生成」（`onAgree`）后经 240ms 定时器才 `store.list()`，`_genToken` + `_generating` 防重复/离开丢弃；`onRetry` 仅用于已授权后的读失败重试。暂不生成/返回/离开不触发读取与汇总。统计窗口是完整 2026 自然年 [2026-01-01, 2027-01-01)，含 12 月 31 日；按本地自然日去重计有记录天数、连续天数按相邻日历日、时段 00-05/06-11/12-17/18-23、并列取稳定先出现者。空记录显示 empty 可回首页。
+- 分享卡末页提供「回到首页」按钮（`goHome` 统一 `wx.switchTab('/pages/index/index')` 回 Tab 首页，失败回退 reLaunch，不依赖上一页来源）；顶部返回仍按 分享卡→第 4 屏→…→首页 逐级返回。
+- 分享卡：`annualReport.buildShareModel(report, theme, includeCount)` 是预览与导出唯一公开字段来源（brand/cardYear/title/line/greeting/question，仅开启时加 countYear/countText；不含日期/时间/记录/连签范围）。每次新报告 `_includeCount=false`；同一次报告内切称号/返回再进预览保留开关与称号；再次关闭后再导出无次数，导出与首次关闭 PNG 字节一致。离屏 `<canvas type="2d" id="annualCardCanvas">` 固定 960×672，导出 960×672 PNG；`saveImageToPhotosAlbum` 拒绝/失败留在预览并显示可重试反馈（`errno 112` 表示小程序隐私协议未声明相册权限，需在 mp.weixin.qq.com 后台补充「相册（仅写入）」权限声明后才能真机保存成功）。
+- 小程序码：`assets/annual/miniprogram-code.png`（430×430，30,896 B）由生产凭据调微信 `wxa/getwxacodeunlimit` 生成：scene `from=annual`、page `pages/index/index`、`check_path:false`、`env_version:'release'`、width 430；正式扫码落到首页普通链路。重新生成需用 `/etc/laleme-server.env` 的 `WX_APPID`/`WX_SECRET` 换 `stable_token`（凭据不入库）。年报分享卡预览（`.annual-card-qr` 86rpx 白底圆角块、右 39rpx/上 296rpx；引导文案 `.annual-card-qr-tip` 右 136rpx/上 302rpx「扫码一起 / 顺顺每一天」）与导出画布（`_drawCard`：白底圆角块 120px @ (786,414)、码 108px @ (792,420)、文案右对齐 x=770 y=460/496；mascot 移出正文流定位 (688,196,208,208×505/512)）同一布局，按 686rpx↔960px 等比换算。码加载失败时导出仍继续（仅缺码块）。
+- 5:4 通用分享海报（`utils/share.js`，index/stats/me 三页共用）：`POSTER_VERSION=4`；`loadBadgeImages` 同时加载徽章与 `/assets/annual/miniprogram-code.png`（码失败不阻塞出图，1.2s 超时兜底不变）；`drawQr` 在右下画白底圆角块 104px @ (368,274)、码 92px、左侧「扫码一起 / 记录每一天」，原 `💩` emoji 改到右上 (448,78) 56px 避开；`paint` 500×400 尺寸不变。
+- 验收与证据：纯函数测试 `node tests/annual-report.test.js`（`TZ=Asia/Shanghai`、`UTC`、`America/New_York` 均 14/14）；模拟器已验证无记录/仅 Dec31 隐藏、仅 Dec30 23:59 显示、两天都有显示且年报 count=2 含 12-31、授权页零记录读取、拒绝/返回不读取、三连点同意只读一次、加载中返回丢弃、读失败重试、空态、四屏 UI 与两态分享卡截图、导出 PNG（带码后隐藏 md5 `25fe017f253af5ac0cd22165a2d90555`，开启 md5 `2dd3c71b1288f365f38857e87cd232c6`，两态差异仍仅 (57,423)-(366,454) 次数文字，关闭重导出与首次字节一致）；5:4 海报导出 500×400（`docs/annual-report/10-share-poster-5x4.png`，index 与 stats 两页产物字节一致），年报预览截图 `08/09` 已含小程序码。截图/PNG 存 `docs/annual-report/`。模拟器联调后已还原原 storage（112 条记录）。
 
 ## 十一、给下一个 AI 的三句话
 
