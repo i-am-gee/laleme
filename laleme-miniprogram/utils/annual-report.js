@@ -16,27 +16,23 @@ const BRAND = '拉了么 · 羊年称号卡';
 const LAUNCH_MONTH = 10; // 0 基下标，10 = 11 月
 const CALENDAR_START_MONTH = LAUNCH_MONTH + 1;
 
-// 九宫格分享卡的固定文案（不含任何用户数据；预览与导出画布共用同一份）
+// 「我的顺顺盖章卡」九宫格固定文案（不含任何用户数据；预览与导出台同一个布局模块）
 const SHARE_COPY = {
     brandName: '拉了么',
-    brandKicker: '2026 · 羊年顺顺',
-    brandSub1: '记录每一次，',
-    brandSub2: '读懂你的肠道',
+    brandTagline: '肠道记录小程序',
+    yearNumber: '2026',
     yearLabel: '羊年顺顺年报',
-    yearFoot: '每一格，都算数',
+    stampDefault: '已盖章',
+    mascotCheer: '咩，顺啦！',
+    lineKicker: '我的顺顺宣言',
     titleKicker: '我的羊年称号',
-    titleFoot: 'LALEME · 2026',
-    lineSign: '—— 我的顺顺年报',
-    greetKicker: '羊年祝福',
-    greetFoot: '2026 · 2027',
-    benefitKicker: '每天 10 秒',
+    benefitKicker: '10 秒记一次',
     benefitMain: '记下肠道小信号',
-    benefitSub: '看懂自己的节律',
-    questionKicker: '扫码测一测',
-    questionSub1: '记录攒段位',
-    questionSub2: '年年有报告',
-    qrCaption: '微信扫码 · 免费记录',
-    qrSub: '不用下载 · 打开即用',
+    benefitSub: '看看自己的节律',
+    invitePrimary: '先记一笔',
+    inviteSub: '给日常盖个章',
+    qrCaption: '微信扫码或长按识别',
+    qrSub: '免费 · 不用下载',
 };
 
 function localYearStart(year) {

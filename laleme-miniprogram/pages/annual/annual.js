@@ -1,5 +1,6 @@
 const { createRecordStore } = require('../../utils/record-store.js');
 const annual = require('../../utils/annual-report.js');
+const shareCard = require('../../utils/annual-share-card.js');
 const { getNavTop } = require('../../utils/nav.js');
 const haptics = require('../../utils/haptics.js');
 
@@ -48,73 +49,30 @@ function themeOptions(themes, selectedKey) {
     });
 }
 
-const FONT_SANS = '"PingFang SC", "Microsoft YaHei", sans-serif';
-const FONT_SERIF = '"Songti SC", STSong, SimSun, serif';
-
-// 与导出画布共用的断行规则：先按中文逗号/感叹号切短句，避免预览与画布断行不一致
-function splitShareLines(text) {
-    const s = String(text || '');
-    const parts = [];
-    let cur = '';
-    for (let i = 0; i < s.length; i += 1) {
-        cur += s[i];
-        if (s[i] === '，' || s[i] === '！') {
-            parts.push(cur);
-            cur = '';
-        }
-    }
-    if (cur) {
-        parts.push(cur);
-    }
-    return parts.length ? parts : [''];
-}
-
-function canvasFont(size, weight, serif) {
-    return (weight || 500) + ' ' + size + 'px ' + (serif ? FONT_SERIF : FONT_SANS);
-}
-
-function measureLine(ctx, str, size, weight, serif) {
-    ctx.font = canvasFont(size, weight, serif);
-    return ctx.measureText(str).width;
-}
-
-function fitFontSize(ctx, str, maxWidth, size, weight, serif) {
-    let s = size;
-    while (s > 12 && measureLine(ctx, str, s, weight, serif) > maxWidth) {
-        s -= 1;
-    }
-    return s;
-}
-
-function wrapByWidth(ctx, text, maxWidth, size, weight, serif) {
-    const lines = [];
-    let cur = '';
-    for (let i = 0; i < text.length; i += 1) {
-        const next = cur + text[i];
-        if (cur && measureLine(ctx, next, size, weight, serif) > maxWidth) {
-            lines.push(cur);
-            cur = text[i];
-        } else {
-            cur = next;
-        }
-    }
-    if (cur) {
-        lines.push(cur);
-    }
-    return lines;
-}
+const FONT_SANS = shareCard.FONT_SANS;
+const FONT_SERIF = shareCard.FONT_SERIF;
 
 function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(r || 0, w / 2, h / 2));
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
+    if (rr <= 0) {
+        ctx.rect(x, y, w, h);
+        return;
+    }
+    if (w === h && Math.abs(rr - w / 2) < 0.001) {
+        // 正圆：直接用 arc，避免二次曲线近似造成约 5px 的轮廓偏差
+        ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2);
+        return;
+    }
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.arc(x + w - rr, y + rr, rr, -Math.PI / 2, 0);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.arc(x + w - rr, y + h - rr, rr, 0, Math.PI / 2);
+    ctx.lineTo(x + rr, y + h);
+    ctx.arc(x + rr, y + h - rr, rr, Math.PI / 2, Math.PI);
+    ctx.lineTo(x, y + rr);
+    ctx.arc(x + rr, y + rr, rr, Math.PI, Math.PI * 1.5);
     ctx.closePath();
 }
 
@@ -145,11 +103,12 @@ Page({
         themeOptions: [],
         reportCard: {},
         shareModel: {},
-        shareCopy: annual.SHARE_COPY,
-        reportLineLines: [],
-        reportGreetLines: [],
-        shareLineLines: [],
-        shareGreetLines: [],
+        reportPreview: '',
+        reportPreviewError: '',
+        reportPreviewReady: false,
+        sharePreview: '',
+        sharePreviewError: '',
+        sharePreviewReady: false,
         selectedThemeKey: '',
         cardBg: '#963b31',
         includeCount: false,
@@ -170,12 +129,45 @@ Page({
         this._shareModel = null;
         this._themeBg = '#963b31';
         this._saving = false;
+        this._saveToken = 0;
         this._lastExportPath = '';
+        this._reportLayout = null;
+        this._shareLayout = null;
+        this._exportQueue = Promise.resolve();
+        this._previewCache = {};
+        this._previewPending = {};
+        this._previewWanted = { report: '', share: '' };
+        this._previewShownKey = { report: '', share: '' };
+        this._previewLoadTimers = { report: null, share: null };
+        this._previewToken_report = 0;
+        this._previewToken_share = 0;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
+        this._hideNativeShare();
         this.setData({ navTop: getNavTop(0), view: 'consent', backLabel: '返回' });
+    },
+
+    onShow() {
+        this._hideNativeShare();
+    },
+
+    // 年报页包含私人统计，统一隐藏原生转发入口；分享只走「保存九宫格贺卡」后的公开图片
+    _hideNativeShare() {
+        if (typeof wx.hideShareMenu === 'function') {
+            wx.hideShareMenu({
+                menus: ['shareAppMessage', 'shareTimeline'],
+                fail: function () {},
+            });
+        }
     },
 
     onUnload() {
         this._destroyed = true;
+        this._saveToken = (this._saveToken || 0) + 1;
+        this._saving = false;
+        this._previewWanted = { report: '', share: '' };
+        this._clearPreviewLoadTimer('report');
+        this._clearPreviewLoadTimer('share');
         this._cancelGeneration();
     },
 
@@ -197,6 +189,9 @@ Page({
     },
 
     goHome() {
+        if (this._saving) {
+            return;
+        }
         this._cancelGeneration();
         // 统一回到普通首页链路（Tab 页）：不依赖上一页来源；switchTab 会关闭年报页并恢复底栏
         const fallback = function () {
@@ -210,6 +205,9 @@ Page({
     },
 
     onBack() {
+        if (this._saving) {
+            return;
+        }
         const view = this.data.view;
         if (view === 'share') {
             this._showStage(3);
@@ -337,7 +335,19 @@ Page({
         // 每次新生成报告：分享卡次数开关默认关闭
         this._includeCount = false;
         const firstModel = annual.buildShareModel(report, first, false);
+        const firstLayout = shareCard.buildCardLayout(firstModel, first.key);
         this._shareModel = firstModel;
+        this._reportLayout = firstLayout;
+        this._shareLayout = firstLayout;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
+        this._previewToken_report += 1;
+        this._previewToken_share += 1;
+        this._previewPending = {};
+        this._previewWanted = { report: '', share: '' };
+        this._previewShownKey = { report: '', share: '' };
+        this._clearPreviewLoadTimer('report');
+        this._clearPreviewLoadTimer('share');
         this._generating = false;
         this._saving = false;
         const meta = stageMeta(0, report);
@@ -364,10 +374,12 @@ Page({
             themeOptions: themeOptions(this._themes, first.key),
             reportCard: firstModel,
             shareModel: firstModel,
-            reportLineLines: splitShareLines(firstModel.line),
-            reportGreetLines: splitShareLines(firstModel.greeting),
-            shareLineLines: splitShareLines(firstModel.line),
-            shareGreetLines: splitShareLines(firstModel.greeting),
+            reportPreview: '',
+            reportPreviewError: '',
+            reportPreviewReady: false,
+            sharePreview: '',
+            sharePreviewError: '',
+            sharePreviewReady: false,
             selectedThemeKey: first.key,
             cardBg: first.color,
             includeCount: false,
@@ -393,6 +405,12 @@ Page({
             pageIntro: meta.pageIntro,
             nextLabel: meta.nextLabel,
         });
+        this._previewWanted.share = '';
+        if (stage === 3 && this._reportLayout) {
+            this._renderPreview('report', this._reportLayout);
+        } else {
+            this._previewWanted.report = '';
+        }
     },
 
     onNext() {
@@ -414,14 +432,21 @@ Page({
         }
         const theme = themeByKey(this._themes, this._themeKey);
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
+        const reportModel = annual.buildShareModel(this._report, theme, false);
+        const reportLayout = shareCard.buildCardLayout(reportModel, theme.key);
+        const shareLayout = shareCard.buildCardLayout(model, theme.key);
         this._shareModel = model;
+        this._reportLayout = reportLayout;
+        this._shareLayout = shareLayout;
         this._themeBg = theme.color;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
+        this._previewWanted.report = '';
         this.setData({
             view: 'share',
             backLabel: '返回',
             shareModel: model,
-            shareLineLines: splitShareLines(model.line),
-            shareGreetLines: splitShareLines(model.greeting),
+            reportCard: reportModel,
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             includeCount: this._includeCount,
@@ -429,7 +454,14 @@ Page({
             saveFeedback: '',
             saveFeedbackError: false,
             saving: false,
+            reportPreview: '',
+            reportPreviewError: '',
+            reportPreviewReady: false,
+            sharePreview: '',
+            sharePreviewError: '',
+            sharePreviewReady: false,
         });
+        this._renderPreview('share', shareLayout);
     },
 
     onPickTheme(e) {
@@ -444,17 +476,24 @@ Page({
         this._themeKey = theme.key;
         this._themeBg = theme.color;
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
+        const reportModel = annual.buildShareModel(this._report, theme, false);
+        const reportLayout = shareCard.buildCardLayout(reportModel, theme.key);
+        const shareLayout = shareCard.buildCardLayout(model, theme.key);
         this._shareModel = model;
+        this._reportLayout = reportLayout;
+        this._shareLayout = shareLayout;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
         this.setData({
             shareModel: model,
-            shareLineLines: splitShareLines(model.line),
-            shareGreetLines: splitShareLines(model.greeting),
+            reportCard: reportModel,
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             themeOptions: themeOptions(this._themes, theme.key),
             saveFeedback: '',
             saveFeedbackError: false,
         });
+        this._renderPreview('share', shareLayout);
     },
 
     onToggleCount() {
@@ -464,259 +503,478 @@ Page({
         const theme = themeByKey(this._themes, this._themeKey);
         this._includeCount = !this._includeCount;
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
+        const shareLayout = shareCard.buildCardLayout(model, theme.key);
         this._shareModel = model;
+        this._shareLayout = shareLayout;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
         this.setData({
             includeCount: this._includeCount,
             shareModel: model,
             saveFeedback: '',
             saveFeedbackError: false,
         });
+        this._renderPreview('share', shareLayout);
+    },
+
+    _layoutKey(layout) {
+        return (layout.themeKey || '') + '|' + (layout.texts || []).map(function (t) {
+            return t.key + '=' + t.value;
+        }).join('|');
+    },
+
+    // 所有画布导出串行执行；进入 Canvas 前跳过已无人需要（过期）的请求
+    _renderCard(layout, key) {
+        const that = this;
+        const task = this._exportQueue.then(function () {
+            if (that._destroyed) {
+                const err = new Error('page destroyed');
+                err.code = 'destroyed';
+                throw err;
+            }
+            if (key && that._previewWanted.report !== key && that._previewWanted.share !== key) {
+                const err = new Error('stale preview request');
+                err.code = 'stale';
+                throw err;
+            }
+            return that._exportCard(layout);
+        });
+        this._exportQueue = task.catch(function () {});
+        return task;
+    },
+
+    _previewErrorMessage(err) {
+        const code = err && err.code;
+        if (code === 'asset_qr') {
+            return '小程序码未加载，请重试。';
+        }
+        if (code === 'asset_card') {
+            return '贺卡素材加载失败，请重试。';
+        }
+        if (code === 'canvas_timeout' || code === 'export_timeout') {
+            return '贺卡生成超时，请重试。';
+        }
+        return '贺卡预览生成失败，请重试。';
+    },
+
+    _clearPreviewLoadTimer(slot) {
+        const t = this._previewLoadTimers && this._previewLoadTimers[slot];
+        if (t) {
+            clearTimeout(t);
+        }
+        if (this._previewLoadTimers) {
+            this._previewLoadTimers[slot] = null;
+        }
+    },
+
+    _armPreviewLoadTimer(slot, src) {
+        const that = this;
+        this._clearPreviewLoadTimer(slot);
+        this._previewLoadTimers[slot] = setTimeout(function () {
+            that._previewLoadTimers[slot] = null;
+            if (that._destroyed || src !== that.data[slot + 'Preview'] || that.data[slot + 'PreviewReady']) {
+                return;
+            }
+            that._failPreview(slot, src, '贺卡预览加载超时，请点击重试。');
+        }, 4000);
+    },
+
+    _applyPreview(slot, key, token, path, layout) {
+        if (this._destroyed || token !== this['_previewToken_' + slot]) {
+            return;
+        }
+        if (slot === 'share') {
+            if (layout !== this._shareLayout) {
+                return;
+            }
+            this._sharePreviewKey = key;
+            this._sharePreviewPath = path;
+        } else if (layout !== this._reportLayout) {
+            return;
+        }
+        const patch = {};
+        patch[slot + 'Preview'] = path;
+        patch[slot + 'PreviewError'] = '';
+        patch[slot + 'PreviewReady'] = false; // 等 <image bindload> 确认解码成功后才允许保存
+        this.setData(patch);
+        this._armPreviewLoadTimer(slot, path);
+    },
+
+    // 预览与保存复用同一张 Canvas PNG：不再用 WXML 文字另排一份，彻底消除字形/字宽差异
+    _renderPreview(slot, layout) {
+        if (!layout || !layout.width) {
+            return;
+        }
+        const key = this._layoutKey(layout);
+        // 同一布局已经在显示或加载中（如重复点当前称号）：保持现有图片与计时，不重挂载，避免同 src 不触发 bindload
+        if (this._previewShownKey[slot] === key && this.data[slot + 'Preview'] && !this.data[slot + 'PreviewError']) {
+            this._previewWanted[slot] = key;
+            if (slot === 'share') {
+                this._sharePreviewKey = key;
+                this._sharePreviewPath = this.data.sharePreview;
+            }
+            return;
+        }
+        this._previewWanted[slot] = key;
+        this._previewShownKey[slot] = key;
+        this._clearPreviewLoadTimer(slot);
+        const token = (this['_previewToken_' + slot] || 0) + 1;
+        this['_previewToken_' + slot] = token;
+        const that = this;
+        const patch = {};
+        patch[slot + 'Preview'] = '';
+        patch[slot + 'PreviewError'] = '';
+        patch[slot + 'PreviewReady'] = false;
+        if (slot === 'share') {
+            this._sharePreviewKey = '';
+            this._sharePreviewPath = '';
+        }
+        this.setData(patch);
+        const cached = this._previewCache[key];
+        if (cached) {
+            this._applyPreview(slot, key, token, cached, layout);
+            return;
+        }
+        // 同一布局的在途请求合并：只排一次导出，所有等待方共享结果
+        let task = this._previewPending[key];
+        if (!task) {
+            task = this._renderCard(layout, key);
+            this._previewPending[key] = task;
+            const clearPending = function () {
+                if (that._previewPending[key] === task) {
+                    delete that._previewPending[key];
+                }
+            };
+            task.then(clearPending, clearPending);
+        }
+        task.then(function (path) {
+            if (!that._previewCache[key]) {
+                that._previewCache[key] = path;
+            }
+            that._applyPreview(slot, key, token, path, layout);
+        }).catch(function (err) {
+            if (that._destroyed || token !== that['_previewToken_' + slot]) {
+                return;
+            }
+            const failPatch = {};
+            failPatch[slot + 'PreviewError'] = that._previewErrorMessage(err);
+            failPatch[slot + 'PreviewReady'] = false;
+            if (that._previewShownKey[slot] === key) {
+                that._previewShownKey[slot] = '';
+            }
+            that.setData(failPatch);
+        });
+    },
+
+    // 图片组件解码失败或超时：失效缓存、清路径、进入可重试失败态
+    _failPreview(slot, src, message) {
+        if (!src || src !== this.data[slot + 'Preview']) {
+            return;
+        }
+        const layout = slot === 'share' ? this._shareLayout : this._reportLayout;
+        if (layout) {
+            const key = this._layoutKey(layout);
+            if (this._previewCache[key] === src) {
+                delete this._previewCache[key];
+            }
+        }
+        if (slot === 'share') {
+            this._sharePreviewKey = '';
+            this._sharePreviewPath = '';
+        }
+        this['_previewToken_' + slot] += 1; // 作废该槽位可能仍在途的迟到回包
+        this._previewShownKey[slot] = '';
+        this._clearPreviewLoadTimer(slot);
+        const patch = {};
+        patch[slot + 'Preview'] = '';
+        patch[slot + 'PreviewReady'] = false;
+        patch[slot + 'PreviewError'] = message;
+        this.setData(patch);
+    },
+
+    // <image> 成功解码后才把对应槽位标记为可保存；失败/迟到事件按 slot + src 校验身份
+    onPreviewImageLoad(e) {
+        const ds = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset : {};
+        const slot = ds.slot;
+        if (slot !== 'report' && slot !== 'share') {
+            return;
+        }
+        if (!ds.src || ds.src !== this.data[slot + 'Preview']) {
+            return;
+        }
+        this._clearPreviewLoadTimer(slot);
+        const patch = {};
+        patch[slot + 'PreviewReady'] = true;
+        patch[slot + 'PreviewError'] = '';
+        this.setData(patch);
+    },
+
+    onPreviewImageError(e) {
+        const ds = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset : {};
+        const slot = ds.slot;
+        if (slot !== 'report' && slot !== 'share') {
+            return;
+        }
+        if (!ds.src || ds.src !== this.data[slot + 'Preview']) {
+            return; // 旧图或旧槽位的迟到错误事件，忽略
+        }
+        this._failPreview(slot, ds.src, '贺卡预览加载失败，请点击重试。');
+    },
+
+    onRetryPreview(e) {
+        const ds = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset : {};
+        const slot = ds.slot;
+        if (slot === 'share') {
+            if (this.data.view !== 'share' || !this.data.sharePreviewError || !this._shareLayout) {
+                return; // 仅失败态允许点占位重试
+            }
+            const key = this._layoutKey(this._shareLayout);
+            if (this._previewCache[key]) {
+                delete this._previewCache[key];
+            }
+            this._renderPreview('share', this._shareLayout);
+            return;
+        }
+        if (slot === 'report') {
+            if (!(this.data.view === 'report' && this.data.stage === 3) || !this.data.reportPreviewError || !this._reportLayout) {
+                return;
+            }
+            const key = this._layoutKey(this._reportLayout);
+            if (this._previewCache[key]) {
+                delete this._previewCache[key];
+            }
+            this._renderPreview('report', this._reportLayout);
+        }
     },
 
     _queryCanvas() {
         const that = this;
         return new Promise(function (resolve, reject) {
+            let done = false;
+            let timer = null;
+            function fail(err) {
+                if (done) {
+                    return;
+                }
+                done = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                reject(err);
+            }
+            timer = setTimeout(function () {
+                const err = new Error('canvas query timeout');
+                err.code = 'canvas_timeout';
+                fail(err);
+            }, 5000);
             const query = wx.createSelectorQuery().in(that);
             query.select('#annualCardCanvas').fields({ node: true, size: true }).exec(function (res) {
                 const node = res && res[0] && res[0].node;
                 if (!node) {
-                    reject(new Error('canvas not ready'));
+                    const err = new Error('canvas not ready');
+                    err.code = 'canvas_not_ready';
+                    fail(err);
                     return;
+                }
+                if (done) {
+                    return;
+                }
+                done = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
                 }
                 resolve(node);
             });
         });
     },
 
-    _loadCanvasImage(canvas, src) {
+    _loadCanvasImage(canvas, src, assetKey) {
         return new Promise(function (resolve, reject) {
-            const img = canvas.createImage();
+            const code = assetKey === 'qr' ? 'asset_qr' : 'asset_card';
             let done = false;
+            let timer = null;
+            function finishError() {
+                if (done) {
+                    return;
+                }
+                done = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                const err = new Error(assetKey === 'qr' ? 'qr image failed' : 'asset image failed');
+                err.code = code;
+                reject(err);
+            }
             function ok(image) {
                 if (done) {
                     return;
                 }
                 done = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
                 resolve(image);
             }
-            function fail() {
+            // 超时兜底：图片既不成功也不失败时也留在预览并提示重试
+            timer = setTimeout(finishError, 8000);
+            const img = canvas.createImage();
+            img.onload = function () { ok(img); };
+            img.onerror = function () {
                 if (done) {
                     return;
                 }
-                done = true;
-                reject(new Error('mascot image failed'));
-            }
-            img.onload = function () { ok(img); };
-            img.onerror = function () {
                 // 某些基础库对包内绝对路径的 createImage 支持不一致：先经 getImageInfo 取本地路径再试一次
                 wx.getImageInfo({
                     src: src,
                     success: function (info) {
+                        if (done) {
+                            return;
+                        }
                         const retry = canvas.createImage();
                         retry.onload = function () { ok(retry); };
-                        retry.onerror = fail;
+                        retry.onerror = finishError;
                         retry.src = info.path;
                     },
-                    fail: fail,
+                    fail: finishError,
                 });
             };
             img.src = src;
         });
     },
 
-    _drawCard(canvas, model, themeBg, img, qrImg) {
+    _drawCard(canvas, layout, images) {
         const ctx = canvas.getContext('2d');
-        const W = 960;
-        const H = 960;
+        const W = layout.width;
+        const H = layout.height;
         canvas.width = W;
         canvas.height = H;
+        if (ctx.setTransform) {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, W, H);
 
-        const copy = annual.SHARE_COPY;
-        const C = {
-            paper: '#f7ecdc',
-            ink: '#35251d',
-            cream: '#fff8ee',
-            gold: '#f3c482',
-            apricot: '#f4d3ad',
-            rust: '#9d3e31',
-            white: '#fffdf9',
-            soft: '#ffe2c4',
-            muted: '#8a6b58',
-            deepRust: '#6f2a1f',
-        };
-        const pad = 21;
-        const gap = 12;
-        const tile = 298;
-        const radius = 26;
-        const accent = themeBg || C.rust;
-
-        // 背景 = 九宫格的纸底留白
-        ctx.fillStyle = C.paper;
+        // 底：整张图直角实底
+        ctx.fillStyle = layout.background;
         ctx.fillRect(0, 0, W, H);
 
-        function drawTile(col, row, bg) {
-            const x = pad + col * (tile + gap);
-            const y = pad + row * (tile + gap);
-            ctx.fillStyle = bg;
-            roundRectPath(ctx, x, y, tile, tile, radius);
+        // 1) 九格底色
+        layout.tiles.forEach(function (t) {
+            ctx.fillStyle = t.fill;
+            roundRectPath(ctx, t.x, t.y, t.w, t.h, t.r);
             ctx.fill();
-            return { x: x, y: y, cx: x + tile / 2 };
-        }
-        function text(value, x, y, size, weight, color, align, serif) {
-            ctx.textAlign = align || 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillStyle = color;
-            ctx.font = canvasFont(size, weight, serif);
-            ctx.fillText(value, x, y);
-        }
-        function circle(cx, cy, r, color) {
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.fillStyle = color;
-            ctx.fill();
-        }
-        function bar(x, y, w, h, color) {
-            ctx.fillStyle = color;
-            roundRectPath(ctx, x, y, w, h, h / 2);
-            ctx.fill();
-        }
+        });
 
-        // 1. 品牌
-        let t = drawTile(0, 0, C.ink);
-        text(copy.brandKicker, t.x + 26, t.y + 53, 21, 700, C.gold, 'left');
-        text(copy.brandName, t.x + 23, t.y + 149, 64, 700, C.cream, 'left', true);
-        text(copy.brandSub1, t.x + 26, t.y + 207, 23, 500, '#ffe9cf', 'left');
-        text(copy.brandSub2, t.x + 26, t.y + 237, 23, 500, '#ffe9cf', 'left');
-        bar(t.x + 26, t.y + 257, 42, 6, C.gold);
-
-        // 2. 年份 + 可选次数（默认隐藏，仅在用户主动开启时出现）
-        t = drawTile(1, 0, C.cream);
-        text('2026', t.cx, t.y + 105, 84, 700, '#8f3a2c', 'center', true);
-        text(copy.yearLabel, t.cx, t.y + 149, 25, 700, C.ink, 'center');
-        if (model.countText) {
-            let fs = 22;
-            let tw = measureLine(ctx, model.countText, fs, 700, false);
-            while (fs > 15 && tw > 222) {
-                fs -= 1;
-                tw = measureLine(ctx, model.countText, fs, 700, false);
+        // 2) 形状：圆 / 胶囊 / 短线 / 内框 / 旋转箭头条
+        layout.shapes.forEach(function (s) {
+            if (s.kind === 'frame') {
+                const sw = s.lineWidth || 2;
+                ctx.strokeStyle = s.stroke;
+                ctx.lineWidth = sw;
+                // 线画在框内：路径内缩线宽一半
+                roundRectPath(ctx, s.x + sw / 2, s.y + sw / 2, s.w - sw, s.h - sw, Math.max(0, s.r - sw / 2));
+                ctx.stroke();
+                return;
             }
-            const pillW = Math.max(120, tw + 30);
-            ctx.fillStyle = C.rust;
-            roundRectPath(ctx, t.cx - pillW / 2, t.y + 177, pillW, 44, 22);
+            ctx.save();
+            if (s.rot) {
+                ctx.translate(s.x + s.w / 2, s.y + s.h / 2);
+                ctx.rotate(s.rot * Math.PI / 180);
+                roundRectPath(ctx, -s.w / 2, -s.h / 2, s.w, s.h, s.r);
+            } else {
+                roundRectPath(ctx, s.x, s.y, s.w, s.h, s.r);
+            }
+            ctx.fillStyle = s.fill;
             ctx.fill();
-            text(model.countText, t.cx, t.y + 207, fs, 700, '#fff7ec', 'center');
-        } else {
-            circle(t.cx - 22, t.y + 199, 5, C.rust);
-            circle(t.cx, t.y + 199, 5, C.gold);
-            circle(t.cx + 22, t.y + 199, 5, '#e0a66c');
-        }
-        text(copy.yearFoot, t.cx, t.y + 257, 21, 500, C.muted, 'center');
-
-        // 3. 羊角便便
-        t = drawTile(2, 0, C.gold);
-        const mcx = t.cx;
-        const mcy = t.y + 149;
-        circle(mcx, mcy, 92, 'rgba(255, 248, 238, 0.55)');
-        if (img) {
-            const mw = 196;
-            const mh = 196 * 505 / 512;
-            ctx.drawImage(img, mcx - mw / 2, mcy - mh / 2, mw, mh);
-        }
-        text('羊年顺顺', mcx, t.y + 267, 20, 700, '#6b3b1f', 'center');
-
-        // 4. 称号（随所选称号换底色）
-        t = drawTile(0, 1, accent);
-        text(copy.titleKicker, t.x + 26, t.y + 60, 22, 700, C.soft, 'left');
-        const titleSize = fitFontSize(ctx, model.title, 250, 48, 700, true);
-        text(model.title, t.x + 24, t.y + 155, titleSize, 700, '#fff6e8', 'left', true);
-        bar(t.x + 26, t.y + 196, 36, 5, 'rgba(255, 222, 170, 0.78)');
-        text(copy.titleFoot, t.x + 26, t.y + 259, 18, 600, 'rgba(255, 240, 220, 0.78)', 'left');
-
-        // 5. 称号短句
-        t = drawTile(1, 1, C.cream);
-        text('“', t.x + 22, t.y + 92, 86, 700, '#e7b98f', 'left', true);
-        const lineSize = 27;
-        const lineH = 44;
-        const lineLines = [];
-        splitShareLines(model.line).forEach(function (seg) {
-            wrapByWidth(ctx, seg, 250, lineSize, 600, false).forEach(function (one) {
-                if (lineLines.length < 4) {
-                    lineLines.push(one);
-                }
-            });
+            ctx.restore();
         });
-        let lineY = t.y + 151;
-        lineLines.forEach(function (one) {
-            text(one, t.x + 26, lineY, lineSize, 600, C.ink, 'left');
-            lineY += lineH;
+
+        // 3) 图片：在框内等比居中（与预览 aspectFit 一致）
+        layout.images.forEach(function (im) {
+            const img = images && images[im.key];
+            if (!img) {
+                return;
+            }
+            const ratio = im.ratio || 1;
+            let dw = im.w;
+            let dh = dw / ratio;
+            if (dh > im.h) {
+                dh = im.h;
+                dw = dh * ratio;
+            }
+            ctx.drawImage(img, im.x + (im.w - dw) / 2, im.y + (im.h - dh) / 2, dw, dh);
         });
-        const signY = Math.min(t.y + tile - 30, Math.max(t.y + 253, lineY - lineH + 46));
-        text(copy.lineSign, t.x + tile - 26, signY, 19, 500, C.muted, 'right');
 
-        // 6. 新年祝福
-        t = drawTile(2, 1, C.apricot);
-        text(copy.greetKicker, t.x + 26, t.y + 55, 21, 700, '#8a4a2d', 'left');
-        let greetY = t.y + 135;
-        splitShareLines(model.greeting).forEach(function (one) {
-            text(one, t.x + 24, greetY, 36, 700, C.deepRust, 'left', true);
-            greetY += 50;
+        // 4) 单行文字：使用与预览行盒一致的基线规则（top + h/2 + size × 0.36）
+        layout.texts.forEach(function (t) {
+            ctx.save();
+            ctx.textAlign = t.align === 'center' ? 'center' : (t.align === 'right' ? 'right' : 'left');
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillStyle = t.color;
+            ctx.font = (t.weight || 500) + ' ' + t.size + 'px ' + (t.serif ? FONT_SERIF : FONT_SANS);
+            const ax = t.align === 'center' ? t.x + t.w / 2 : (t.align === 'right' ? t.x + t.w : t.x);
+            ctx.fillText(t.value, ax, shareCard.baselineY(t));
+            ctx.restore();
         });
-        text(copy.greetFoot, t.x + 26, t.y + 253, 22, 700, '#8a4a2d', 'left');
-
-        // 7. 用户利益点
-        t = drawTile(0, 2, C.ink);
-        text(copy.benefitKicker, t.x + 26, t.y + 83, 40, 700, C.gold, 'left');
-        text(copy.benefitMain, t.x + 26, t.y + 139, 31, 700, C.cream, 'left');
-        text(copy.benefitSub, t.x + 26, t.y + 181, 23, 500, C.soft, 'left');
-        bar(t.x + 26, t.y + 215, 42, 6, C.gold);
-
-        // 8. 互动钩子
-        t = drawTile(1, 2, C.gold);
-        text(copy.questionKicker, t.x + 26, t.y + 63, 21, 700, '#8a4a2d', 'left');
-        const qSize = fitFontSize(ctx, model.question, 250, 40, 700, true);
-        text(model.question, t.x + 24, t.y + 131, qSize, 700, '#4a2417', 'left', true);
-        text(copy.questionSub1, t.x + 26, t.y + 189, 24, 600, '#5e3520', 'left');
-        text(copy.questionSub2, t.x + 26, t.y + 223, 24, 600, '#5e3520', 'left');
-
-        // 9. 小程序码（作为九宫格的一格，而不是贴在角落）
-        t = drawTile(2, 2, C.white);
-        text(copy.qrCaption, t.cx, t.y + 44, 22, 700, C.ink, 'center');
-        if (qrImg) {
-            const qs = 176;
-            ctx.drawImage(qrImg, t.cx - qs / 2, t.y + 59, qs, qs);
-        } else {
-            ctx.strokeStyle = '#d9bfa6';
-            ctx.lineWidth = 2;
-            roundRectPath(ctx, t.cx - 88, t.y + 59, 176, 176, 14);
-            ctx.stroke();
-        }
-        text(copy.qrSub, t.cx, t.y + 267, 19, 500, C.muted, 'center');
-
         return ctx;
     },
 
-    _exportCard(model, bg) {
+    _exportCard(layout) {
         const that = this;
         return this._queryCanvas().then(function (canvas) {
-            return Promise.all([
-                that._loadCanvasImage(canvas, '/assets/goat-new-year/poop-horns-home.png'),
-                that._loadCanvasImage(canvas, '/assets/annual/miniprogram-code.png').catch(function () { return null; }),
-            ]).then(function (imgs) {
-                that._drawCard(canvas, model, bg, imgs[0], imgs[1]);
+            return Promise.all(layout.images.map(function (im) {
+                return that._loadCanvasImage(canvas, im.src, im.key);
+            })).then(function (loaded) {
+                const images = {};
+                loaded.forEach(function (img, i) {
+                    images[layout.images[i].key] = img;
+                });
+                that._drawCard(canvas, layout, images);
                 return new Promise(function (resolve, reject) {
+                    let done = false;
+                    let timer = null;
+                    function finish(err, path) {
+                        if (done) {
+                            return;
+                        }
+                        done = true;
+                        if (timer) {
+                            clearTimeout(timer);
+                            timer = null;
+                        }
+                        if (err) {
+                            reject(err);
+                        } else {
+                            resolve(path);
+                        }
+                    }
+                    timer = setTimeout(function () {
+                        const err = new Error('export timeout');
+                        err.code = 'export_timeout';
+                        finish(err);
+                    }, 10000);
                     wx.canvasToTempFilePath({
                         canvas: canvas,
                         x: 0,
                         y: 0,
-                        width: 960,
-                        height: 960,
-                        destWidth: 960,
-                        destHeight: 960,
+                        width: layout.width,
+                        height: layout.height,
+                        destWidth: layout.width,
+                        destHeight: layout.height,
                         fileType: 'png',
                         quality: 1,
-                        success: function (res) { resolve(res.tempFilePath); },
-                        fail: function (err) { reject(err || new Error('export failed')); },
+                        success: function (res) { finish(null, res.tempFilePath); },
+                        fail: function (err) {
+                            const e = err || new Error('export failed');
+                            if (!e.code) {
+                                e.code = 'export_failed';
+                            }
+                            finish(e);
+                        },
                     }, that);
                 });
             });
@@ -729,10 +987,32 @@ Page({
                 reject(new Error('album unsupported'));
                 return;
             }
+            let done = false;
+            let timer = null;
+            function finish(err) {
+                if (done) {
+                    return;
+                }
+                done = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                if (err) {
+                    reject(err);
+                } else {
+                    resolve();
+                }
+            }
+            timer = setTimeout(function () {
+                const err = new Error('album write timeout');
+                err.code = 'album_timeout';
+                finish(err);
+            }, 10000);
             wx.saveImageToPhotosAlbum({
                 filePath: filePath,
-                success: function () { resolve(); },
-                fail: function (err) { reject(err || new Error('save failed')); },
+                success: function () { finish(null); },
+                fail: function (err) { finish(err || new Error('save failed')); },
             });
         });
     },
@@ -741,39 +1021,49 @@ Page({
         if (this._saving || this.data.view !== 'share' || !this._shareModel) {
             return;
         }
+        const layout = this._shareLayout;
+        const filePath = this._sharePreviewPath;
+        if (!layout || !filePath || this._sharePreviewKey !== this._layoutKey(layout) || this.data.sharePreviewReady !== true) {
+            return; // 预览尚未生成或图片尚未解码成功（按钮显示「正在生成预览… / 正在加载预览…」）
+        }
         this._saving = true;
+        const token = ++this._saveToken;
         const that = this;
-        const model = this._shareModel;
-        const bg = this._themeBg;
         haptics.tap && haptics.tap();
-        this.setData({ saving: true, saveFeedback: '正在生成九宫格贺卡…', saveFeedbackError: false });
-        this._exportCard(model, bg).then(function (filePath) {
-            that._lastExportPath = filePath;
-            return that._saveToAlbum(filePath);
-        }).then(function () {
-            if (that._destroyed) {
+        this._lastExportPath = filePath;
+        this.setData({ saving: true, saveFeedback: '正在保存贺卡…', saveFeedbackError: false });
+        // 保存复用当前预览对应的 Canvas PNG；写入期间禁止切称号、次数开关、返回与回首页
+        this._saveToAlbum(filePath).then(function () {
+            if (that._destroyed || token !== that._saveToken) {
                 return;
             }
             that._saving = false;
             that.setData({
                 saving: false,
-                saveFeedback: '九宫格贺卡已保存到相册，可以发朋友圈或发给朋友啦。',
+                saveFeedback: '已保存到相册，可以发朋友圈或发给朋友啦。',
                 saveFeedbackError: false,
             });
         }).catch(function (err) {
-            if (that._destroyed) {
+            if (that._destroyed || token !== that._saveToken) {
                 return;
             }
             that._saving = false;
+            const code = err && err.code;
             const raw = String(err && (err.errMsg || err.message) || '');
             // errno 112：小程序隐私协议未声明相册（仅写入）权限，属于平台配置问题而非用户拒绝
             const scopeNotDeclared = !!(err && (Number(err.errno) === 112 || /privacy agreement/i.test(raw)));
             const denied = !scopeNotDeclared && /auth|authorize|permission|deny|refuse|privacy/i.test(raw);
+            let message = '贺卡保存失败，请再试一次。';
+            if (code === 'album_timeout') {
+                message = '相册写入结果未知，请先到相册确认后再试。';
+            } else if (denied) {
+                message = '没有相册权限，请在设置中允许后重试。';
+            } else if (scopeNotDeclared) {
+                message = '相册保存暂不可用，请稍后再试。';
+            }
             that.setData({
                 saving: false,
-                saveFeedback: denied
-                    ? '没有相册权限，请在设置中允许后重试。'
-                    : (scopeNotDeclared ? '相册保存暂不可用，请稍后再试。' : '贺卡保存失败，请再试一次。'),
+                saveFeedback: message,
                 saveFeedbackError: true,
             });
             if (denied) {
@@ -783,6 +1073,10 @@ Page({
                     confirmText: '去设置',
                     cancelText: '稍后',
                     success: function (res) {
+                        // 页面已卸载或新一轮保存已开始：丢弃迟到的弹窗回调
+                        if (that._destroyed || token !== that._saveToken) {
+                            return;
+                        }
                         if (res.confirm) {
                             wx.openSetting({});
                         }
@@ -790,24 +1084,5 @@ Page({
                 });
             }
         });
-    },
-
-    onShareAppMessage() {
-        if (this.data.view === 'share' && this._shareModel) {
-            const m = this._shareModel;
-            return {
-                title: m.title + '｜' + m.greeting + (m.countText ? '｜' + m.countText : ''),
-                path: '/pages/index/index',
-            };
-        }
-        return { title: '拉了么 · 羊年顺顺', path: '/pages/index/index' };
-    },
-
-    onShareTimeline() {
-        if (this.data.view === 'share' && this._shareModel) {
-            const m = this._shareModel;
-            return { title: m.title + '｜' + m.greeting + (m.countText ? '｜' + m.countText : '') };
-        }
-        return { title: '拉了么 · 羊年顺顺' };
     },
 });

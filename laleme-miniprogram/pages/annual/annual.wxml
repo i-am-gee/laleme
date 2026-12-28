@@ -1,74 +1,18 @@
 <template name="annualNineGrid">
-    <view class="annual-grid-card" aria-label="羊年九宫格分享卡">
-        <!-- 1 品牌 -->
-        <view class="annual-tile tile-brand">
-            <view class="tile-kicker tile-kicker-gold">{{copy.brandKicker}}</view>
-            <view class="tile-brand-name">{{copy.brandName}}</view>
-            <view class="tile-brand-sub">{{copy.brandSub1}}</view>
-            <view class="tile-brand-sub">{{copy.brandSub2}}</view>
-            <view class="tile-brand-bar"></view>
-        </view>
-        <!-- 2 年份与可选次数 -->
-        <view class="annual-tile tile-year">
-            <view class="tile-year-num">2026</view>
-            <view class="tile-year-cap">{{copy.yearLabel}}</view>
-            <view class="tile-count-pill" wx:if="{{card.countText}}">{{card.countText}}</view>
-            <view class="tile-dots" wx:else>
-                <view class="tile-dot dot-rust"></view>
-                <view class="tile-dot dot-gold"></view>
-                <view class="tile-dot dot-amber"></view>
+    <view class="annual-grid-card" aria-label="羊年顺顺盖章卡">
+        <block wx:if="{{src}}">
+            <image class="annual-grid-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" />
+        </block>
+        <block wx:elif="{{error}}">
+            <view class="annual-grid-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview">
+                <text class="annual-grid-placeholder-text">{{error}}</text>
             </view>
-            <view class="tile-year-foot">{{copy.yearFoot}}</view>
-        </view>
-        <!-- 3 羊角便便 -->
-        <view class="annual-tile tile-mascot">
-            <view class="tile-mascot-disc"></view>
-            <image class="tile-mascot-img" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
-            <view class="tile-mascot-cap">羊年顺顺</view>
-        </view>
-        <!-- 4 称号 -->
-        <view class="annual-tile tile-title" style="background: {{accent}};">
-            <view class="tile-kicker tile-kicker-light">{{copy.titleKicker}}</view>
-            <view class="tile-title-text">{{card.title}}</view>
-            <view class="tile-title-bar"></view>
-            <view class="tile-title-foot">{{copy.titleFoot}}</view>
-        </view>
-        <!-- 5 短句 -->
-        <view class="annual-tile tile-line">
-            <view class="tile-quote">“</view>
-            <view class="tile-line-text">
-                <view class="tile-line-row" wx:for="{{lineLines}}" wx:key="*this">{{item}}</view>
+        </block>
+        <block wx:else>
+            <view class="annual-grid-placeholder">
+                <text class="annual-grid-placeholder-text">正在生成盖章卡…</text>
             </view>
-            <view class="tile-line-sign">{{copy.lineSign}}</view>
-        </view>
-        <!-- 6 祝福 -->
-        <view class="annual-tile tile-greet">
-            <view class="tile-kicker tile-kicker-brown">{{copy.greetKicker}}</view>
-            <view class="tile-greet-text">
-                <view class="tile-greet-row" wx:for="{{greetLines}}" wx:key="*this">{{item}}</view>
-            </view>
-            <view class="tile-greet-foot">{{copy.greetFoot}}</view>
-        </view>
-        <!-- 7 利益点 -->
-        <view class="annual-tile tile-benefit">
-            <view class="tile-benefit-kicker">{{copy.benefitKicker}}</view>
-            <view class="tile-benefit-main">{{copy.benefitMain}}</view>
-            <view class="tile-benefit-sub">{{copy.benefitSub}}</view>
-            <view class="tile-benefit-bar"></view>
-        </view>
-        <!-- 8 互动钩子 -->
-        <view class="annual-tile tile-hook">
-            <view class="tile-kicker tile-kicker-brown">{{copy.questionKicker}}</view>
-            <view class="tile-hook-main">{{card.question}}</view>
-            <view class="tile-hook-sub">{{copy.questionSub1}}</view>
-            <view class="tile-hook-sub">{{copy.questionSub2}}</view>
-        </view>
-        <!-- 9 小程序码 -->
-        <view class="annual-tile tile-qr">
-            <view class="tile-qr-caption">{{copy.qrCaption}}</view>
-            <image class="tile-qr-img" src="/assets/annual/miniprogram-code.png" mode="aspectFit" />
-            <view class="tile-qr-sub">{{copy.qrSub}}</view>
-        </view>
+        </block>
     </view>
 </template>
 
@@ -255,7 +199,7 @@
 
             <!-- 第 4 屏：称号揭晓 -->
             <block wx:if="{{stage === 3}}">
-                <template is="annualNineGrid" data="{{card: reportCard, accent: cardBg, lineLines: reportLineLines, greetLines: reportGreetLines, copy: shareCopy}}" />
+                <template is="annualNineGrid" data="{{src: reportPreview, error: reportPreviewError, slot: 'report'}}" />
                 <view class="annual-chips" aria-label="可选称号">
                     <view class="annual-chip" wx:for="{{themeOptions}}" wx:key="key">{{item.title}}</view>
                 </view>
@@ -271,9 +215,9 @@
             <view class="annual-share-head">
                 <view class="annual-overline">好友视角</view>
                 <view class="annual-h2">预览分享卡</view>
-                <view class="annual-intro">选一只羊，保存成九宫格贺卡，发朋友圈更有趣。</view>
+                <view class="annual-intro">选一只羊，保存成九宫格盖章卡，发朋友圈晒晒你的称号。</view>
             </view>
-            <template is="annualNineGrid" data="{{card: shareModel, accent: cardBg, lineLines: shareLineLines, greetLines: shareGreetLines, copy: shareCopy}}" />
+            <template is="annualNineGrid" data="{{src: sharePreview, error: sharePreviewError, slot: 'share'}}" />
             <view class="annual-choices">
                 <view class="annual-choices-legend">选择一个称号</view>
                 <view class="annual-choice-row">
@@ -281,11 +225,11 @@
                 </view>
             </view>
             <view class="annual-switch-row" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}">
-                <text class="annual-switch-label">在卡片显示年度记录次数</text>
+                <text class="annual-switch-label">在贺卡上显示我的年度记录次数</text>
                 <view class="annual-switch {{includeCount ? 'on' : ''}}"><view class="annual-switch-knob"></view></view>
             </view>
             <view class="annual-actions annual-actions-report">
-                <button class="annual-btn annual-btn-primary {{saving ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : '保存九宫格贺卡'}}</button>
+                <button class="annual-btn annual-btn-primary {{saving || !sharePreviewReady ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : (sharePreviewError ? '请先重试预览' : (sharePreviewReady ? '保存九宫格贺卡' : (sharePreview ? '正在加载预览…' : '正在生成预览…')))}}</button>
                 <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
                 <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
             </view>
