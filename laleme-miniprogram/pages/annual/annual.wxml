@@ -243,6 +243,7 @@
             </view>
             <view class="annual-actions annual-actions-report">
                 <button class="annual-btn annual-btn-primary {{saving ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : '保存拜年贺卡'}}</button>
+                <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
                 <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
             </view>
         </view>

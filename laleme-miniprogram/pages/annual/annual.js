@@ -123,11 +123,14 @@ Page({
 
     goHome() {
         this._cancelGeneration();
-        const pages = getCurrentPages();
-        if (pages && pages.length > 1) {
-            wx.navigateBack({ delta: 1 });
-        } else {
+        // 统一回到普通首页链路（Tab 页）：不依赖上一页来源；switchTab 会关闭年报页并恢复底栏
+        const fallback = function () {
             wx.reLaunch({ url: '/pages/index/index' });
+        };
+        if (typeof wx.switchTab === 'function') {
+            wx.switchTab({ url: '/pages/index/index', fail: fallback });
+        } else {
+            fallback();
         }
     },
 
