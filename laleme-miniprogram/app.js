@@ -6,7 +6,6 @@ const store = createRecordStore();
 App({
     globalData: {
         appName: '拉了么',
-        privacyResolve: null,
         // 首页日历点击某天后，把目标日期交给历史页锚定（switchTab 无法带参数）
         historyTargetDay: '',
         // 计时浮条被点击后，让首页把记录抽屉弹出来
@@ -16,19 +15,11 @@ App({
     },
 
     onLaunch() {
-        // 注册微信官方隐私授权监听：当使用到隐私接口时，弹出同意弹窗
+        // 注册微信官方隐私授权监听：哪一页触发隐私接口，就在哪一页就地弹窗应答
+        // （请求调度、只结算一次、离开页面自动收尾见 utils/privacy-auth.js）
         if (wx.onNeedPrivacyAuthorization) {
-            const that = this;
             wx.onNeedPrivacyAuthorization(function (resolve) {
-                that.globalData.privacyResolve = resolve;
-                const pages = getCurrentPages();
-                const current = pages[pages.length - 1];
-                if (current && typeof current.showPrivacyPopup === 'function') {
-                    current.showPrivacyPopup();
-                } else {
-                    // 不在首页时先暂存，返回首页后由 onShow 触发
-                    wx.setStorageSync('laleme_privacy_pending', Date.now());
-                }
+                require('./utils/privacy-auth.js').onNeed(resolve);
             });
         }
         // 旧版本曾让一起蹲借用普通计时存储：起点与已存蹲会话一致时只清掉这个旧挂钩，
@@ -91,7 +82,8 @@ App({
         }
         const cloud = require('./utils/cloud.js');
         const cfg = cloud.readConfig();
-        if (!cfg.enabled) {
+        // 只有用户在「我的」里明确开启云同步（choice === 'on'）才自动同步；默认本机模式
+        if (!cloud.isSyncOn(cfg)) {
             return;
         }
         // 没同意隐私指引之前一律不上传，这是隐私承诺的底线
@@ -106,7 +98,7 @@ App({
         this._lastSyncAt = now;
 
         const sync = require('./utils/sync.js');
-        // 默认开启的代价：首次启动还没有令牌。先静默换一次，再同步。
+        // 首次开启后还没有令牌时先静默换一次再同步
         const run = cfg.token
             ? sync.syncNow()
             : cloud.ensureToken().then(function () {

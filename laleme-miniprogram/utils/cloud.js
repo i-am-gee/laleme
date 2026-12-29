@@ -5,9 +5,10 @@
 const CFG_KEY = 'laleme_cloud';
 
 const DEFAULTS = {
-    // 默认开启：小程序已经不只在本地，云端是「换手机还能回来」的前提。
-    // 用户仍可在「我的」里单独关闭，关闭后一条都不上传。
-    enabled: true,
+    // 默认本机模式：新用户只有明确在「我的」里确认开启后才会登录与同步。
+    // choice 是用户选择的唯一真源：'' 未选择 / 'on' 已开启 / 'off' 已关闭 / 'suspended' 旧版有同步历史待确认。
+    enabled: false,
+    choice: '',
     mode: 'http',           // http（自建服务器）| container（微信云托管）
     env: '',                // 云托管环境 ID
     service: 'laleme-server',
@@ -24,9 +25,33 @@ const DEFAULTS = {
 // 否则升级后仍然打 IP，域名校验与证书都用不上。
 const LEGACY_HOSTS = ['http://<SERVER_IP>', 'http://127.0.0.1:3100'];
 
+// 从存储原始对象推导出生效选择（纯函数，便于测试）：
+//   新格式带 choice → 直接采信 choice（enabled 由 choice 决定，防旧字段残留造成静默同步）
+//   旧格式无 choice：明确关过（enabled === false）→ 'off'；
+//                    有同步历史（token / lastSync）但无法确认主动开启 → 'suspended'（暂停自动同步，保留恢复入口）；
+//                    其余（新用户 / 从未同步过的旧默认）→ ''（未选择，本机模式）
+function normalizeChoice(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    if (r.choice === 'on' || r.choice === 'off' || r.choice === 'suspended') {
+        return r.choice;
+    }
+    if (r.choice === '') {
+        return '';
+    }
+    if (r.enabled === false) {
+        return 'off';
+    }
+    if (r.token || (Number(r.lastSync) || 0) > 0) {
+        return 'suspended';
+    }
+    return '';
+}
+
 function readConfig() {
     const raw = wx.getStorageSync(CFG_KEY);
     const cfg = Object.assign({}, DEFAULTS, raw && typeof raw === 'object' ? raw : {});
+    cfg.choice = normalizeChoice(raw);
+    cfg.enabled = cfg.choice === 'on';
     if (cfg.baseUrl && LEGACY_HOSTS.some(function (h) { return cfg.baseUrl.indexOf(h) === 0; })) {
         cfg.baseUrl = DEFAULTS.baseUrl;
         cfg.mode = DEFAULTS.mode;
@@ -43,6 +68,47 @@ function writeConfig(patch) {
     const next = Object.assign(readConfig(), patch || {});
     wx.setStorageSync(CFG_KEY, next);
     return next;
+}
+
+// 统一资格判断：所有自动同步、静默登录、PK 依赖都以「用户明确开启」为前提
+function isSyncOn(cfg) {
+    const c = cfg || readConfig();
+    return !!(c && c.enabled === true && c.choice === 'on');
+}
+
+// 云同步当前状态（供「我的」「数据」「PK 榜」等页面统一展示）
+//   'on' 已开启 | 'off' 已关闭 | 'closing' 关闭待确认（有持久清理任务） | 'suspended' 旧版有历史待用户确认 | 'unset' 未选择
+function syncState() {
+    const cfg = readConfig();
+    let pending = false;
+    let kind = '';
+    try {
+        const squat = require('./squat.js');
+        pending = !!squat.hasPendingCleanup();
+        kind = pending && typeof squat.pendingCleanupKind === 'function' ? squat.pendingCleanupKind() : '';
+    } catch (e) {
+        pending = false;
+        kind = '';
+    }
+    let state;
+    if (cfg.choice === 'on') {
+        // 关闭云同步/删除云端数据尚未得到确认：仍在同步配置下，但对外按关闭待确认展示
+        state = (pending && (kind === 'cloud_off' || kind === 'purge')) ? 'closing' : 'on';
+    } else if (cfg.choice === 'suspended') {
+        state = 'suspended';
+    } else if (cfg.choice === 'off') {
+        state = pending ? 'closing' : 'off';
+    } else {
+        state = 'unset';
+    }
+    return {
+        state: state,
+        enabled: state === 'on',
+        pendingCleanup: pending,
+        cleanupKind: kind,
+        hasCloudData: !!(cfg.token || (Number(cfg.lastSync) || 0) > 0),
+        lastSync: Number(cfg.lastSync) || 0,
+    };
 }
 
 let inited = false;
@@ -283,6 +349,9 @@ function updateProfile(patch) {
 }
 
 module.exports = {
+    normalizeChoice: normalizeChoice,
+    isSyncOn: isSyncOn,
+    syncState: syncState,
     absoluteUrl: absoluteUrl,
     updateProfile: updateProfile,
     login: login,

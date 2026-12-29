@@ -3,7 +3,7 @@
 > 这份文档是给**后续接手的 AI 或开发者**看的。
 > 目标：读完这一份，不需要翻历史对话，就能安全地继续改这个项目。
 >
-> 最后更新：2026-12-29 · 对应版本 v1.26.0
+> 最后更新：2026-12-30 · 对应版本 v1.27.0
 
 ---
 
@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.16.0**（必填校验 + 历史图形化） |
-| 包体 | 上传 1325235B ≈ 1.26MB（体验版 1.26.0） |
+| 当前版本 | **1.27.0**（Codex 整体审查 R01–R13 整改） |
+| 包体 | 待上传后回填（v1.26.0 体验版 1325235B ≈ 1.26MB；新增约 80KB） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -89,7 +89,7 @@ print([ (x,y) for y in range(700,850) for x in range(200,260) if px[x,y][0] > 20
 ```
 laleme-miniprogram/
 ├── app.wxss                 设计系统：全部 CSS 变量在这里，改颜色/字号/间距只改这一处
-├── app.js                   隐私授权应答（onNeedPrivacyAuthorization）
+├── app.js                   全局注册 wx.onNeedPrivacyAuthorization → utils/privacy-auth.js 调度
 ├── app.json                 9 个页面 + custom tabBar + __usePrivacyCheck__
 ├── pages/
 │   ├── index/               首页：Large Title / 大圆按钮 / 统计卡 / 六行日历 / 分享入口 / 庆祝动画
@@ -106,15 +106,23 @@ laleme-miniprogram/
 │   ├── roll-number/         拉霸滚动数字（逐位竖排）
 │   ├── challenge-btn/       分享入口：首页与统计页共用，见下方「分享状态机」
 │   └── timer-bar/           计时浮条：任意 Tab 页贴在 tabBar 上方，点击回首页继续记录
-├── custom-tab-bar/          自定义底部导航（原生 tabBar 加不了震动反馈）
-├── assets/                  tabbar(4×2) / badges(4×2) / actions(5) / bristol(7 形状 + 3 感受)
+├── custom-tab-bar/          自定义底部导航（原生 tabBar 加不了震动反馈；dim 时不可点、switchTab 成功后才选中）
+├── templates/privacy-popup.wxml  共用隐私授权弹窗模板（数据页 / 年报页 / 首页 / 我的）
+├── styles/privacy-popup.wxss     共用隐私弹窗样式（各页 @import）
+├── assets/                  tabbar(4×2) / badges(4×2) / actions(5) / bristol(7 形状 + 3 感受) / share/cover-5x4.png 通用分享图
 └── utils/
     ├── constants.js         布里斯托 7 型、徽章定义、月历口径、分享文案、隐私文本
     ├── record-store.js      存储层：list/create/update/remove，统一返回 {data, error}
     ├── share.js             分享信息 + 5:4 海报绘制 + **分享计数/称号/金色开关**
     ├── timer.js             **全局计时**：以开始时间戳为准，跨页面/切后台都不中断
     ├── rank.js              **段位制度**：连续天数 × 质量门槛晋级，断签退级
-    ├── csv.js               CSV 导出解析（含末尾 # 附属状态行）
+    ├── csv.js               CSV 导出解析（含末尾 # 附属状态行；parseCsv 返回 {rows, meta, invalidCount}，严格日期/时长校验）
+    ├── cloud.js             云端配置与状态机：choice ''/on/off/suspended、isSyncOn()、syncState() 五态、normalizeChoice()
+    ├── sync.js              同步引擎：epoch 作废在途、markLocalCleared()、enable() 解除清空封锁、syncNow() 资格检查
+    ├── privacy-auth.js      wx.onNeedPrivacyAuthorization 单待办调度（就地弹窗/只结算一次/dropPage）
+    ├── privacy-popup.js     共用隐私弹窗 data + methods + PRIVACY_SUMMARY
+    ├── date-range.js        本地自然日范围 [start,end)（rangeFromStrings/lastNDays/inRange，供段位页）
+    ├── squat.js             一起蹲/好运签/PK 清理任务（pendingCleanupKind、retryPendingCleanup 等）
     ├── pk/                  **好友 PK 数据层**，见下方「PK 模块」
     │   ├── api.js           门面：周期口径 + 适配器切换（setAdapter）
     │   ├── local-api.js     本地实现：无服务端时的适配器，契约与云端一致
@@ -137,8 +145,10 @@ laleme-miniprogram/
 | `laleme_share_count` | 已拉起分享次数 | `share.js` |
 | `laleme_share_badge` | 是否已解锁「黄金大屎官」（=1） | `share.js` |
 | `laleme_gold_off` | 用户是否主动切回普通外观（=1） | `share.js` |
-| `laleme_privacy_agreed` | 隐私授权已同意 | `app.js` |
-| `laleme_privacy_pending` | 待处理的隐私请求 | `app.js` |
+| `laleme_privacy_agreed` | 隐私授权已同意 | `privacy-popup.js` / 首页 |
+| `laleme_cloud` | 云配置：`choice`（'' 未选择 / 'on' 已开启 / 'off' 已关闭 / 'suspended' 旧版有历史待确认）、`enabled`（由 choice 推导）、token、游标、lastSync | `cloud.js` / `sync.js` |
+| `laleme_local_cleared` | 本机清空后到再次明确开启云同步前的同步封锁标记 | `sync.js::markLocalCleared`（`enable()` 清除） |
+| `laleme_squat_pending_task` | 持久清理任务 `{id, kind:'leave'|'cloud_off'|'purge', stage:'server'|'local'}` | `squat.js`（`pendingCleanupKind()` 供页面展示） |
 | `laleme_celebrate_flag` | 打卡后待播放的庆祝（时间戳） | `record-form` 写入、首页消费 |
 | `laleme_badge_flag` | 称号达成后待播放的庆祝（时间戳） | `share.js` 写入、首页消费 |
 | `laleme_thanks_flag` | 分享后待播放的致谢（时间戳） | `share.js` 写入、首页消费 |
@@ -166,6 +176,16 @@ count >= 3  →  badge=1, gold=1  →  金色按钮 + 日历便便镀金 + 「�
 ```
 
 备份导出时，分享状态以 `# 分享次数,N` / `# 大屎官,1` 两行附在 CSV 末尾；导入按合并语义取较大值，不会降级。
+
+**云同步（v1.27.0 起默认本机模式）**：
+
+- 新用户默认只存本机（`choice:''`, `enabled:false`），不在后台登录/上传；必须在「我的」点开关并确认后 `sync.enable()` 才写入 `choice:'on'`、登录并同步。
+- 旧存储迁移：`normalizeChoice()` 看到明确 `enabled:false` → `off`；有 `token`/`lastSync` 历史但无 `choice` → `suspended`（`isSyncOn=false`，暂停自动同步，「我的」显示「此前已开启过云同步，点开关确认是否继续」，确认后弹「继续使用云同步」并合并）；旧默认 `enabled:true` 无历史 → 未选择。
+- `sync.syncNow()` 三道闸：清理任务挂起 → `not_enabled` → `local_cleared`（且不消耗 pendingWrite、不发请求）。`markLocalCleared()` 持久化封锁并 `invalidate()` 递增 epoch；`pushAll/pullAll` 以 `(gen, epoch)` 复核，迟到回包不写记录/不落游标/不更新 lastSync。
+- 本机「清空全部数据」= `markLocalCleared()` → 云 choice 置 off → `timer.stop()` → `removeAll()` → 清分享/段位/草稿；**不向云端发删除**；再次明确开启（`enable()` 删除封锁标记、作废旧轮次后新开一轮）才会合并旧云备份；云端删除仍走「删除云端数据」持久清理任务。
+- 页面状态由 `cloud.syncState()` 统一：`unset/on/off/closing（choice off 且有任务，或 choice on 且任务为 cloud_off/purge）/suspended`；「我的」「数据」「PK 榜」均有待确认清理展示与重试入口。
+
+**隐私授权调度（v1.27.0 起）**：`app.js` 只调用 `privacy-auth.onNeed(resolve)`。单待办，新请求顶掉旧请求（旧请求以 disagree 结算）；取当前页，若 `typeof page.showPrivacyPopup === 'function'` 就地弹窗，否则立即 disagree。`agree(page)/disagree(page)` 校验 `pending.page === page` 且只结算一次。`privacy-popup.js` 提供共用 `PRIVACY_SUMMARY`（4 条，含本机存储/云同步仅在主动开启后上传、剪贴板仅导入/相册仅保存海报、分享、全文），页面混入 `methods` 并引入 `templates/privacy-popup.wxml` + `styles/privacy-popup.wxss`；数据页、年报页、首页、我的页均已接入；页面 `onUnload` 调 `privacyPopup.onPageUnload(this)` 做 `dropPage`。年报页相册 10 秒计时从真正调用写入开始，等待隐私授权时暂停、同意/拒绝后恢复剩余时长。
 
 **PK 模块（v1.9.0 新增）**
 
@@ -318,7 +338,8 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
-- [ ] 后台提审 1.25.5（体验版已上传 2026-12-29 20:48，1316117B）
+- [ ] 后台提审 1.27.0（体验版已上传，见版本历史/工作记录）
+- [ ] 1.27.0 审查整改证据与逐项说明见 `docs/audit-1.27/README.md`
 - [ ] `assets/actions/share.png` 已无人引用，可清理（省几 KB）
 - [ ] 首页纵向已满，若要继续加功能，建议先做一次信息架构减法
 
@@ -339,6 +360,7 @@ wechatide -c ide auto_preview --project $P
 | 1.23.3 | 段位改为按全部记录确定性重算（跨设备一致）；后台同步拉取到新数据后通知当前页面刷新；打卡/编辑/删除/导入后立即补推云端，打开 PK 榜前先完成同步，修复「打卡后 PK 榜仍显示今天还未打卡」 |
 | 1.24.0 | PK 榜移除顺气池（一起蹲/隐身/收工/小结界面），行尾「签」保留并显示每人近 7 天收到数量角标（送签后即时 +1，未读红色/已读灰色），点自己的签看收件箱明细（单收起入口、显式已读、回赠）；榜单首屏不再等待全量同步并后台补同步；新增好运签开屏动画（平面风图标背景水印、每日首次弹出），取消圣诞弹屏 |
 | 1.24.1 | 优化运行速度，改善体验（体验版发布说明） |
+| 1.27.0 | Codex 整体审查 R01–R13 整改：云同步默认本机模式（choice 四态/五态状态机、旧版有历史转 suspended 待确认、本机清空持久封锁与 epoch 作废在途、关闭待确认在 PK/我的/数据页统一展示与重试）；微信隐私授权在触发页就地应答（共用 privacy-auth/privacy-popup + 模板样式，数据/年报/首页/我的接入，相册计时可暂停）；年报只读 2026 投影与已结算段位快照（移除公开铭牌实时连签天数，同意/分享文案披露段位公开）；CSV 严格日期/时长校验 + 补 AUX_KEYS + 全字段签名去重 + mergeMany 原子合并 + 连点锁 + 结果分列；统计自然日范围 `date-range.js`（同日 1 天、近 7 天按自然日、反转交换）；5:4 分享键 v6 含逐格日历 + 在途合并 + 固定通用图回退；首页年报入口收进标题行胶囊（零纵向占位）；年报主按钮随状态切换重试/保存 + 禁用锁定 + 文件失效回预览重试；收件箱成功空响应清错误；底栏 dim 不可点/成功后才选中/ARIA 语义；海报文字限宽缩字与像素接口失败统一降级配色；新增 `tests/audit-fixes.test.js`（19 项双时区）与 `docs/audit-1.27/` 证据 |
 | 1.26.0 | 年报分享从「九宫格盖章卡」改为「羊年顺顺 · 朋友圈海报」（1080×1440）：保留基准海报版式（深枣红点阵底/品牌栏/宋体大标题/光圈四角星/米纸卡片+小程序码），光圈便便按用户当前段位换色（8 档色值与段位图标一致）并叠加对应段位装饰，新增段位铭牌显式对应；`utils/annual-poster.js` + `annual-poster-draw.js`，运行时 `getImageData/putImageData` 重着色不新增图片资源；分享页与第 4 屏文案改为海报 |
 | 1.25.5 | 接入羊年顺顺年报（2026）：首页入口按 12-30 前有效记录显隐，授权后才读本机记录生成四屏年报（月历只展示上线后 11–12 月，不再铺整年）；Codex 设计的「我的顺顺盖章卡」单张九宫格分享图（称号居中、三维利益点/扫码转化，布局对象统一 Canvas 渲染，预览与保存复用同一张 960×960 PNG，次数默认关闭可开关）；5:4 通用海报保持 v5 九宫格 |
 | 1.25.4 | PK 榜与服务器交互提速：新增 `GET /api/pk/view`（首屏一次返回成员资格 + 榜单 + 好运签角标/额度）与 `GET /api/pk/cheers/status`（轻量轮询，只查角标/额度/未读 + 成员集合），旧 `/api/pk/board`、`/api/pk/squat/state` 完全兼容；`friends.js` 接入新接口并在 404/未知结构时按服务端会话自动降级旧接口，加入/退榜/清理/登录失效统一按代次作废旧回包；`profilesOf` 改 SQL 日聚合（`recordsDailyAgg` + `summarizeDaily`），新增 `records(openid,deleted,ts)`、`pk_cheers(receiver_openid,created_at)` 索引；`boardSnapshot`/`cheersState` 单次读有效成员快照；`pkJoinWithLimit` 容量判断与写入在 DB 层串行（MySQL `mysqlNamedTx` 命名锁覆盖 COMMIT/ROLLBACK 后释放）；轮询节奏 20s/8s/30s、提醒额度 60s 缓存、同步完成通知替代 PK 页独立全量同步 |
@@ -410,11 +432,11 @@ wechatide -c ide auto_preview --project $P
 - 首页入口：`pages/index/index.wxml` 的 `.annual-entry`（主打卡区上方、标题状态行与提示横幅之后）。`index.js` 的 `refresh()` 用 `annualReport.hasEligibleRecord(records)` 只扫描已有记录 `timestamp` 是否存在 [2026-01-01 00:00, 2026-12-31 00:00) 本地时间；命中即提前返回。首次载入/读取失败隐藏且不占位（`annualEntry` 默认 false），onShow/保存/同步落地后沿用现有 `refresh()` 重算。样式为米金卡渐变 `#f8e4c8 → #f9d6ac` + 羊角便便（复用 `assets/goat-new-year/poop-horns-home.png`），不依赖主题窗口。
 - 年报页 `pages/annual/annual`（`navigationStyle:custom`，`app.json` 已注册）：状态机 consent → loading → report(stage 0..3) → share，另有 declined/empty/error。**onLoad/onShow 不读记录**；只有点「同意并生成」（`onAgree`）后经 240ms 定时器才 `store.list()`，`_genToken` + `_generating` 防重复/离开丢弃；`onRetry` 仅用于已授权后的读失败重试。暂不生成/返回/离开不触发读取与汇总。统计窗口是完整 2026 自然年 [2026-01-01, 2027-01-01)，含 12 月 31 日；按本地自然日去重计有记录天数、连续天数按相邻日历日、时段 00-05/06-11/12-17/18-23、并列取稳定先出现者。空记录显示 empty 可回首页。**月历只展示上线后日期**：小程序 2026 年 11 月上线，`annual-report.js` 的 `LAUNCH_MONTH=10`（0 基）/`CALENDAR_START_MONTH=11`，`monthCalendar` 只生成 11、12 月，`report.months` 固定 2 项；页面 `.annual-months` 改 2 列大格（`.annual-days` 252rpx、`.annual-day` 24rpx），文案改为「上线以来记录」「上线以来 X% 的记录…」「上线以来最长连续记录」「仅展示上线后的 11–12 月」。
 - 分享卡末页提供「回到首页」按钮（`goHome` 统一 `wx.switchTab('/pages/index/index')` 回 Tab 首页，失败回退 reLaunch，不依赖上一页来源）；顶部返回仍按 分享卡→第 4 屏→…→首页 逐级返回。
-- 分享海报「羊年顺顺 · 朋友圈海报」（v1.26.0 起，1080×1440 3:4，取代 v1.25.5 的 960×960 九宫格盖章卡）：版式以设计基准海报为蓝本——深枣红点阵底+22px 细边框 → 品牌栏（奶油圆角块+`assets/brand/app-mark.png`、`拉了么 · 羊年顺顺`、`2026 打卡年报`、分隔线）→ 眉题`我的羊年称号` → 宋体大标题（136/900，带投影）→ 副标题（主题宣言 line）→ 光圈（内柔光+三层环带+细线环+48 点虚线环）与四颗四角星 → **段位便便** → 段位铭牌 → `愿你新年，事事顺顺！` → 米纸卡片（`你是哪只顺顺羊？`/`来「拉了么」记下每一次。`/分隔线/`微信长按识别 →`/白底块+222×222 官方小程序码）。纯布局模块 `utils/annual-poster.js` 的 `buildPosterLayout(publicModel, themeKey, rankInput)` 输出 `{version:2,width:1080,height:1440,previewWidthRpx:686,previewHeightRpx:915,themeKey,rankKey,rank,texts,stars,halo,frame,divider,card,logo,qr,badgeBox,ctaArrow,mascot,images}`；`rankInput={level,days}` 来自年报生成时 `rankFromRecords(records)=rank.sync(records)`（level -1..6、days 连续天数），只用于海报不落库；`texts` 10 条固定文案基线坐标（含 badge；开启次数时追加 count，`y=1036`），`buildShareModel` 仍是唯一公开数据入口。**段位 ↔ 颜色一一对应**：`RANK_TIERS` 8 档（none/bronze/silver/gold/platinum/diamond/star/king）的 top/bottom/ink 与 `gen-rank-icons.py` 的 PALETTE、`utils/rank.js` TIERS 完全一致（`#D8C4AC/#9E7C5E/#7A5C44`、`#CE9E76/#805434/#70472B`、`#E9EDF0/#969CA3/#858B92`、`#F6D68C/#AC7928/#9B6C21`、`#F2F7F8/#9EACB2/#8D9BA2`、`#DFF4FD/#7CB4D0/#6CA3BE`、`#D7C4F6/#8568C2/#765AB0`、`#FAE2A8/#BA8528/#A5741F`）；`buildRankInfo(level,days)` 生成段位铭牌文案（未定级`段位 · 未定级 · 记满 3 天晋级青铜`；已定级`段位 · {name} · 连续 {days} 天`，days=0 省略天数）；便便装饰 `mascot.decor` 与段位图标一一对应（青铜底座环、白银环+镜面弧、黄金三颗四角星、铂金双环+亮冠弧、钻石切面棱线+双闪光、星耀星轨环+两颗五角星、王者皇冠+宝石+光点+金环，未定级无装饰），坐标为海报坐标原语（ellipse/arc/line/sparkle/star5/poly）。`utils/annual-poster-draw.js` 的 `drawPoster(ctx,layout,images)` 只按布局绘制：背景渐变/左右压暗/点阵/边框/光圈/星星/品牌栏/标题/便便/铭牌/祝福/卡片/码；便便先在离屏画布画出并投暖色影，再用 `getImageData/putImageData` 按色相(14–27°)+饱和度(>0.22)筛出棕色主体，按 `t=0.84-0.76*yfrac+0.18*(lum_norm-0.5)`（lum 归一化常数 `0.35686/0.44706`，bodyY 488.8–807.4）映射到段位 top→bottom 竖向渐变，金羊角与奶白描边保留，随后画表情与装饰（不新增任何段位图片资源）。
+- 分享海报「羊年顺顺 · 朋友圈海报」（v1.26.0 起，1080×1440 3:4，取代 v1.25.5 的 960×960 九宫格盖章卡）：版式以设计基准海报为蓝本——深枣红点阵底+22px 细边框 → 品牌栏（奶油圆角块+`assets/brand/app-mark.png`、`拉了么 · 羊年顺顺`、`2026 打卡年报`、分隔线）→ 眉题`我的羊年称号` → 宋体大标题（136/900，带投影）→ 副标题（主题宣言 line）→ 光圈（内柔光+三层环带+细线环+48 点虚线环）与四颗四角星 → **段位便便** → 段位铭牌 → `愿你新年，事事顺顺！` → 米纸卡片（`你是哪只顺顺羊？`/`来「拉了么」记下每一次。`/分隔线/`微信长按识别 →`/白底块+222×222 官方小程序码）。纯布局模块 `utils/annual-poster.js` 的 `buildPosterLayout(publicModel, themeKey)` 输出 `{version:2,width:1080,height:1440,previewWidthRpx:686,previewHeightRpx:915,themeKey,rankKey,rank,texts,stars,halo,frame,divider,card,logo,qr,badgeBox,ctaArrow,mascot,images}`；v1.27.0 起段位只从 `publicModel.rankKey` 读取（旧第三参忽略），来源为 `rank.settledTier()` 只读快照（不重放、不写 storage），布局另带 `fallbackTier`（`getImageData/putImageData` 失败时统一降级色）；`texts` 10 条固定文案基线坐标（铭牌只含段位名，不再含实时连续天数）（含 badge；开启次数时追加 count，`y=1036`），`buildShareModel` 仍是唯一公开数据入口。**段位 ↔ 颜色一一对应**：`RANK_TIERS` 8 档（none/bronze/silver/gold/platinum/diamond/star/king）的 top/bottom/ink 与 `gen-rank-icons.py` 的 PALETTE、`utils/rank.js` TIERS 完全一致（`#D8C4AC/#9E7C5E/#7A5C44`、`#CE9E76/#805434/#70472B`、`#E9EDF0/#969CA3/#858B92`、`#F6D68C/#AC7928/#9B6C21`、`#F2F7F8/#9EACB2/#8D9BA2`、`#DFF4FD/#7CB4D0/#6CA3BE`、`#D7C4F6/#8568C2/#765AB0`、`#FAE2A8/#BA8528/#A5741F`）；`buildRankInfo(rankKey)` 生成段位铭牌文案（未定级`段位 · 未定级 · 记满 3 天晋级青铜`；已定级`段位 · {name}`）；便便装饰 `mascot.decor` 与段位图标一一对应（青铜底座环、白银环+镜面弧、黄金三颗四角星、铂金双环+亮冠弧、钻石切面棱线+双闪光、星耀星轨环+两颗五角星、王者皇冠+宝石+光点+金环，未定级无装饰），坐标为海报坐标原语（ellipse/arc/line/sparkle/star5/poly）。`utils/annual-poster-draw.js` 的 `drawPoster(ctx,layout,images)` 只按布局绘制：背景渐变/左右压暗/点阵/边框/光圈/星星/品牌栏/标题/便便/铭牌/祝福/卡片/码；便便先在离屏画布画出并投暖色影，再用 `getImageData/putImageData` 按色相(14–27°)+饱和度(>0.22)筛出棕色主体，按 `t=0.84-0.76*yfrac+0.18*(lum_norm-0.5)`（lum 归一化常数 `0.35686/0.44706`，bodyY 488.8–807.4）映射到段位 top→bottom 竖向渐变，金羊角与奶白描边保留，随后画表情与装饰（不新增任何段位图片资源）。
 - 预览/导出同源：`annualPoster` 模板只显示 `<image class="annual-poster-img" src="{{src}}" mode="aspectFit" data-slot data-src bindload="onPreviewImageLoad" binderror="onPreviewImageError" />`（`reportPreview`/`sharePreview`，`slot` 为 report/share）；`wx:elif="{{error}}"` 显示可点击重试的占位（`onRetryPreview`），`wx:else` 显示不可点的「正在生成海报…」。`PreviewReady` 仅在 `<image bindload>` 且 `dataset.src === data[slot+'Preview']` 时置 true；`_applyPreview` 写入路径后启动 4s 加载守卫 `_armPreviewLoadTimer(slot, src)`，若 `bindload/binderror` 都未回传或解码失败，`_failPreview(slot, src, message)` 删除匹配 `_previewCache[key]`、清 `_sharePreviewKey/_sharePreviewPath`、递增槽位 token、置 `PreviewReady=false` 与「海报预览加载失败，请点击重试。」/「海报预览加载超时，请点击重试。」并清空路径；`_renderPreview` 对同一已显示/加载中的布局 key 提前返回；`onRetryPreview(e)` 只接受当前槽位且处于失败态时清缓存重绘；保存按钮在失败态显示「请先重试预览」且禁用。`_layoutKey(layout)` = `'v'+version+'|'+themeKey+'|'+rankKey+'|' + 文案节点 key=value…`，命中 `_previewCache` 或复用 `_previewPending[key]` 合并同布局在途请求；`_renderCard(layout, key)` 经 `_exportQueue` 串行并按 `_previewWanted` 跳过过期任务（`code:'stale'`）；`_drawCard` 重置 1080×1440 画布（`.annual-canvas` CSS 1080px×1440px）后调 `posterDraw.drawPoster`。预览与保存是同一张 1080×1440 PNG，WXML 不参与文字排版；**保存直接复用 `_sharePreviewPath`**（`_lastExportPath` 记录），保证所存即所见。
 - 保存与并发：`_exportCard(layout)` 按 `layout.images` 预加载 mascot/logo/qr 三张素材（`_loadCanvasImage` 8s 超时；失败映射 asset_qr→「小程序码未加载，请重试。」、其余→「海报素材加载失败，请重试。」），`_queryCanvas` 5s 超时（canvas_timeout）、`canvasToTempFilePath` 10s 超时（export_timeout）均映射「海报生成超时，请重试。」；每张海报从干净 1080×1440 画布重绘并原尺寸输出。`onSaveCard` 只在 `sharePreviewReady === true` 且 `_sharePreviewPath` 非空、key 匹配当前 `_shareLayout` 时执行（按钮文案依次为「正在生成预览… / 正在加载预览… / 保存海报到相册」），点击即 `_saving` 锁 + `_saveToken` 快照，写入期间禁用重复保存、切称号、次数开关、`onBack`、`goHome`；`_saveToAlbum` 10s 超时（album_timeout→「相册写入结果未知，请先到相册确认后再试。」）；`onUnload` 递增 `_saveToken`，迟到回包/权限弹窗回调均丢弃；成功提示「已保存到相册，可以发朋友圈或发给朋友啦。」；失败文案「海报保存失败，请再试一次。」、`errno 112`→「相册保存暂不可用，请稍后再试。」；权限拒绝→「没有相册权限，请在设置中允许后重试。」+ 去设置弹窗（`showModal.confirm` → `wx.openSetting`）。原生转发入口：年报页删除 `onShareAppMessage/onShareTimeline`，`onLoad/onShow` 调 `_hideNativeShare()`；分享只走保存的公开海报。分享页文案：眉题`朋友圈视角`、标题`预览分享海报`、按钮`保存海报到相册`、开关`在海报上显示我的年度记录次数`；第 4 屏 `nextLabel='生成朋友圈海报'`。
 - 小程序码：`assets/annual/miniprogram-code.png`（430×430，30,896 B）由生产凭据调微信 `wxa/getwxacodeunlimit` 生成：scene `from=annual`、page `pages/index/index`、`check_path:false`、`env_version:'release'`、width 430；正式扫码落到首页普通链路。年报海报卡片白块内嵌 222×222，5:4 海报右下次格内嵌 84×84。
-- 5:4 通用分享海报（`utils/share.js`，index/stats/me 三页共用）：本期按 Codex 建议保持 `POSTER_VERSION=5`、500×400 单张九宫格不变（padX 10/padY 11/gap 6/tile 156×122/radius 13）：①品牌+标语 ②本月打卡 N 天 ③成就徽章 2×2 ④💩顺顺打卡 ⑤中心利益点「每天 10 秒 / 记下肠道小信号 / 看懂自己的节律」⑥本月日历小块 ⑦连续 N 天 ⑧「连续记录攒段位 / 每年有顺顺年报」⑨小程序码 84px +「微信扫码 · 免费记录」；`loadBadgeImages` 同时预加载徽章与码。
+- 5:4 通用分享海报（`utils/share.js`，index/stats/me 三页共用）：v1.27.0 起 `POSTER_VERSION=6`（键含年月、逐格日历、今日、连签、本月天数、徽章；`getPosterImage(stats)` 未命中回退 `/assets/share/cover-5x4.png`）；500×400 单张九宫格版式不变（padX 10/padY 11/gap 6/tile 156×122/radius 13）：①品牌+标语 ②本月打卡 N 天 ③成就徽章 2×2 ④💩顺顺打卡 ⑤中心利益点「每天 10 秒 / 记下肠道小信号 / 看懂自己的节律」⑥本月日历小块 ⑦连续 N 天 ⑧「连续记录攒段位 / 每年有顺顺年报」⑨小程序码 84px +「微信扫码 · 免费记录」；`loadBadgeImages` 同时预加载徽章与码。
 - 验收与证据：纯函数测试 `node tests/annual-report.test.js` 三时区 15/15；`node tests/annual-poster.test.js` 14/14（1080×1440/预览 686×915rpx、固定文案逐字、主题与段位入参、8 档色值与装饰一一对应、等级映射与越界夹取、铭牌文案、便便几何/表情/素材清单、文字块位置与码区落在卡片内、次数开关、隐私白名单、光圈/星星/品牌栏/卡片常量、确定性）。模拟器已验证（2026-12-29，112 条真实记录，真实段位 bronze/level0/days0）：第 4 屏与分享页 `reportPreview/sharePreview` 即 Canvas PNG 且 `ready=true`、分享页截图见 `docs/annual-report/08-share-poster-page.png`、第 4 屏 `07-report-title.png`；导出 1080×1440 PNG：晨间+bronze `poster-2026-bronze-morning.png`、连签+diamond（连续 21 天）`12-share-streak-theme.png`、月主题+bronze `11-share-month-theme.png`、开启次数（diamond 112 次 / 9999 次）`09-share-count-opted-in.png` `13-share-count-9999.png`、王者 `poster-2026-king.png`、缩略图 `poster-2026-thumb-240.png`；失败态注入 `_failPreview` → 占位「海报预览加载失败，请点击重试。」、preview 清空、ready=false，`onRetryPreview` 后恢复 ready=true（`14-share-preview-error.png`）；重复点当前称号 path 不变且 ready 保持 true；8 个段位逐一在模拟器渲染通过（none/silver/gold/platinum/star/king + bronze/diamond，装饰与铭牌随段位变化、控制台无 error/fail/warn）。未验证：真机保存相册/长按识别扫码、Android 宋体回退与 `ctx.ellipse` 兜底路径、真实高段位账号（本机记录断签，仅 level0/days0；高段位经页面内 `_rank` 注入验证布局与绘制）。
 - 历史：v1.25.5 的「我的顺顺盖章卡」九宫格方案（Codex 设计、四轮整改记录）已于 v1.26.0 下线，九宫格相关交付仅保留在 `docs/annual-rank-posters/` 设计稿与 git 历史（`f2ddb73` 等）。
 

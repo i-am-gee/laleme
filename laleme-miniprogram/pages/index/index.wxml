@@ -2,7 +2,15 @@
     <!-- iOS Large Title -->
     <view class="nav-bar {{statusClass}}" style="padding-top: {{navTop}}px;">
         <view class="nav-main">
-            <view class="nav-title">拉了么</view>
+            <view class="nav-title-row">
+                <view class="nav-title">拉了么</view>
+                <!-- 羊年顺顺年报入口：收进标题行，复用原有行高，资格命中时不增加标题到分享入口的高度 -->
+                <view class="annual-chip" wx:if="{{annualEntry}}" bindtap="goAnnualReport" hover-class="annual-chip-hover" aria-role="button" aria-label="查看我的 2026 羊年顺顺年报">
+                    <image class="annual-chip-art" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" aria-hidden="true" />
+                    <text class="annual-chip-text">我的年报</text>
+                    <text class="annual-chip-arrow" aria-hidden="true">›</text>
+                </view>
+            </view>
             <view class="nav-sub">{{dateText}} · <text class="nav-state {{statusClass}}">{{statusSub}}</text></view>
         </view>
     </view>
@@ -20,17 +28,6 @@
     <view class="challenge-banner rank-banner" wx:if="{{rankNotice}}">
         <view class="challenge-text rank-text">{{rankNotice}}</view>
         <view class="challenge-close" bindtap="dismissRankNotice">✕</view>
-    </view>
-
-    <!-- 羊年顺顺年报入口：只在已有 2026-01-01 ~ 12-30 有效记录时出现，不占隐藏时的布局 -->
-    <view class="annual-entry" wx:if="{{annualEntry}}" bindtap="goAnnualReport" hover-class="annual-entry-hover">
-        <view class="annual-entry-ring"></view>
-        <view class="annual-entry-main">
-            <text class="annual-entry-kicker">羊年限定 · 2026 年报</text>
-            <text class="annual-entry-title">你是哪只顺顺羊？</text>
-            <text class="annual-entry-link">查看我的年报 →</text>
-        </view>
-        <image class="annual-entry-art" src="/assets/goat-new-year/poop-horns-home.png" mode="aspectFit" />
     </view>
 
     <!-- 主视觉：居中的大圆按钮 -->

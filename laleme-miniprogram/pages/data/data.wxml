@@ -1,3 +1,4 @@
+<import src="../../templates/privacy-popup.wxml" />
 <view class="page {{xmas ? 'xmas' : ''}}">
     <view class="summary">
         <view class="sum-num">{{total}}</view>
@@ -24,10 +25,17 @@
     </view>
 
     <!-- 云端：关掉同步后入口也要在，否则「随时删除云端数据」的承诺无法兑现 -->
-    <block wx:if="{{cloudOn || cloudEver}}">
+    <block wx:if="{{cloudOn || cloudEver || cleanupPending}}">
         <view class="sec-title">云端</view>
         <view class="sec-card">
-            <view class="row" bindtap="purgeCloud">
+            <view class="row" wx:if="{{cleanupPending}}" bindtap="retryCleanup">
+                <view class="row-main">
+                    <view class="row-title">云端操作待完成{{cleanupText ? '：' + cleanupText : ''}}</view>
+                    <view class="row-sub">上次操作尚未得到服务器确认，联网后会自动继续；点这里可立即重试</view>
+                </view>
+                <view class="row-arrow">›</view>
+            </view>
+            <view class="row" wx:if="{{cloudOn || cloudEver}}" bindtap="purgeCloud">
                 <view class="row-main">
                     <view class="row-title danger">删除云端数据</view>
                     <view class="row-sub">{{cloudOn ? '只删服务器上的备份，本机记录不受影响' : '云同步已关闭，仍可清除此前上传的备份'}}</view>
@@ -73,9 +81,7 @@
     <!-- 失败/提示反馈；成功结果走独立弹窗 -->
     <view class="status {{statusType}}" wx:if="{{status}}">{{status}}</view>
 
-    <view class="tip">
-        导入按「时间 + 时长」去重，重复的记录不会重复写入。备份文件同时包含分享进度与「大屎官」称号，导入即可整体恢复。数据全部只在本机，不会上传。
-    </view>
+    <view class="tip">{{cloudOn ? '记录默认只保存在本机；你已开启云同步，导入的新增记录会同步到云端备份。' : '记录只保存在本机，不会上传。'}}导入按全部可恢复字段去重（时间、时长、性状、感受、颜色、量、气味、辅助工具），重复的记录不会重复写入。备份文件同时包含分享进度与「大屎官」称号，导入即可整体恢复。</view>
 
     <view class="danger-link" bindtap="clearAll">清空全部数据</view>
 </view>
@@ -95,12 +101,22 @@
                 <text class="res-v strong">{{resultAdded}} 条</text>
             </view>
             <view class="res-row" wx:if="{{resultSkipped > 0}}">
-                <text class="res-k">跳过</text>
+                <text class="res-k">重复跳过</text>
                 <text class="res-v">{{resultSkipped}} 条</text>
+            </view>
+            <view class="res-row" wx:if="{{resultInvalid > 0}}">
+                <text class="res-k">格式无效</text>
+                <text class="res-v">{{resultInvalid}} 条</text>
+            </view>
+            <view class="res-row" wx:if="{{resultFailed > 0}}">
+                <text class="res-k">写入失败</text>
+                <text class="res-v">{{resultFailed}} 条</text>
             </view>
         </view>
         <view class="res-note" wx:if="{{resultShare}}">{{resultShare}}</view>
-        <view class="res-note" wx:if="{{resultSkipped > 0}}">跳过的是与现有记录重复、或格式不完整的数据</view>
+        <view class="res-note" wx:if="{{resultSkipped > 0 || resultInvalid > 0}}">重复的是与现有记录完全相同的行；无效的是日期或时长不合法、格式不完整的行</view>
         <view class="res-btn" hover-class="btn-hover" bindtap="closeResult">知道了</view>
     </view>
 </view>
+
+<template is="privacyPopup" data="{{showPrivacy, privacySummary, privacyContractName}}" />

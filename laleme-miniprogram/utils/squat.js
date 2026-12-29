@@ -701,6 +701,12 @@ function hasPendingCleanup() {
     return !!readTask();
 }
 
+// 待确认清理任务的类型：'leave' 退出 PK 榜 | 'cloud_off' 关闭云同步 | 'purge' 删除云端数据 | '' 无
+function pendingCleanupKind() {
+    const t = readTask();
+    return t && typeof t.kind === 'string' ? t.kind : '';
+}
+
 // 服务端清理确认后调用：只清本机一起蹲相关缓存，不动健康记录与云端记录副本
 function purgeLocalSquat() {
     clearPendingMarkersOnly();
@@ -1146,6 +1152,7 @@ module.exports = {
     leaveForCloudOff: leaveForCloudOff,
     purgeAccount: purgeAccount,
     hasPendingCleanup: hasPendingCleanup,
+    pendingCleanupKind: pendingCleanupKind,
     retryPendingCleanup: retryPendingCleanup,
     purgeLocalSquat: purgeLocalSquat,
     cleanupEpoch: cleanupEpoch,

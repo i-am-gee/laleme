@@ -103,36 +103,34 @@ function gridLen(v) {
     return v * UNIT;
 }
 
-function currentTier(level) {
-    const lv = (typeof level === 'number' && isFinite(level)) ? Math.floor(level) : -1;
-    const idx = clamp(lv + 1, 0, RANK_TIERS.length - 1);
-    return { idx: idx, level: idx - 1, tier: RANK_TIERS[idx] };
+function tierByKey(key) {
+    for (let i = 0; i < RANK_TIERS.length; i += 1) {
+        if (RANK_TIERS[i].key === key) {
+            return { idx: i, tier: RANK_TIERS[i] };
+        }
+    }
+    return { idx: 0, tier: RANK_TIERS[0] };
 }
 
-// 段位铭牌文案：未定级给晋级指引，已定级展示段位名 + 当前连续天数
-function buildRankInfo(level, days) {
-    const cur = currentTier(level);
-    const tier = cur.tier;
-    const streak = Math.max(0, Math.floor(Number(days) || 0));
-    let badge;
-    if (cur.idx === 0) {
-        badge = '段位 · 未定级 · 记满 ' + RANK_TIERS[1].days + ' 天晋级青铜';
-    } else if (streak > 0) {
-        badge = '段位 · ' + tier.name + ' · 连续 ' + streak + ' 天';
-    } else {
-        badge = '段位 · ' + tier.name;
-    }
+// 段位铭牌文案：只公开段位名（未定级给晋级指引）；不展示实时连续天数等个人数据
+function buildRankInfo(rankKey) {
+    const hit = typeof rankKey === 'string' ? tierByKey(rankKey) : { idx: 0, tier: RANK_TIERS[0] };
+    const tier = hit.tier;
+    const badge = hit.idx === 0
+        ? '段位 · 未定级 · 记满 ' + RANK_TIERS[1].days + ' 天晋级青铜'
+        : '段位 · ' + tier.name;
     return {
         key: tier.key,
-        level: cur.level,
         name: tier.name,
-        days: cur.idx === 0 ? 0 : streak,
         top: tier.top,
         bottom: tier.bottom,
         ink: tier.ink,
         badge: badge,
     };
 }
+
+// 像素重着色不可用时的统一降级配色：与原始棕色羊角便便主体同色系，铭牌同步使用，避免「便便原色 + 段位色铭牌」
+const FALLBACK_TIER = { top: [150, 98, 69], bottom: [129, 83, 60], ink: [112, 71, 43] };
 
 /* ---------------- 便便矢量装饰原语（海报坐标） ---------------- */
 
@@ -287,14 +285,22 @@ function textSpec(key, value, o) {
     if (o.shadow) {
         spec.shadow = o.shadow;
     }
+    if (o.maxW !== undefined) {
+        // 限宽缩字：字体回退导致更宽时按 maxW 逐步缩小，并以 cy + centerK×字号 维持垂直中心
+        spec.maxW = o.maxW;
+        spec.minSize = o.minSize || Math.round(o.size * 0.6);
+        spec.cy = o.cy;
+        spec.centerK = o.centerK;
+    }
     return spec;
 }
 
-// publicModel 来自 buildShareModel；themeKey 为 morning / streak / month；rankInput = { level, days }
+// publicModel 来自 buildShareModel（公开字段白名单，含 rankKey）；themeKey 为 morning / streak / month
 function buildPosterLayout(publicModel, themeKey, rankInput) {
     const m = publicModel || {};
-    const rank = buildRankInfo(rankInput && rankInput.level, rankInput && rankInput.days);
-    const tier = currentTier(rank.level);
+    // 布局只从公开模型取值；保留第三参仅为兼容旧调用（忽略，不再接受绕过白名单的实时段位数据）
+    const rank = buildRankInfo(m.rankKey);
+    const tier = { tier: tierByKey(rank.key).tier };
     const inkRgb = hexToRgb(rank.ink);
     const topRgb = hexToRgb(rank.top);
     const bottomRgb = hexToRgb(rank.bottom);
@@ -308,9 +314,10 @@ function buildPosterLayout(publicModel, themeKey, rankInput) {
         textSpec('title', m.title, {
             x: 540, y: 348, size: 136, weight: 900, serif: true, color: '#FFF1D4', tracking: -1.5, align: 'center',
             shadow: { color: 'rgba(92,28,24,0.59)', blur: 3, dx: 0, dy: 6 },
+            maxW: 704, minSize: 84, cy: 299.5, centerK: 0.357,
         }),
         textSpec('subtitle', m.line, { x: 540, y: 409, size: 32, weight: 400, color: '#FFE0BD', tracking: 0.6, align: 'center' }),
-        textSpec('badge', rank.badge, { x: 540, y: 900.5, size: 24, weight: 600, color: badgeColor, tracking: 1.6, align: 'center' }),
+        textSpec('badge', rank.badge, { x: 540, y: 900.5, size: 24, weight: 600, color: badgeColor, tracking: 1.6, align: 'center', maxW: 720, minSize: 17, cy: 892, centerK: 0.354 }),
         textSpec('greeting', m.greeting || POSTER_COPY.greeting, {
             x: 540, y: 999, size: 36, weight: 900, serif: true, color: '#FFDBAC', tracking: 3.2, align: 'center',
             shadow: { color: 'rgba(95,30,24,0.43)', blur: 2, dx: 0, dy: 3 },
@@ -342,6 +349,14 @@ function buildPosterLayout(publicModel, themeKey, rankInput) {
         divider: { x1: 56, y: 123, x2: 1024, color: 'rgba(255,205,155,0.46)' },
         card: { x: 56, y: 1054, w: 968, h: 332, r: 24, fill: '#FFF1D9', line: { x1: 100, y: 1265, x2: 700, color: 'rgba(109,45,35,0.345)' } },
         logo: { x: 56, y: 50, w: 44, h: 44, r: 13, fill: '#FFE0CC', img: { x: 62, y: 57, w: 32, h: 32, key: 'logo' } },
+        fallbackTier: {
+            key: 'none',
+            top: FALLBACK_TIER.top,
+            bottom: FALLBACK_TIER.bottom,
+            ink: FALLBACK_TIER.ink,
+            face: buildFace(FALLBACK_TIER.ink),
+            badgeText: rgbStr(mix(FALLBACK_TIER.ink, [40, 24, 18], 0.46)),
+        },
         qr: { block: { x: 728, y: 1090, w: 260, h: 260, r: 8, fill: '#FFFFFF' }, img: { x: 747, y: 1109, w: 222, h: 222, key: 'qr' } },
         badgeBox: {
             y: 866, h: 52, padX: 30, border: 3, r: 26,
@@ -385,6 +400,7 @@ module.exports = {
     LOGO_SRC: LOGO_SRC,
     TAU: TAU,
     hexToRgb: hexToRgb,
+    FALLBACK_TIER: FALLBACK_TIER,
     buildRankInfo: buildRankInfo,
     buildPosterLayout: buildPosterLayout,
 };

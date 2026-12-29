@@ -234,26 +234,50 @@ function drawStars(ctx, layout) {
 
 /* ---------------- 文字 ---------------- */
 
-function setFont(ctx, spec) {
-    ctx.font = spec.weight + ' ' + spec.size + 'px ' + (spec.serif ? poster.FONT_SERIF : poster.FONT_SANS);
+function setFont(ctx, spec, size) {
+    ctx.font = spec.weight + ' ' + (size || spec.size) + 'px ' + (spec.serif ? poster.FONT_SERIF : poster.FONT_SANS);
+}
+
+// 解析一段带字距的文字：必要时按 maxW 逐步缩小字号（不低于 minSize），并给出实际基线
+function resolveText(ctx, spec) {
+    const chars = spec.value.split('');
+    let size = spec.size;
+    const minSize = spec.minSize || size;
+    let widths = [];
+    let total = 0;
+    for (;;) {
+        setFont(ctx, spec, size);
+        widths = [];
+        total = 0;
+        for (let i = 0; i < chars.length; i += 1) {
+            const w = ctx.measureText(chars[i]).width;
+            widths.push(w);
+            total += w;
+        }
+        total += spec.tracking * Math.max(0, chars.length - 1);
+        if (spec.maxW && total > spec.maxW && size > minSize) {
+            size = Math.max(minSize, size - 2);
+            continue;
+        }
+        break;
+    }
+    const baseline = (spec.cy !== undefined && spec.centerK !== undefined)
+        ? spec.cy + spec.centerK * size
+        : spec.y;
+    return { size: size, widths: widths, total: total, baseline: baseline, chars: chars };
 }
 
 function measureTracked(ctx, spec) {
-    setFont(ctx, spec);
-    const chars = spec.value.split('');
-    let total = 0;
-    for (let i = 0; i < chars.length; i += 1) {
-        total += ctx.measureText(chars[i]).width;
-    }
-    return total + spec.tracking * Math.max(0, chars.length - 1);
+    return resolveText(ctx, spec).total;
 }
 
 function drawText(ctx, spec) {
     if (!spec || !spec.value) {
         return 0;
     }
+    const res = resolveText(ctx, spec);
     ctx.save();
-    setFont(ctx, spec);
+    setFont(ctx, spec, res.size);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = spec.color;
@@ -263,27 +287,32 @@ function drawText(ctx, spec) {
         ctx.shadowOffsetX = spec.shadow.dx || 0;
         ctx.shadowOffsetY = spec.shadow.dy || 0;
     }
-    const chars = spec.value.split('');
-    const widths = [];
-    let total = 0;
-    for (let i = 0; i < chars.length; i += 1) {
-        const w = ctx.measureText(chars[i]).width;
-        widths.push(w);
-        total += w;
-    }
-    total += spec.tracking * Math.max(0, chars.length - 1);
     let pen = spec.x;
     if (spec.align === 'center') {
-        pen = spec.x - total / 2;
+        pen = spec.x - res.total / 2;
     } else if (spec.align === 'right') {
-        pen = spec.x - total;
+        pen = spec.x - res.total;
     }
-    for (let i = 0; i < chars.length; i += 1) {
-        ctx.fillText(chars[i], pen, spec.y);
-        pen += widths[i] + spec.tracking;
+    for (let i = 0; i < res.chars.length; i += 1) {
+        ctx.fillText(res.chars[i], pen, res.baseline);
+        pen += res.widths[i] + spec.tracking;
     }
     ctx.restore();
-    return total;
+    return res.total;
+}
+
+// 像素重着色不可用/失败时的统一降级：主体保留原色、铭牌与表情改用同一套中性暖棕配色，不画段位装饰
+function pickPaint(layout, recolorOk) {
+    if (recolorOk) {
+        return { fallback: false, tier: layout.mascot.tier, face: layout.mascot.face, decor: layout.mascot.decor };
+    }
+    const fb = layout.fallbackTier;
+    return {
+        fallback: true,
+        tier: { key: fb.key, top: fb.top, bottom: fb.bottom, ink: fb.ink },
+        face: fb.face,
+        decor: [],
+    };
 }
 
 /* ---------------- 段位便便 ---------------- */
@@ -299,20 +328,37 @@ function drawMascotBase(ctx, layout, img) {
     ctx.arc(540, 655, 250, 0, TAU);
     ctx.fill();
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(60,14,12,0.46)';
-    ctx.shadowBlur = 15;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 20;
-    ctx.drawImage(img, m.drawX, m.drawY, m.drawW, m.drawH);
-    ctx.restore();
+    const drawOriginal = function (withShadow) {
+        ctx.save();
+        if (withShadow) {
+            ctx.shadowColor = 'rgba(60,14,12,0.46)';
+            ctx.shadowBlur = 15;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 20;
+        }
+        ctx.drawImage(img, m.drawX, m.drawY, m.drawW, m.drawH);
+        ctx.restore();
+    };
+    drawOriginal(true);
 
-    // 段位换色：只改棕色主体像素，金羊角与奶白描边保留
+    // 段位换色：只改棕色主体像素，金羊角与奶白描边保留。
+    // 像素接口缺失或抛错时不阻断出图：恢复绘制原色便便并返回 false，由上层统一降级铭牌与表情。
+    let recolorOk = false;
     if (typeof ctx.getImageData === 'function' && typeof ctx.putImageData === 'function') {
-        const imgData = ctx.getImageData(m.x, m.y, m.w, m.h);
-        recolorBody(imgData.data, m);
-        ctx.putImageData(imgData, m.x, m.y);
+        try {
+            const imgData = ctx.getImageData(m.x, m.y, m.w, m.h);
+            recolorBody(imgData.data, m);
+            ctx.putImageData(imgData, m.x, m.y);
+            recolorOk = true;
+        } catch (e) {
+            recolorOk = false;
+        }
     }
+    if (!recolorOk) {
+        // 可能已部分写入：重画一次原色便便（不带投影，避免投影叠加）
+        drawOriginal(false);
+    }
+    return recolorOk;
 }
 
 function recolorBody(data, m) {
@@ -447,9 +493,13 @@ function drawHeader(ctx, layout, images, textByKey) {
     ctx.stroke();
 }
 
-function drawBadge(ctx, layout, textByKey) {
+function drawBadge(ctx, layout, textByKey, paint) {
     const b = layout.badgeBox;
-    const spec = textByKey[b.textKey];
+    const baseSpec = textByKey[b.textKey];
+    const tier = paint ? paint.tier : layout.mascot.tier;
+    const spec = (paint && paint.fallback)
+        ? Object.assign({}, baseSpec, { color: layout.fallbackTier.badgeText })
+        : baseSpec;
     const tw = measureTracked(ctx, spec);
     const w = Math.round(tw + b.padX * 2);
     const x0 = Math.round(540 - w / 2);
@@ -474,7 +524,6 @@ function drawBadge(ctx, layout, textByKey) {
     const iw = w - inset * 2;
     const ih = h - inset * 2;
     const ir = ih / 2;
-    const tier = layout.mascot.tier;
     const topTint = mixColor(tier.top, [255, 255, 255], b.topTint);
     const grad = ctx.createLinearGradient(0, iy, 0, iy + ih);
     grad.addColorStop(0, rgb(topTint));
@@ -558,14 +607,12 @@ function drawPoster(ctx, layout, images) {
     drawText(ctx, textByKey.title);
     drawText(ctx, textByKey.subtitle);
 
-    if (imgs.mascot) {
-        drawMascotBase(ctx, layout, imgs.mascot);
-    }
-    const m = layout.mascot;
-    drawPrimitives(ctx, m.face);
-    drawPrimitives(ctx, m.decor);
+    const recolorOk = imgs.mascot ? drawMascotBase(ctx, layout, imgs.mascot) : false;
+    const paint = pickPaint(layout, recolorOk);
+    drawPrimitives(ctx, paint.face);
+    drawPrimitives(ctx, paint.decor);
 
-    drawBadge(ctx, layout, textByKey);
+    drawBadge(ctx, layout, textByKey, paint);
     drawText(ctx, textByKey.greeting);
     if (textByKey.count) {
         drawText(ctx, textByKey.count);
@@ -575,6 +622,7 @@ function drawPoster(ctx, layout, images) {
 
 module.exports = {
     drawPoster: drawPoster,
+    pickPaint: pickPaint,
     recolorBody: recolorBody,
     sparklePoints: sparklePoints,
 };

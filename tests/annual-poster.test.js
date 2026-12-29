@@ -4,6 +4,7 @@ const assert = require('assert');
 const path = require('path');
 const annual = require(path.join(__dirname, '..', 'laleme-miniprogram', 'utils', 'annual-report.js'));
 const poster = require(path.join(__dirname, '..', 'laleme-miniprogram', 'utils', 'annual-poster.js'));
+const draw = require(path.join(__dirname, '..', 'laleme-miniprogram', 'utils', 'annual-poster-draw.js'));
 
 let passed = 0;
 function check(name, fn) {
@@ -36,12 +37,12 @@ function textByKey(layout) {
     return map;
 }
 
-const RANK = { level: 2, days: 12 }; // 荣耀黄金大屎
+const GOLD = { rankKey: 'gold' };
 
 console.log('annual-poster');
 
 check('画布：1080×1440（3:4）、预览 686×915rpx、版本号与底图色', () => {
-    const layout = poster.buildPosterLayout(modelOf(), 'morning', RANK);
+    const layout = poster.buildPosterLayout(modelOf(), 'morning');
     assert.strictEqual(layout.width, 1080);
     assert.strictEqual(layout.height, 1440);
     assert.strictEqual(layout.previewWidthRpx, 686);
@@ -52,18 +53,23 @@ check('画布：1080×1440（3:4）、预览 686×915rpx、版本号与底图色
     assert.strictEqual(poster.HEIGHT, 1440);
 });
 
-check('主题与段位入参：themeKey / rankKey 进入布局，未传 rank 回退未定级', () => {
-    const a = poster.buildPosterLayout(modelOf(), 'month', RANK);
+check('主题与段位入参：只从公开模型取值（rankKey），非法值/旧第三参不生效', () => {
+    const a = poster.buildPosterLayout(modelOf({ rankKey: 'gold' }), 'month');
     assert.strictEqual(a.themeKey, 'month');
     assert.strictEqual(a.rankKey, 'gold');
     const b = poster.buildPosterLayout(modelOf(), 'streak');
     assert.strictEqual(b.rankKey, 'none');
-    assert.strictEqual(b.rank.level, -1);
     assert.strictEqual(textByKey(b).badge.value, '段位 · 未定级 · 记满 3 天晋级青铜');
+    // 非法 rankKey 回退未定级
+    const c = poster.buildPosterLayout(modelOf({ rankKey: 'supreme' }), 'morning');
+    assert.strictEqual(c.rankKey, 'none');
+    // 旧调用方式传 rankInput 第三参被忽略：不能绕过公开白名单
+    const d = poster.buildPosterLayout(modelOf(), 'morning', { level: 6, days: 60 });
+    assert.strictEqual(d.rankKey, 'none');
 });
 
 check('固定文案逐字：品牌栏 / 眉题 / 卡片标题 / 说明 / CTA', () => {
-    const t = textByKey(poster.buildPosterLayout(modelOf(), 'morning', RANK));
+    const t = textByKey(poster.buildPosterLayout(modelOf(GOLD), 'morning'));
     assert.strictEqual(t.brand.value, '拉了么 · 羊年顺顺');
     assert.strictEqual(t.year.value, '2026 打卡年报');
     assert.strictEqual(t.kicker.value, '我的羊年称号');
@@ -71,7 +77,6 @@ check('固定文案逐字：品牌栏 / 眉题 / 卡片标题 / 说明 / CTA', (
     assert.strictEqual(t.cardLine.value, '来「拉了么」记下每一次。');
     assert.strictEqual(t.cta.value, '微信长按识别');
     assert.strictEqual(t.greeting.value, '愿你新年，事事顺顺！');
-    // 旧九宫格专属文案不得残留
     const all = Object.keys(t).map(function (k) { return t[k].value; }).join('|');
     assert.ok(all.indexOf('九宫格') < 0 && all.indexOf('已盖章') < 0 && all.indexOf('咩，顺啦') < 0);
 });
@@ -81,14 +86,13 @@ check('称号数据来自公开模型：title / line / greeting 随主题切换'
         peak: 1, count: 3, longest: { span: 2 }, peakName: '上午', peakMonth: 11, peakMonthDays: 3,
     });
     const picked = themes[2];
-    const m = annual.buildShareModel({
-        count: 108,
-    }, picked, false);
-    const t = textByKey(poster.buildPosterLayout(m, picked.key, RANK));
+    const m = annual.buildShareModel({ count: 108 }, picked, false, 'diamond');
+    const t = textByKey(poster.buildPosterLayout(m, picked.key));
     assert.strictEqual(t.title.value, picked.title);
     assert.strictEqual(t.subtitle.value, picked.line);
     assert.strictEqual(t.title.value, '日历盖章羊');
     assert.strictEqual(t.subtitle.value, '给平平常常的日子，盖个顺顺的章。');
+    assert.strictEqual(m.rankKey, 'diamond');
 });
 
 check('段位色表：8 档顺序与色值（与 gen-rank-icons.py PALETTE 一致）', () => {
@@ -105,28 +109,32 @@ check('段位色表：8 档顺序与色值（与 gen-rank-icons.py PALETTE 一�
         ['未定级', '倔强青铜大屎', '秩序白银大屎', '荣耀黄金大屎', '尊贵铂金大屎', '永恒钻石大屎', '至尊星耀大屎', '最强王者大屎']);
 });
 
-check('段位等级映射：level -1..6 一一对应，越界夹取', () => {
+check('段位标识映射：8 个 key 一一对应，未知回退未定级', () => {
     const keys = ['none', 'bronze', 'silver', 'gold', 'platinum', 'diamond', 'star', 'king'];
-    for (let lv = -1; lv <= 6; lv += 1) {
-        const info = poster.buildRankInfo(lv, 5);
-        assert.strictEqual(info.key, keys[lv + 1]);
-        assert.strictEqual(info.level, lv);
-        assert.strictEqual(info.name, poster.RANK_TIERS[lv + 1].name);
+    for (let i = 0; i < keys.length; i += 1) {
+        const info = poster.buildRankInfo(keys[i]);
+        assert.strictEqual(info.key, keys[i]);
+        assert.strictEqual(info.name, poster.RANK_TIERS[i].name);
     }
-    assert.strictEqual(poster.buildRankInfo(-9, 0).key, 'none');
-    assert.strictEqual(poster.buildRankInfo(99, 0).key, 'king');
-    assert.strictEqual(poster.buildRankInfo('x', 0).key, 'none');
+    assert.strictEqual(poster.buildRankInfo(undefined).key, 'none');
+    assert.strictEqual(poster.buildRankInfo('unknown').key, 'none');
+    assert.strictEqual(poster.buildRankInfo(null).key, 'none');
 });
 
-check('段位铭牌文案：未定级给晋级指引，已定级带段位名与连续天数，0 天省略天数', () => {
-    assert.strictEqual(poster.buildRankInfo(-1, 2).badge, '段位 · 未定级 · 记满 3 天晋级青铜');
-    assert.strictEqual(poster.buildRankInfo(0, 3).badge, '段位 · 倔强青铜大屎 · 连续 3 天');
-    assert.strictEqual(poster.buildRankInfo(2, 12).badge, '段位 · 荣耀黄金大屎 · 连续 12 天');
-    assert.strictEqual(poster.buildRankInfo(6, 60).badge, '段位 · 最强王者大屎 · 连续 60 天');
-    assert.strictEqual(poster.buildRankInfo(2, 0).badge, '段位 · 荣耀黄金大屎');
-    const t = textByKey(poster.buildPosterLayout(modelOf(), 'morning', { level: 2, days: 12 }));
-    assert.strictEqual(t.badge.value, '段位 · 荣耀黄金大屎 · 连续 12 天');
-    assert.strictEqual(t.badge.y, 900.5);
+check('段位铭牌文案：只公开段位名（无实时连续天数），未定级给晋级指引', () => {
+    assert.strictEqual(poster.buildRankInfo('none').badge, '段位 · 未定级 · 记满 3 天晋级青铜');
+    assert.strictEqual(poster.buildRankInfo('bronze').badge, '段位 · 倔强青铜大屎');
+    assert.strictEqual(poster.buildRankInfo('gold').badge, '段位 · 荣耀黄金大屎');
+    assert.strictEqual(poster.buildRankInfo('king').badge, '段位 · 最强王者大屎');
+    const t = textByKey(poster.buildPosterLayout(modelOf({ rankKey: 'gold' }), 'morning'));
+    assert.strictEqual(t.badge.value, '段位 · 荣耀黄金大屎');
+    assert.strictEqual(t.badge.cy, 892);
+    assert.strictEqual(t.badge.maxW, 720);
+    // 模型里混入实时天数/连续天数不会出现在任何文案里
+    const leak = poster.buildPosterLayout(modelOf({ rankKey: 'gold', days: 123, streak: 456, countYear: 2026, records: [{ ts: 1 }] }), 'morning');
+    const values = leak.texts.map(function (s) { return s.value; }).join('|');
+    assert.ok(values.indexOf('123') < 0 && values.indexOf('456') < 0);
+    assert.ok(!textByKey(leak).count, '未提供公开 countText 时不得出现次数行');
 });
 
 check('便便换色与装饰一一对应：8 个段位的色值 + 装饰类型', () => {
@@ -140,20 +148,21 @@ check('便便换色与装饰一一对应：8 个段位的色值 + 装饰类型',
         star: ['ellipse', 'star5', 'star5'],
         king: ['poly', 'ellipse', 'ellipse', 'ellipse', 'ellipse', 'ellipse', 'ellipse'],
     };
-    for (let lv = -1; lv <= 6; lv += 1) {
-        const info = poster.buildRankInfo(lv, 10);
-        const layout = poster.buildPosterLayout(modelOf(), 'morning', { level: lv, days: 10 });
+    for (let i = 0; i < poster.RANK_TIERS.length; i += 1) {
+        const key = poster.RANK_TIERS[i].key;
+        const info = poster.buildRankInfo(key);
+        const layout = poster.buildPosterLayout(modelOf({ rankKey: key }), 'morning');
         const m = layout.mascot;
         assert.strictEqual(m.tier.key, info.key);
         assert.deepStrictEqual(m.tier.top, poster.hexToRgb(info.top));
         assert.deepStrictEqual(m.tier.bottom, poster.hexToRgb(info.bottom));
         assert.deepStrictEqual(m.tier.ink, poster.hexToRgb(info.ink));
-        assert.deepStrictEqual(m.decor.map(function (d) { return d.k; }), expect[info.key], info.key);
+        assert.deepStrictEqual(m.decor.map(function (d) { return d.k; }), expect[key], key);
     }
 });
 
 check('便便几何：位置 / 缩放 / 表情 / 素材与图片清单', () => {
-    const layout = poster.buildPosterLayout(modelOf(), 'morning', RANK);
+    const layout = poster.buildPosterLayout(modelOf(GOLD), 'morning');
     const m = layout.mascot;
     assert.deepStrictEqual([m.x, m.y, m.w, m.h], [314, 427, 461, 455]);
     assert.deepStrictEqual([m.drawX, m.drawY, m.drawW, m.drawH], [314.3, 426.7, 460.8, 454.5]);
@@ -169,8 +178,8 @@ check('便便几何：位置 / 缩放 / 表情 / 素材与图片清单', () => {
     assert.strictEqual(layout.images[1].src, '/assets/brand/app-mark.png');
 });
 
-check('文字块位置在画布内且互不压叠（卡片标题/说明/CTA/码区）', () => {
-    const layout = poster.buildPosterLayout(modelOf(), 'morning', RANK);
+check('文字块位置与限宽：卡片内文字基线递增、码区完全落在卡片内', () => {
+    const layout = poster.buildPosterLayout(modelOf(GOLD), 'morning');
     const t = textByKey(layout);
     assert.strictEqual(t.brand.x, 113);
     assert.strictEqual(t.brand.y, 82);
@@ -181,6 +190,9 @@ check('文字块位置在画布内且互不压叠（卡片标题/说明/CTA/码�
     assert.strictEqual(t.title.serif, true);
     assert.strictEqual(t.title.size, 136);
     assert.strictEqual(t.title.y, 348);
+    assert.strictEqual(t.title.maxW, 704);
+    assert.strictEqual(t.title.minSize, 84);
+    assert.strictEqual(t.title.cy, 299.5);
     assert.strictEqual(t.subtitle.y, 409);
     assert.strictEqual(t.greeting.y, 999);
     assert.strictEqual(t.title.shadow.dy, 6);
@@ -194,10 +206,8 @@ check('文字块位置在画布内且互不压叠（卡片标题/说明/CTA/码�
         assert.ok(s.x >= 0 && s.x <= 1080, s.key);
         assert.ok(s.y > 0 && s.y < 1440, s.key);
     });
-    // 卡片 (56,1054,968,332) 内文字基线递增
     assert.ok(t.cardTitle.y < t.cardLine.y && t.cardLine.y < t.cta.y);
     assert.ok(t.cardLine.y < layout.card.line.y && layout.card.line.y < t.cta.y - 20);
-    // 小程序码白块完全落在卡片内
     const q = layout.qr.block;
     assert.ok(q.x >= layout.card.x && q.x + q.w <= layout.card.x + layout.card.w);
     assert.ok(q.y >= layout.card.y && q.y + q.h <= layout.card.y + layout.card.h);
@@ -205,10 +215,10 @@ check('文字块位置在画布内且互不压叠（卡片标题/说明/CTA/码�
 });
 
 check('次数开关：默认不含 count；开启才出现并参与布局', () => {
-    const off = poster.buildPosterLayout(modelOf(), 'morning', RANK);
+    const off = poster.buildPosterLayout(modelOf(GOLD), 'morning');
     assert.ok(!textByKey(off).count);
     assert.strictEqual(off.texts.length, 10);
-    const on = poster.buildPosterLayout(modelOf({ countYear: 2026, countText: '2026 年记录了 108 次' }), 'morning', RANK);
+    const on = poster.buildPosterLayout(modelOf(Object.assign({ countYear: 2026, countText: '2026 年记录了 108 次' }, GOLD)), 'morning');
     const t = textByKey(on);
     assert.strictEqual(t.count.value, '2026 年记录了 108 次');
     assert.strictEqual(t.count.x, 540);
@@ -218,15 +228,15 @@ check('次数开关：默认不含 count；开启才出现并参与布局', () =
 });
 
 check('隐私：模型里混入非白名单字段不会进入海报文案', () => {
-    const m = modelOf({ records: [{ timestamp: 1 }], peakHours: '06:00–11:59', openid: 'secret', count: 99 });
-    const layout = poster.buildPosterLayout(m, 'morning', RANK);
+    const m = modelOf({ rankKey: 'silver', records: [{ timestamp: 1 }], peakHours: '06:00–11:59', openid: 'secret', count: 99 });
+    const layout = poster.buildPosterLayout(m, 'morning');
     const all = layout.texts.map(function (s) { return s.value; }).join('|');
     assert.ok(all.indexOf('secret') < 0 && all.indexOf('99') < 0 && all.indexOf('108') < 0);
     assert.ok(all.indexOf('06:00') < 0);
 });
 
 check('光圈 / 星星 / 品牌栏 / 卡片几何常量', () => {
-    const layout = poster.buildPosterLayout(modelOf(), 'morning', RANK);
+    const layout = poster.buildPosterLayout(modelOf(GOLD), 'morning');
     assert.deepStrictEqual(layout.stars.map(function (s) { return [s.cx, s.cy, s.r]; }),
         [[250, 513, 29], [860, 454, 16.5], [824, 743, 24], [291, 803, 10.5]]);
     assert.strictEqual(layout.halo.cx, 540);
@@ -239,11 +249,30 @@ check('光圈 / 星星 / 品牌栏 / 卡片几何常量', () => {
     assert.deepStrictEqual([layout.frame.x, layout.frame.y, layout.frame.w, layout.frame.h], [22, 22, 1036, 1396]);
 });
 
+check('降级路径：像素重着色不可用时，表情/铭牌与原始棕色便便用同一套中性配色、无段位装饰', () => {
+    const layout = poster.buildPosterLayout(modelOf({ rankKey: 'king' }), 'morning');
+    const ok = draw.pickPaint(layout, true);
+    assert.strictEqual(ok.fallback, false);
+    assert.strictEqual(ok.tier.key, 'king');
+    assert.ok(ok.decor.length > 0);
+    const fb = draw.pickPaint(layout, false);
+    assert.strictEqual(fb.fallback, true);
+    assert.strictEqual(fb.tier.key, 'none');
+    assert.deepStrictEqual(fb.tier.top, poster.FALLBACK_TIER.top);
+    assert.deepStrictEqual(fb.tier.bottom, poster.FALLBACK_TIER.bottom);
+    assert.deepStrictEqual(fb.tier.ink, poster.FALLBACK_TIER.ink);
+    assert.deepStrictEqual(fb.face, layout.fallbackTier.face);
+    assert.deepStrictEqual(fb.decor, []);
+    // 降级徽章的底色就是原始便便的棕色系（top/bottom），文本色与布局提供的 badgeText 一致
+    assert.deepStrictEqual([150, 98, 69], poster.FALLBACK_TIER.top);
+    assert.ok(layout.fallbackTier.badgeText.indexOf('rgb(') === 0);
+});
+
 check('确定性：同输入重复构建完全一致', () => {
-    const a = poster.buildPosterLayout(modelOf(), 'streak', { level: 5, days: 40 });
-    const b = poster.buildPosterLayout(modelOf(), 'streak', { level: 5, days: 40 });
+    const a = poster.buildPosterLayout(modelOf({ rankKey: 'star' }), 'streak');
+    const b = poster.buildPosterLayout(modelOf({ rankKey: 'star' }), 'streak');
     assert.deepStrictEqual(a, b);
-    const c = poster.buildPosterLayout(modelOf(), 'streak', { level: 4, days: 40 });
+    const c = poster.buildPosterLayout(modelOf({ rankKey: 'diamond' }), 'streak');
     assert.notStrictEqual(a.rankKey, c.rankKey);
     assert.notDeepStrictEqual(a.mascot.tier.top, c.mascot.tier.top);
 });

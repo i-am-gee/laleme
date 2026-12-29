@@ -229,6 +229,8 @@ Page({
         cheerUnavailable: false,
         receivedCount: 0,
         inboxUnread: 0,
+        cleanupPending: false,
+        cleanupText: '',
 
         cheerSheet: false,
         cheerTarget: null,
@@ -389,9 +391,27 @@ Page({
         subscribe.preload();
         const cfg = cloud.readConfig();
         const cloudOn = !!cfg.enabled;
-        this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn });
+        this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn, cleanupPending: false, cleanupText: '' });
         // 回前台 / 切回本页：收起旧浮层并停轮询，先向服务端确认当前成员资格
         this._closeOverlaysForConfirm();
+        if (squat.hasPendingCleanup()) {
+            // 清理任务未确认（优先于云关闭判断）：不展示任何榜单与浮层，也不假装在读取；给出明确状态与重试入口
+            this.invalidateBoard();
+            const CLEANUP_LABEL = { leave: '退出 PK 榜', cloud_off: '关闭云同步', purge: '删除云端数据' };
+            let kind = '';
+            try {
+                kind = squat.pendingCleanupKind ? squat.pendingCleanupKind() : '';
+            } catch (e) {
+                kind = '';
+            }
+            this.setData({
+                ready: true,
+                boardError: false,
+                cleanupPending: true,
+                cleanupText: kind && CLEANUP_LABEL[kind] ? CLEANUP_LABEL[kind] : '',
+            });
+            return;
+        }
         if (!cloudOn) {
             this.invalidateBoard();
             this.setData({ ready: true, boardError: false });
@@ -400,12 +420,6 @@ Page({
         const sk = sessionKeyOf();
         if (this._sessionKey && sk !== this._sessionKey) {
             this.invalidateBoard();
-        }
-        if (squat.hasPendingCleanup()) {
-            // 清理任务未确认：不展示任何榜单与浮层；清理完成后由监听自动重新进入
-            this.invalidateBoard();
-            this.setData({ ready: false, boardError: false });
-            return;
         }
         const pending = wx.getStorageSync('laleme_pk_join_pending');
         if (pending && Date.now() - Number(pending) < 60 * 1000) {
@@ -1155,6 +1169,22 @@ Page({
     goMe() {
         haptics.tap();
         wx.switchTab({ url: '/pages/me/me' });
+    },
+
+    // 重试待确认的云端清理任务（退出 PK / 关闭云同步 / 删除云端数据）
+    retryCleanup() {
+        const that = this;
+        haptics.tap();
+        wx.showToast({ title: '正在重试', icon: 'none', duration: 1200 });
+        squat.retryPendingCleanup().then(function () {
+            if (that._visible && typeof that.onShow === 'function') {
+                that.onShow();
+            }
+        }, function () {
+            if (that._visible && typeof that.onShow === 'function') {
+                that.onShow();
+            }
+        });
     },
 
     /* ================= 好运签状态：轮询收件数 / 送签额度 ================= */
@@ -1980,6 +2010,23 @@ Page({
         }
     },
 
+    // 成功空响应：清掉首次请求可能留下的错误态与加载态；已有分页的列表/游标/已读边界保持不变
+    _applyInboxEmpty(res) {
+        const unread = res && res.unreadCount !== undefined
+            ? Number(res.unreadCount)
+            : Number(this.data.inboxUnread || 0);
+        const received = res && res.receivedCount !== undefined
+            ? Number(res.receivedCount)
+            : Number(this.data.receivedCount || 0);
+        this.setData({
+            inboxUnread: unread,
+            receivedCount: received,
+            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
+            inboxError: '',
+            inboxLoading: false,
+        });
+    },
+
     scheduleInboxPoll() {
         const that = this;
         if (this._inboxPollTimer) {
@@ -2025,17 +2072,7 @@ Page({
                 if (rows.length) {
                     that.applyInbox(res, true);
                 } else {
-                    const unread = res && res.unreadCount !== undefined
-                        ? Number(res.unreadCount)
-                        : Number(that.data.inboxUnread || 0);
-                    const received = res && res.receivedCount !== undefined
-                        ? Number(res.receivedCount)
-                        : Number(that.data.receivedCount || 0);
-                    that.setData({
-                        inboxUnread: unread,
-                        receivedCount: received,
-                        inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
-                    });
+                    that._applyInboxEmpty(res);
                 }
                 scheduleNext();
             }).catch(function () {

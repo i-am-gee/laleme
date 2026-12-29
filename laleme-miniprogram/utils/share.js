@@ -6,7 +6,11 @@ const { SHARE_TITLES, BADGES, monthCalendar, streakDays, achievements } = requir
 
 let cachedPath = '';
 let cachedKey = '';
-const POSTER_VERSION = 5; // 视觉改版时递增，避免复用旧海报缓存（5：单张九宫格海报）
+let latestKey = '';
+let pendingDrawing = {};
+const POSTER_VERSION = 6; // 视觉改版或缓存键口径变化时递增（6：键含逐格日历与年月，按当前快照取图）
+// 固定通用分享图：自定义海报尚未就绪 / 快照已变化时使用，避免把旧日历或旧数据配给当前分享
+const SHARE_FALLBACK_IMAGE = '/assets/share/cover-5x4.png';
 
 // 分享用的统计数据：一次算好，三页共用
 function makeStats(records) {
@@ -23,14 +27,20 @@ function makeStats(records) {
     };
 }
 
+// 缓存键覆盖海报实际绘制用到的全部输入：年月、逐格打卡状态、今日、连续天数、本月天数、徽章
 function posterKey(stats) {
     const s = stats || {};
+    const cal = s.calendar || {};
     const badges = (s.badges || []).map(function (b) { return b.on ? '1' : '0'; }).join('');
+    const marks = (cal.cells || []).map(function (c) { return c && c.count > 0 ? '1' : '0'; }).join('');
     return [
         POSTER_VERSION,
         s.streak || 0,
         s.monthDays || 0,
-        (s.calendar && s.calendar.today) || 0,
+        cal.year || 0,
+        cal.monthIndex === undefined ? '' : cal.monthIndex,
+        cal.today === undefined ? '' : cal.today,
+        marks,
         badges,
     ].join('|');
 }
@@ -50,10 +60,8 @@ function makeShareInfo(stats) {
     const info = {
         title: makeTitle(streak, month),
         path: '/pages/index/index?challenge=1&streak=' + streak + '&month=' + month,
+        imageUrl: getPosterImage(stats),
     };
-    if (cachedPath) {
-        info.imageUrl = cachedPath;
-    }
     return info;
 }
 
@@ -139,31 +147,58 @@ function clearShareState() {
     wx.removeStorageSync(SHARE_COUNT_KEY);
     wx.removeStorageSync(SHARE_BADGE_KEY);
     wx.removeStorageSync(GOLD_OFF_KEY);
+    // 清空数据后旧海报不再对应当前快照：丢弃缓存
+    cachedPath = '';
+    cachedKey = '';
+    latestKey = '';
+    pendingDrawing = {};
 }
 
 // 页面 onReady/数据就绪后调用；页面需含 <canvas type="2d" id="shareCanvas"/>
+// 同一快照的在途绘制合并为一次；晚到的旧快照结果不覆盖缓存（只认最新请求的 key）
 function ensurePoster(page, stats) {
     const key = posterKey(stats);
+    latestKey = key;
     if (cachedPath && cachedKey === key) {
         return;
     }
+    if (pendingDrawing[key]) {
+        return;
+    }
+    pendingDrawing[key] = true;
+    const done = function (path) {
+        delete pendingDrawing[key];
+        if (path && key === latestKey) {
+            cachedPath = path;
+            cachedKey = key;
+        }
+    };
     wx.createSelectorQuery()
         .in(page)
         .select('#shareCanvas')
         .fields({ node: true, size: true })
         .exec(function (res) {
             if (!res || !res[0] || !res[0].node) {
+                delete pendingDrawing[key];
                 return; // 画布未就绪，等下一次 onShow 重试
             }
-            drawPoster(res[0].node, stats, function (path) {
-                cachedPath = path;
-                cachedKey = key;
+            drawPoster(res[0].node, stats, done, function () {
+                delete pendingDrawing[key];
             });
         });
 }
 
-function getPosterPath() {
-    return cachedPath;
+// 只有缓存键与当前快照一致时才返回自定义海报路径，否则为空
+function getPosterPath(stats) {
+    if (stats === undefined) {
+        return cachedPath;
+    }
+    return (cachedPath && cachedKey === posterKey(stats)) ? cachedPath : '';
+}
+
+// 分享出口统一用这个：快照匹配用当前海报，未就绪/已变化用固定通用图
+function getPosterImage(stats) {
+    return getPosterPath(stats) || SHARE_FALLBACK_IMAGE;
 }
 
 /* ---------------- 海报绘制 ---------------- */
@@ -233,7 +268,7 @@ function loadBadgeImages(canvas, badges, done) {
     }, 1200);
 }
 
-function drawPoster(canvas, stats, done) {
+function drawPoster(canvas, stats, done, onFail) {
     loadBadgeImages(canvas, (stats && stats.badges) || [], function (images) {
         paint(canvas, stats, images);
         wx.canvasToTempFilePath({
@@ -244,7 +279,10 @@ function drawPoster(canvas, stats, done) {
                 done(r.tempFilePath);
             },
             fail: function () {
-                // 海报失败不影响分享（回退为默认截图）
+                // 海报失败不影响分享：回调失败让在途标记释放，分享走固定通用图
+                if (typeof onFail === 'function') {
+                    onFail();
+                }
             },
         });
     });
@@ -445,6 +483,9 @@ module.exports = {
     makeShareInfo: makeShareInfo,
     ensurePoster: ensurePoster,
     getPosterPath: getPosterPath,
+    getPosterImage: getPosterImage,
+    posterKey: posterKey,
+    SHARE_FALLBACK_IMAGE: SHARE_FALLBACK_IMAGE,
     shareCount: shareCount,
     shareBadge: shareBadge,
     trackShare: trackShare,

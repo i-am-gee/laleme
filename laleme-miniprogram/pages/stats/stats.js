@@ -5,25 +5,14 @@ const share = require('../../utils/share.js');
 const rank = require('../../utils/rank.js');
 const { getNavTop } = require('../../utils/nav.js');
 const theme = require('../../utils/theme.js');
+const dateRange = require('../../utils/date-range.js');
 
 const store = createRecordStore();
 
-// 自定义范围默认：近 30 天
+// 自定义范围默认：近 30 天（含今天的 30 个本地自然日）
 function defaultRange() {
-    const end = new Date();
-    const start = new Date(Date.now() - 29 * 24 * 3600 * 1000);
-    return { start: dayStr(start.getTime()), end: dayStr(end.getTime()) };
-}
-
-function dateToMs(dateStr, endOfDay) {
-    const parts = String(dateStr).split('-');
-    const y = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const d = parseInt(parts[2], 10);
-    if (endOfDay) {
-        return new Date(y, m, d, 23, 59, 59, 999).getTime();
-    }
-    return new Date(y, m, d, 0, 0, 0, 0).getTime();
+    const r = dateRange.lastNDays(30, Date.now());
+    return { start: r.startStr, end: r.endStr };
 }
 
 Page({
@@ -113,10 +102,7 @@ Page({
             path: '/pages/index/index?challenge=1&streak=' + (this.data.rankDays || 0)
                 + '&month=' + ((this._shareStats && this._shareStats.monthDays) || 0),
         };
-        const poster = share.getPosterPath();
-        if (poster) {
-            info.imageUrl = poster;
-        }
+        info.imageUrl = share.getPosterImage(this._shareStats);
         return info;
     },
 
@@ -179,23 +165,26 @@ Page({
             let list;
             let rangeLabel = '';
             if (period === 'week') {
-                list = withinDays(records, 7);
+                const range = dateRange.lastNDays(7, Date.now());
+                list = records.filter(function (r) { return dateRange.inRange(r.timestamp, range); });
             } else if (period === 'month') {
-                list = withinDays(records, 30);
+                const range = dateRange.lastNDays(30, Date.now());
+                list = records.filter(function (r) { return dateRange.inRange(r.timestamp, range); });
             } else {
-                let start = that.data.rangeStart;
-                let end = that.data.rangeEnd;
-                // 起止颠倒时自动交换
-                if (start && end && start > end) {
-                    const t = start;
-                    start = end;
-                    end = t;
-                    that.setData({ rangeStart: start, rangeEnd: end });
+                let start = that.data.rangeStart || defaultRange().start;
+                let end = that.data.rangeEnd || defaultRange().end;
+                const range = dateRange.rangeFromStrings(start, end);
+                if (!range) {
+                    list = [];
+                    rangeLabel = '';
+                } else {
+                    if (range.startStr !== start || range.endStr !== end) {
+                        // 起止颠倒自动交换后回写，标签与筛选共用同一范围
+                        that.setData({ rangeStart: range.startStr, rangeEnd: range.endStr });
+                    }
+                    list = records.filter(function (r) { return dateRange.inRange(r.timestamp, range); });
+                    rangeLabel = '共 ' + range.days + ' 天';
                 }
-                const s = start ? dateToMs(start, false) : 0;
-                const e = end ? dateToMs(end, true) : Date.now();
-                list = records.filter(function (r) { return r.timestamp >= s && r.timestamp <= e; });
-                rangeLabel = '共 ' + (Math.max(0, Math.round((e - s) / 86400000)) + 1) + ' 天';
             }
 
             let avgText = '-';
@@ -314,11 +303,6 @@ function buildDist(list, field, options, seq) {
                 pct: Math.round(counts[o.key] / total * 100),
             };
         });
-}
-
-function withinDays(records, days) {
-    const start = Date.now() - days * 24 * 3600 * 1000;
-    return records.filter(function (r) { return r.timestamp >= start; });
 }
 
 // 自定义 tabBar 需要页面自己同步选中项

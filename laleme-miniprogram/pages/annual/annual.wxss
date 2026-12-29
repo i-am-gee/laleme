@@ -1,3 +1,4 @@
+@import "../../styles/privacy-popup.wxss";
 /* ============================================================
    羊年顺顺年报（2026）· 专属视觉
    色值来自开发包 DEVELOPMENT.md 与 preview.html；局部变量只作用于本页。
@@ -796,5 +797,12 @@
     top: 0;
     width: 1080px;
     height: 1440px;
+    pointer-events: none;
+}
+
+/* 保存 / 生成进行中：称号与次数开关视觉同步禁用 */
+.annual-choices.is-disabled,
+.annual-switch-row.is-disabled {
+    opacity: 0.45;
     pointer-events: none;
 }

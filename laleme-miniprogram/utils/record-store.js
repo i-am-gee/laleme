@@ -144,6 +144,42 @@ function createRecordStore() {
                 return { data: { removed: true }, error: null };
             });
         },
+
+        // 批量合并（CSV 恢复用）：基于最新快照一次性校验并写入，返回 { added, failed }
+        // 任一写入异常整体报错（不部分成功、不吞错），由调用方如实提示
+        mergeMany(rows) {
+            return safely(function () {
+                const items = readRecords();
+                let added = 0;
+                let failed = 0;
+                const now = Date.now();
+                (rows || []).forEach(function (payload, index) {
+                    const row = toRow(payload);
+                    if (row.timestamp === undefined || row.durationMin === undefined) {
+                        failed += 1;
+                        return;
+                    }
+                    items.unshift({
+                        id: createItemId(now) + '-' + index,
+                        timestamp: row.timestamp,
+                        durationMin: row.durationMin,
+                        bristol: row.bristol === undefined ? null : row.bristol,
+                        mood: row.mood === undefined ? null : row.mood,
+                        color: row.color === undefined ? null : row.color,
+                        amount: row.amount === undefined ? null : row.amount,
+                        smell: row.smell === undefined ? null : row.smell,
+                        aux: row.aux === undefined ? null : row.aux,
+                        createdAt: now,
+                        updatedAt: now,
+                    });
+                    added += 1;
+                });
+                if (added > 0) {
+                    writeRecords(items);
+                }
+                return { data: { added: added, failed: failed }, error: null };
+            });
+        },
     };
 }
 

@@ -450,6 +450,32 @@ function clear() {
     wx.removeStorageSync(RANK_KEY);
 }
 
+// 只读的已结算段位快照（供年报海报等只读场景使用）：
+// 只读 localStorage 中最近一次结算的 level，不重放记录、不写状态、不触发晋级动画。
+function settledTier() {
+    let level = -1;
+    try {
+        const raw = wx.getStorageSync(RANK_KEY);
+        if (raw && typeof raw === 'object' && typeof raw.level === 'number' && isFinite(raw.level)) {
+            level = Math.floor(raw.level);
+        }
+    } catch (e) {
+        level = -1;
+    }
+    if (level < -1) {
+        level = -1;
+    }
+    if (level > TIERS.length - 1) {
+        level = TIERS.length - 1;
+    }
+    const cur = tierAt(level);
+    return {
+        level: level,
+        key: level < 0 ? 'none' : cur.key,
+        name: cur.name,
+    };
+}
+
 module.exports = {
     RANK_KEY: RANK_KEY,
     TIERS: TIERS,
@@ -460,4 +486,5 @@ module.exports = {
     notice: notice,
     dismissNotice: dismissNotice,
     clear: clear,
+    settledTier: settledTier,
 };

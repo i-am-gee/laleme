@@ -6,6 +6,7 @@ const cloud = require('./cloud.js');
 const { STORAGE_KEY } = require('./constants.js');
 
 const TOMB_KEY = 'laleme_tombstones';
+const LOCAL_CLEARED_KEY = 'laleme_local_cleared';
 const BATCH = 200;
 
 // 同步完成通知：供 PK 榜等页面在本机写入/远端拉取有变更后做一次合并刷新，避免切 Tab 时额外打一轮全量同步
@@ -96,8 +97,30 @@ function cleanupGen() {
     }
 }
 
-function cleanupAborted(gen) {
-    return cleanupPending() || cleanupGen() !== gen;
+// 本机清空/重新开启等动作会让此前的在途同步整体作废：结果不许再写回本地，也不许继续发下一批
+let epoch = 0;
+
+function invalidate() {
+    epoch += 1;
+}
+
+function isLocalCleared() {
+    try {
+        return !!wx.getStorageSync(LOCAL_CLEARED_KEY);
+    } catch (e) {
+        return false;
+    }
+}
+
+// 本机清空时先持久化「已清空」并作废在途同步：之后自动同步被拦截，直到用户再次明确开启云同步
+function markLocalCleared() {
+    invalidate();
+    pendingWrite = 0;
+    wx.setStorageSync(LOCAL_CLEARED_KEY, Date.now());
+}
+
+function cleanupAborted(gen, ep) {
+    return cleanupPending() || cleanupGen() !== gen || (ep !== undefined && ep !== epoch);
 }
 
 function abortError() {
@@ -106,9 +129,10 @@ function abortError() {
     return err;
 }
 
-function pushAll(gen) {
+function pushAll(gen, ep) {
     const myGen = gen === undefined ? cleanupGen() : gen;
-    if (cleanupAborted(myGen)) {
+    const myEp = ep === undefined ? epoch : ep;
+    if (cleanupAborted(myGen, myEp)) {
         return Promise.reject(abortError());
     }
     const records = readRecords().map(toRemote);
@@ -128,12 +152,12 @@ function pushAll(gen) {
     let pushed = 0;
     return chunks.reduce(function (chain, chunk) {
         return chain.then(function () {
-            // 每个批次发出前都复核代次：清理开始后不再发下一批
-            if (cleanupAborted(myGen)) {
+            // 每个批次发出前都复核代次：清理或本机清空开始后不再发下一批
+            if (cleanupAborted(myGen, myEp)) {
                 throw abortError();
             }
             return cloud.call('/api/sync/push', 'POST', { records: chunk }, {
-                isCancelled: function () { return cleanupAborted(myGen); },
+                isCancelled: function () { return cleanupAborted(myGen, myEp); },
             }).catch(function (err) {
                 // 账号已注销 / 旧会话令牌 / 清理导致的重登取消：都按中止处理，不再自动重发
                 if (err && (err.serverCode === 'account_deleted' || err.serverCode === 'session_stale' || err.cancelled)) {
@@ -141,7 +165,7 @@ function pushAll(gen) {
                 }
                 throw err;
             }).then(function (res) {
-                if (cleanupAborted(myGen)) {
+                if (cleanupAborted(myGen, myEp)) {
                     throw abortError();
                 }
                 pushed += (res.accepted || []).length;
@@ -237,9 +261,10 @@ function mergeRemote(rows) {
     return { added: added, updated: updated, removed: removed, total: merged.length };
 }
 
-function pullAll(gen) {
+function pullAll(gen, ep) {
     const myGen = gen === undefined ? cleanupGen() : gen;
-    if (cleanupAborted(myGen)) {
+    const myEp = ep === undefined ? epoch : ep;
+    if (cleanupAborted(myGen, myEp)) {
         return Promise.reject(abortError());
     }
     const cfg = cloud.readConfig();
@@ -280,16 +305,16 @@ function pullAll(gen) {
     }
 
     function stepSeq() {
-        if (cleanupAborted(myGen)) {
+        if (cleanupAborted(myGen, myEp)) {
             return Promise.reject(abortError());
         }
         const url = '/api/sync/pull?sinceSeq=' + seqCursor
             + '&sinceSeqId=' + encodeURIComponent(seqCursorId)
             + '&limit=' + BATCH;
         return cloud.call(url, 'GET', undefined, {
-            isCancelled: function () { return cleanupAborted(myGen); },
+            isCancelled: function () { return cleanupAborted(myGen, myEp); },
         }).then(function (res) {
-            if (cleanupAborted(myGen)) {
+            if (cleanupAborted(myGen, myEp)) {
                 throw abortError();
             }
             // 服务端还不认识 sinceSeq（旧版服务端）：改走 since/cursor 分页。
@@ -315,16 +340,16 @@ function pullAll(gen) {
     }
 
     function stepLegacy() {
-        if (cleanupAborted(myGen)) {
+        if (cleanupAborted(myGen, myEp)) {
             return Promise.reject(abortError());
         }
         const url = '/api/sync/pull?since=' + legacyCursor
             + '&sinceId=' + encodeURIComponent(legacyCursorId)
             + '&limit=' + BATCH;
         return cloud.call(url, 'GET', undefined, {
-            isCancelled: function () { return cleanupAborted(myGen); },
+            isCancelled: function () { return cleanupAborted(myGen, myEp); },
         }).then(function (res) {
-            if (cleanupAborted(myGen)) {
+            if (cleanupAborted(myGen, myEp)) {
                 throw abortError();
             }
             const prevSeq = legacyCursor;
@@ -342,7 +367,7 @@ function pullAll(gen) {
     }
 
     return stepSeq().then(function () {
-        if (cleanupAborted(myGen)) {
+        if (cleanupAborted(myGen, myEp)) {
             throw abortError();
         }
         const stat = mergeRemote(rows);
@@ -377,10 +402,16 @@ function syncNow() {
     if (cleanupPending()) {
         return Promise.resolve({ skipped: true, reason: 'cleanup_pending' });
     }
+    // 只有用户明确开启云同步（choice === 'on'）才允许同步；
+    // 本机清空后到再次明确开启之前，自动同步一律拦截，旧云备份不会自己恢复
     const cfg = cloud.readConfig();
-    if (!cfg.enabled) {
+    if (!cloud.isSyncOn(cfg)) {
         pendingWrite = 0;
-        return Promise.resolve({ skipped: true });
+        return Promise.resolve({ skipped: true, reason: 'not_enabled' });
+    }
+    if (isLocalCleared()) {
+        pendingWrite = 0;
+        return Promise.resolve({ skipped: true, reason: 'local_cleared' });
     }
     if (!cfg.token) {
         return Promise.resolve({ skipped: true, reason: 'not_logged_in' });
@@ -394,16 +425,17 @@ function syncNow() {
     pendingWrite = 0;
     const fromWrite = consumed > 0;
     const myGen = cleanupGen();
-    running = pushAll(myGen)
+    const myEp = epoch;
+    running = pushAll(myGen, myEp)
         .then(function () {
-            if (cleanupAborted(myGen)) {
+            if (cleanupAborted(myGen, myEp)) {
                 throw abortError();
             }
-            return pullAll(myGen);
+            return pullAll(myGen, myEp);
         })
         .then(function (stat) {
             running = null;
-            if (cleanupAborted(myGen)) {
+            if (cleanupAborted(myGen, myEp)) {
                 // 清理代次变化：本轮不算完成，把本轮消费的写入标记结转到下一轮（保留期间新累计的标记）
                 pendingWrite += consumed;
                 return { skipped: true, reason: 'cleanup_pending' };
@@ -420,7 +452,7 @@ function syncNow() {
             // 无论失败还是清理中止，都把本轮消费的标记回补（保留期间新写入累计的标记）；
             // 清理中止返回 skipped，其它失败继续抛出由调用方处理
             pendingWrite += consumed;
-            if ((err && err.cleanupAborted) || cleanupAborted(myGen)) {
+            if ((err && err.cleanupAborted) || cleanupAborted(myGen, myEp)) {
                 return { skipped: true, reason: 'cleanup_pending' };
             }
             throw err;
@@ -441,11 +473,22 @@ function syncAfterWrite() {
 // 首次开启：登录换令牌 → 把本地全部推上去 → 再拉一次（合并其他设备的数据）
 function enable(profile) {
     let prev = null;
+    let hadCleared = false;
     return Promise.resolve().then(function () {
         prev = cloud.readConfig();
-        cloud.writeConfig({ enabled: true, cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
+        hadCleared = isLocalCleared();
+        // 再次明确开启：解除本机清空后的同步封锁，并开启全新的同步代次
+        try {
+            wx.removeStorageSync(LOCAL_CLEARED_KEY);
+        } catch (e) { /* ignore */ }
+        invalidate();
+        cloud.writeConfig({ enabled: true, choice: 'on', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
         return cloud.login(profile || {}).then(function (res) {
-            return syncNow().then(function (stat) {
+            // 等被本机清空作废的旧同步轮次收尾，避免新开启复用到旧的 skipped 结果
+            const old = running ? running.catch(function () {}) : Promise.resolve();
+            return old.then(function () {
+                return syncNow();
+            }).then(function (stat) {
                 return { profile: res.profile, recordCount: res.recordCount, stat: stat };
             });
         });
@@ -454,10 +497,14 @@ function enable(profile) {
         // token 保留 login 已拿到的那个：请求可能已到过服务器，留住它才能继续「删除云端数据」。
         // 回滚自身失败不再覆盖原始错误（temp 抛什么就报什么）
         try {
+            if (hadCleared) {
+                wx.setStorageSync(LOCAL_CLEARED_KEY, Date.now());
+            }
             if (prev) {
                 const cur = cloud.readConfig();
                 cloud.writeConfig({
-                    enabled: prev.enabled,
+                    enabled: prev.choice === 'on',
+                    choice: prev.choice,
                     cursor: prev.cursor,
                     cursorId: prev.cursorId || '',
                     seqCursor: prev.seqCursor || 0,
@@ -472,11 +519,15 @@ function enable(profile) {
 }
 
 function disable() {
-    cloud.writeConfig({ enabled: false });
+    cloud.writeConfig({ enabled: false, choice: 'off' });
     return Promise.resolve({ ok: true });
 }
 
 module.exports = {
+    LOCAL_CLEARED_KEY: LOCAL_CLEARED_KEY,
+    invalidate: invalidate,
+    isLocalCleared: isLocalCleared,
+    markLocalCleared: markLocalCleared,
     onSyncDone: onSyncDone,
     enable: enable,
     disable: disable,

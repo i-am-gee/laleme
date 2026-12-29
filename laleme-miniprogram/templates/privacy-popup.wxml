@@ -1,0 +1,19 @@
+<template name="privacyPopup">
+    <view class="privacy-mask" wx:if="{{showPrivacy}}">
+        <view class="privacy-card">
+            <view class="privacy-title">隐私保护指引</view>
+            <scroll-view scroll-y class="privacy-body">
+                <text class="privacy-text">{{privacySummary}}</text>
+            </scroll-view>
+            <view class="privacy-link" bindtap="goPrivacyPage">查看「{{privacyContractName}}」全文 ></view>
+            <button
+                class="privacy-agree"
+                id="agree-btn"
+                open-type="agreePrivacyAuthorization"
+                bindagree="onPrivacyAgree"
+                bindtap="onPrivacyAgree"
+            >同意并继续</button>
+            <view class="privacy-decline" bindtap="onPrivacyDecline">不同意</view>
+        </view>
+    </view>
+</template>

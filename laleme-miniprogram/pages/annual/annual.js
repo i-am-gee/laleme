@@ -3,6 +3,7 @@ const annual = require('../../utils/annual-report.js');
 const poster = require('../../utils/annual-poster.js');
 const posterDraw = require('../../utils/annual-poster-draw.js');
 const rank = require('../../utils/rank.js');
+const privacyPopup = require('../../utils/privacy-popup.js');
 const { getNavTop } = require('../../utils/nav.js');
 const haptics = require('../../utils/haptics.js');
 
@@ -51,17 +52,16 @@ function themeOptions(themes, selectedKey) {
     });
 }
 
-// 从本机记录计算当前段位（与首页同一套 rank.sync 规则）：海报里的便便颜色与段位铭牌都取自这里
-function rankFromRecords(records) {
-    try {
-        const r = rank.sync(records || []);
-        return {
-            level: r && typeof r.level === 'number' ? r.level : -1,
-            days: r && typeof r.days === 'number' ? r.days : 0,
-        };
-    } catch (e) {
-        return { level: -1, days: 0 };
-    }
+// 年报计算只接收 2026 年内的时间戳投影（不携带其他字段，读取范围与同意页声明一致）
+function yearProjection(records) {
+    const win = annual.reportWindow();
+    const out = [];
+    (records || []).forEach(function (r) {
+        if (r && typeof r.timestamp === 'number' && isFinite(r.timestamp) && r.timestamp >= win.start && r.timestamp < win.end) {
+            out.push({ timestamp: r.timestamp });
+        }
+    });
+    return out;
 }
 
 Page({
@@ -100,6 +100,9 @@ Page({
         selectedThemeKey: '',
         cardBg: '#963b31',
         includeCount: false,
+        showPrivacy: privacyPopup.data.showPrivacy,
+        privacySummary: privacyPopup.data.privacySummary,
+        privacyContractName: privacyPopup.data.privacyContractName,
         saving: false,
         saveFeedback: '',
         saveFeedbackError: false,
@@ -115,7 +118,9 @@ Page({
         this._themeKey = '';
         this._includeCount = false;
         this._shareModel = null;
-        this._rank = { level: -1, days: 0 };
+        this._rankKey = 'none';
+        this._consented = false;
+        this._albumTimer = null;
         this._themeBg = '#963b31';
         this._saving = false;
         this._saveToken = 0;
@@ -152,8 +157,10 @@ Page({
 
     onUnload() {
         this._destroyed = true;
+        privacyPopup.onPageUnload(this);
         this._saveToken = (this._saveToken || 0) + 1;
         this._saving = false;
+        this._releaseAlbumTimer();
         this._previewWanted = { report: '', share: '' };
         this._clearPreviewLoadTimer('report');
         this._clearPreviewLoadTimer('share');
@@ -229,6 +236,7 @@ Page({
             return;
         }
         this._generating = true;
+        this._consented = true;
         const token = ++this._genToken;
         const that = this;
         haptics.tap && haptics.tap();
@@ -250,7 +258,8 @@ Page({
                 }
                 let report = null;
                 try {
-                    report = annual.buildReport(res.data);
+                    // 年报只接收 2026 年内的时间戳投影；不读其他字段，也不改写段位状态
+                    report = annual.buildReport(yearProjection(res.data));
                 } catch (e) {
                     report = null;
                 }
@@ -259,7 +268,8 @@ Page({
                     that._setSimpleView('empty');
                     return;
                 }
-                that._rank = rankFromRecords(res.data);
+                // 段位取已结算的只读快照（不重放记录、不写 storage、不触发晋级动画）
+                that._rankKey = rank.settledTier().key;
                 that._applyReport(report);
             }).catch(function () {
                 if (that._destroyed || token !== that._genToken) {
@@ -273,6 +283,11 @@ Page({
 
     onRetry() {
         if (this._generating) {
+            return;
+        }
+        // 只复用本次页面已经获得的同意：未同意过就回到同意页，不绕过授权读取记录
+        if (!this._consented) {
+            this.setData({ view: 'consent', backLabel: '返回' });
             return;
         }
         // 已经点过同意后读失败的重试：重新进入加载态，不重新要求授权
@@ -296,7 +311,7 @@ Page({
                 }
                 let report = null;
                 try {
-                    report = annual.buildReport(res.data);
+                    report = annual.buildReport(yearProjection(res.data));
                 } catch (e) {
                     report = null;
                 }
@@ -305,7 +320,7 @@ Page({
                     that._setSimpleView('empty');
                     return;
                 }
-                that._rank = rankFromRecords(res.data);
+                that._rankKey = rank.settledTier().key;
                 that._applyReport(report);
             }).catch(function () {
                 if (that._destroyed || token !== that._genToken) {
@@ -325,8 +340,8 @@ Page({
         this._themeBg = first.color;
         // 每次新生成报告：分享卡次数开关默认关闭
         this._includeCount = false;
-        const firstModel = annual.buildShareModel(report, first, false);
-        const firstLayout = poster.buildPosterLayout(firstModel, first.key, this._rank);
+        const firstModel = annual.buildShareModel(report, first, false, this._rankKey);
+        const firstLayout = poster.buildPosterLayout(firstModel, first.key);
         this._shareModel = firstModel;
         this._reportLayout = firstLayout;
         this._shareLayout = firstLayout;
@@ -422,10 +437,10 @@ Page({
             return;
         }
         const theme = themeByKey(this._themes, this._themeKey);
-        const model = annual.buildShareModel(this._report, theme, this._includeCount);
-        const reportModel = annual.buildShareModel(this._report, theme, false);
-        const reportLayout = poster.buildPosterLayout(reportModel, theme.key, this._rank);
-        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
+        const model = annual.buildShareModel(this._report, theme, this._includeCount, this._rankKey);
+        const reportModel = annual.buildShareModel(this._report, theme, false, this._rankKey);
+        const reportLayout = poster.buildPosterLayout(reportModel, theme.key);
+        const shareLayout = poster.buildPosterLayout(model, theme.key);
         this._shareModel = model;
         this._reportLayout = reportLayout;
         this._shareLayout = shareLayout;
@@ -466,10 +481,10 @@ Page({
         }
         this._themeKey = theme.key;
         this._themeBg = theme.color;
-        const model = annual.buildShareModel(this._report, theme, this._includeCount);
-        const reportModel = annual.buildShareModel(this._report, theme, false);
-        const reportLayout = poster.buildPosterLayout(reportModel, theme.key, this._rank);
-        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
+        const model = annual.buildShareModel(this._report, theme, this._includeCount, this._rankKey);
+        const reportModel = annual.buildShareModel(this._report, theme, false, this._rankKey);
+        const reportLayout = poster.buildPosterLayout(reportModel, theme.key);
+        const shareLayout = poster.buildPosterLayout(model, theme.key);
         this._shareModel = model;
         this._reportLayout = reportLayout;
         this._shareLayout = shareLayout;
@@ -493,8 +508,8 @@ Page({
         }
         const theme = themeByKey(this._themes, this._themeKey);
         this._includeCount = !this._includeCount;
-        const model = annual.buildShareModel(this._report, theme, this._includeCount);
-        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
+        const model = annual.buildShareModel(this._report, theme, this._includeCount, this._rankKey);
+        const shareLayout = poster.buildPosterLayout(model, theme.key);
         this._shareModel = model;
         this._shareLayout = shareLayout;
         this._sharePreviewKey = '';
@@ -910,40 +925,113 @@ Page({
         });
     },
 
+    // 相册计时：从真正调用写入开始计时；等待微信隐私授权弹窗期间暂停，授权后继续剩余时长
+    _releaseAlbumTimer() {
+        const st = this._albumTimer;
+        if (st && st.timer) {
+            clearTimeout(st.timer);
+            st.timer = null;
+        }
+        this._albumTimer = null;
+    },
+
+    _pauseAlbumTimer() {
+        const st = this._albumTimer;
+        if (!st || !st.timer) {
+            return;
+        }
+        clearTimeout(st.timer);
+        st.timer = null;
+        st.remaining = Math.max(0, st.remaining - (Date.now() - st.startedAt));
+        st.paused = true;
+    },
+
+    _resumeAlbumTimer() {
+        const st = this._albumTimer;
+        if (!st || st.timer) {
+            return;
+        }
+        st.paused = false;
+        st.startedAt = Date.now();
+        st.timer = setTimeout(function () {
+            st.timer = null;
+            if (typeof st.onExpire === 'function') {
+                st.onExpire();
+            }
+        }, Math.max(1, st.remaining));
+    },
+
     _saveToAlbum(filePath) {
+        const that = this;
         return new Promise(function (resolve, reject) {
             if (!wx.saveImageToPhotosAlbum) {
                 reject(new Error('album unsupported'));
                 return;
             }
             let done = false;
-            let timer = null;
             function finish(err) {
                 if (done) {
                     return;
                 }
                 done = true;
-                if (timer) {
-                    clearTimeout(timer);
-                    timer = null;
-                }
+                that._releaseAlbumTimer();
                 if (err) {
                     reject(err);
                 } else {
                     resolve();
                 }
             }
-            timer = setTimeout(function () {
-                const err = new Error('album write timeout');
-                err.code = 'album_timeout';
-                finish(err);
-            }, 10000);
+            that._albumTimer = {
+                remaining: 10000,
+                startedAt: Date.now(),
+                timer: null,
+                paused: false,
+                onExpire: function () {
+                    const err = new Error('album write timeout');
+                    err.code = 'album_timeout';
+                    finish(err);
+                },
+            };
+            that._resumeAlbumTimer();
             wx.saveImageToPhotosAlbum({
                 filePath: filePath,
                 success: function () { finish(null); },
                 fail: function (err) { finish(err || new Error('save failed')); },
             });
         });
+    },
+
+    // 微信隐私授权：触发页就地弹窗；等待授权期间相册计时暂停
+    showPrivacyPopup() {
+        privacyPopup.methods.showPrivacyPopup.call(this);
+        this._pauseAlbumTimer();
+    },
+    onPrivacyAgree() {
+        privacyPopup.methods.onPrivacyAgree.call(this);
+    },
+    onPrivacyDecline() {
+        privacyPopup.methods.onPrivacyDecline.call(this);
+    },
+    goPrivacyPage() {
+        privacyPopup.methods.goPrivacyPage.call(this);
+    },
+    afterPrivacyAgree() {
+        this._resumeAlbumTimer();
+    },
+    afterPrivacyDecline() {
+        this._resumeAlbumTimer();
+    },
+
+    // 分享页主按钮随状态切换：失败态即「重新生成预览」（与占位图共用同一重试入口），就绪才保存
+    onMainAction() {
+        if (this._saving) {
+            return;
+        }
+        if (this.data.sharePreviewError) {
+            this.onRetryPreview({ currentTarget: { dataset: { slot: 'share' } } });
+            return;
+        }
+        this.onSaveCard();
     },
 
     onSaveCard() {
@@ -982,6 +1070,14 @@ Page({
             // errno 112：小程序隐私协议未声明相册（仅写入）权限，属于平台配置问题而非用户拒绝
             const scopeNotDeclared = !!(err && (Number(err.errno) === 112 || /privacy agreement/i.test(raw)));
             const denied = !scopeNotDeclared && /auth|authorize|permission|deny|refuse|privacy/i.test(raw);
+            const missing = !scopeNotDeclared && !denied && /not exist|no such file|file not found|ENOENT|fail file/i.test(raw);
+            if (missing) {
+                // 临时文件已失效：这就是「文件失效时回到重试预览」的路径
+                that._saving = false;
+                that.setData({ saving: false, saveFeedback: '海报预览已失效，请重新生成。', saveFeedbackError: true });
+                that._failPreview('share', filePath, '海报预览已失效，请点击重试。');
+                return;
+            }
             let message = '海报保存失败，请再试一次。';
             if (code === 'album_timeout') {
                 message = '相册写入结果未知，请先到相册确认后再试。';

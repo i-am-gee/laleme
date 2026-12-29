@@ -15,11 +15,12 @@ const { getNavTop } = require('../../utils/nav.js');
 const cloud = require('../../utils/cloud.js');
 const sync = require('../../utils/sync.js');
 const theme = require('../../utils/theme.js');
+const privacyPopup = require('../../utils/privacy-popup.js');
 
 const store = createRecordStore();
 
-Page({
-    data: {
+Page(Object.assign({
+    data: Object.assign({}, privacyPopup.data, {
         xmas: false,
         countText: '0 条',
         firstText: '-',
@@ -27,10 +28,13 @@ Page({
         navTop: 72,
         cloudOn: false,
         cloudStatus: '未同步',
+        cloudHint: '开启后换手机、清缓存都能找回',
+        cleanupPending: false,
+        cleanupText: '',
         dailyRemind: false,
         remindQuota: 0,
         remindStatus: '点「开启」授权一次，攒一次提醒',
-    },
+    }),
 
     onLoad() {
         this.setData({ navTop: getNavTop() });
@@ -42,6 +46,10 @@ Page({
         } catch (e) {
             // 忽略
         }
+    },
+
+    onUnload() {
+        privacyPopup.onPageUnload(this);
     },
 
     onShow() {
@@ -71,11 +79,53 @@ Page({
     // 2 秒内打了几十次请求，触发服务端 120 次/分的限流（429），
     // 界面却显示成「连不上服务器」，把问题伪装成了网络故障。
     refreshCloudStatus() {
-        const cfg = cloud.readConfig();
-        const last = cfg.lastSync ? minuteStr(cfg.lastSync) : '';
+        const sut = cloud.syncState();
+        const last = sut.lastSync ? minuteStr(sut.lastSync) : '';
+        let cloudHint;
+        if (sut.state === 'on') {
+            cloudHint = last ? '最近同步 ' + last : '等待首次同步';
+        } else if (sut.state === 'suspended') {
+            cloudHint = '此前已开启过云同步，点开关确认是否继续';
+        } else if (sut.state === 'closing') {
+            cloudHint = '关闭待确认，联网后自动完成';
+        } else if (sut.state === 'off') {
+            cloudHint = '已关闭，记录只保存在本机';
+        } else {
+            cloudHint = '开启后换手机、清缓存都能找回';
+        }
+        let kind = '';
+        try {
+            kind = require('../../utils/squat.js').pendingCleanupKind();
+        } catch (e) {
+            kind = '';
+        }
+        const CLEANUP_LABEL = { leave: '退出 PK 榜', cloud_off: '关闭云同步', purge: '删除云端数据' };
         this.setData({
-            cloudOn: !!cfg.enabled,
-            cloudStatus: cfg.lastSync ? '最近同步 ' + last : '等待首次同步',
+            cloudOn: sut.state === 'on',
+            cloudStatus: cloudHint,
+            cloudHint: cloudHint,
+            cleanupPending: sut.pendingCleanup,
+            cleanupText: kind && CLEANUP_LABEL[kind] ? CLEANUP_LABEL[kind] : '',
+        });
+    },
+
+    // 重试未完成的云端清理任务（退出 PK / 关闭云同步 / 删除云端数据）
+    retryCleanup() {
+        const that = this;
+        haptics.tap();
+        wx.showLoading({ title: '处理中' });
+        require('../../utils/squat.js').retryPendingCleanup().then(function (ok) {
+            wx.hideLoading();
+            that.refreshCloudStatus();
+            that.refresh();
+            if (that.syncIfNeeded) {
+                that.syncIfNeeded();
+            }
+            wx.showToast({ title: ok ? '已完成' : '仍未完成，联网后会自动重试', icon: 'none' });
+        }).catch(function () {
+            wx.hideLoading();
+            that.refreshCloudStatus();
+            wx.showToast({ title: '仍未完成，联网后会自动重试', icon: 'none' });
         });
     },
 
@@ -148,7 +198,7 @@ Page({
                 cancelText: '再想想',
                 success(res) {
                     if (!res.confirm) {
-                        that.setData({ cloudOn: true });
+                        that.refreshCloudStatus();
                         return;
                     }
                     wx.showLoading({ title: '正在关闭' });
@@ -171,14 +221,17 @@ Page({
             });
             return;
         }
+        const suspended = cloud.readConfig().choice === 'suspended';
         wx.showModal({
-            title: '开启云同步',
-            content: '开启后，记录会上传到云端，用于换手机或清缓存后恢复。数据只用于你本人的记录恢复，不会展示给任何人。可随时关闭并删除云端数据。',
+            title: suspended ? '继续使用云同步' : '开启云同步',
+            content: (suspended
+                ? '检测到此前开启过云同步。确认后会把本机记录与云端已有备份合并，用于换手机或清缓存后恢复。'
+                : '开启后，记录会上传到云端，用于换手机或清缓存后恢复。') + '数据只用于你本人的记录恢复，不会展示给任何人。可随时关闭并删除云端数据。',
             confirmText: '开启',
             cancelText: '再想想',
             success(res) {
                 if (!res.confirm) {
-                    that.setData({ cloudOn: false });
+                    that.refreshCloudStatus();
                     return;
                 }
                 wx.showLoading({ title: '同步中' });
@@ -195,7 +248,7 @@ Page({
                     wx.showToast({ title: '已开启', icon: 'success' });
                 }).catch(function (err) {
                     wx.hideLoading();
-                    that.setData({ cloudOn: false });
+                    that.refreshCloudStatus();
                     // 底层 errMsg（如 request:fail net::ERR_CONNECTION_RESET）对用户没有意义，
                     // 统一成一句可理解的提示，细节留给 console
                     console.warn('[cloud] enable failed', err && err.message, err && err.httpStatus);
@@ -275,7 +328,7 @@ Page({
             });
         });
     },
-});
+}, privacyPopup.methods));
 
 // 自定义 tabBar 需要页面自己同步选中项
 function syncTabBar(page, index) {

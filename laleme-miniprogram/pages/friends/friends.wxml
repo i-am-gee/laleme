@@ -9,6 +9,15 @@
         </view>
     </block>
 
+    <!-- 云端清理待确认（退出 PK / 关闭云同步 / 删除云端数据）：不展示旧榜，给明确状态与重试 -->
+    <block wx:elif="{{cleanupPending}}">
+        <view class="card card-pad fs-empty">
+            <view class="fs-empty-d">云端操作待完成{{cleanupText ? '：' + cleanupText : ''}}</view>
+            <view class="fs-empty-d">上次操作还没有得到服务器确认，联网后会自动继续；也可以点下面立即重试。</view>
+            <view class="fs-empty-btn" bindtap="retryCleanup">重试</view>
+        </view>
+    </block>
+
     <!-- 云同步关闭：无法上榜，引导去「我的」开启 -->
     <block wx:elif="{{cloudOff}}">
         <view class="card card-pad join-card">

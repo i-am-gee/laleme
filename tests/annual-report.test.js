@@ -167,5 +167,11 @@ check('分享公开模型：默认不含次数，开启才有 countYear/countTex
     assert.strictEqual(off.greeting, '愿你新年，事事顺顺！');
     assert.strictEqual(off.question, '你是哪只羊？');
     assert.strictEqual(off.cardYear, '2027');
+    // 公开段位标识：只接受白名单 key，非法值不入模型
+    const withRank = annual.buildShareModel(report, theme, false, 'diamond');
+    assert.strictEqual(withRank.rankKey, 'diamond');
+    const badRank = annual.buildShareModel(report, theme, false, 'secret-tier');
+    assert.strictEqual('rankKey' in badRank, false);
+    assert.ok(annual.RANK_KEYS.indexOf('king') !== -1);
 });
 console.log('结果：' + passed + ' 通过' + (process.exitCode ? '（有失败）' : '，0 失败'));

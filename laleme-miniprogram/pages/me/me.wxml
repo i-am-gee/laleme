@@ -1,3 +1,4 @@
+<import src="../../templates/privacy-popup.wxml" />
 <view class="page {{xmas ? 'xmas' : ''}}">
     <!-- iOS Large Title -->
     <view class="nav-bar" style="padding-top: {{navTop}}px;">
@@ -17,9 +18,16 @@
         <view class="info-row">
             <view class="label-wrap">
                 <text class="label">云同步</text>
-                <text class="label-sub">{{cloudOn ? cloudStatus : '开启后换手机、清缓存都能找回'}}</text>
+                <text class="label-sub">{{cloudHint}}</text>
             </view>
             <switch class="cloud-switch" checked="{{cloudOn}}" color="#8b5e3c" bindchange="onCloudToggle" />
+        </view>
+        <view class="info-row" wx:if="{{cleanupPending}}" bindtap="retryCleanup">
+            <view class="label-wrap">
+                <text class="label">云端操作待完成{{cleanupText ? '：' + cleanupText : ''}}</text>
+                <text class="label-sub">上次操作尚未得到服务器确认，联网后会自动继续；点这里可立即重试</text>
+            </view>
+            <text class="value">重试</text>
         </view>
         <view class="info-row remind-row" bindtap="onAskRemind">
             <view class="label-wrap">
@@ -38,7 +46,7 @@
     <button class="ghost-btn" hover-class="ghost-hover" bindtap="goDataPage" bindtouchstart="onShareTouch">数据备份与恢复</button>
 
     <view class="card about">
-        <view class="about-text">「拉了么」v1.26.0 · 记录默认同步到云端（可随时关闭），仅用于你本人的数据恢复；不加入 PK 榜时，没有任何人能看到你的数据。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
+        <view class="about-text">「拉了么」v1.27.0 · 记录默认只保存在本机；你在「我的」主动开启云同步后才会上传，仅用于你本人的数据恢复；不加入 PK 榜时，没有任何人能看到你的数据。\n\n性状分类采用国际通用的布里斯托大便分类法（Bristol Stool Scale）。\n\n本应用不构成医疗建议，持续异常请咨询消化科医生。</view>
 
         <view class="about-divider"></view>
 
@@ -62,3 +70,5 @@
 <timer-bar />
 
 <launch-intro id="launchIntro" />
+
+<template is="privacyPopup" data="{{showPrivacy, privacySummary, privacyContractName}}" />

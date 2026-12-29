@@ -13,11 +13,8 @@ const CONFETTI_COLORS = ['#f0997b', '#97c459', '#85b7eb', '#ed93b1', '#fac775', 
 // 分享致谢走金色系，和「闪闪发光」的文案对上
 const THANKS_COLORS = ['#f3d18a', '#e9cb80', '#ffd980', '#c9a04e', '#f6e3b0', '#f0997b'];
 
-const PRIVACY_SUMMARY = [
-    '1. 你的打卡记录仅保存在本机（本地存储），不上传、不收集任何个人信息。',
-    '2. 仅在你主动点击分享时，微信向你选择的好友发送打卡统计卡片。',
-    '3. 全文见「用户隐私保护指引」，同意后即可使用。',
-].join('\n');
+const privacyPopup = require('../../utils/privacy-popup.js');
+const PRIVACY_SUMMARY = privacyPopup.PRIVACY_SUMMARY;
 
 // 分享致谢的彩带：金色系为主，落得比庆祝慢一点，才有"飘下来"的感觉
 function buildThanksConfetti() {
@@ -430,10 +427,7 @@ Page({
             title: '我连续 ' + up.days + ' 天，升到「' + up.name + '」，你敢来挑战吗',
             path: '/pages/index/index?challenge=1&streak=' + up.days + '&month=' + month,
         };
-        const poster = share.getPosterPath();
-        if (poster) {
-            info.imageUrl = poster;
-        }
+        info.imageUrl = share.getPosterImage(this._stats);
         return info;
     },
 
@@ -454,10 +448,7 @@ Page({
         const info = this._shareRank
             ? { title: '我连续 ' + this._shareRank.days + ' 天，升到「' + this._shareRank.name + '」，来挑战' }
             : { title: '今天拉了么？我已经连续 ' + streak + ' 天了' };
-        const path = share.getPosterPath();
-        if (path) {
-            info.imageUrl = path;
-        }
+        info.imageUrl = share.getPosterImage(stats);
         return info;
     },
 
@@ -785,12 +776,7 @@ Page({
     },
 
     resolvePendingPrivacy() {
-        const app = getApp();
-        if (app && app.globalData.privacyResolve) {
-            const resolve = app.globalData.privacyResolve;
-            app.globalData.privacyResolve = null;
-            resolve({ event: 'agree', buttonId: 'agree-btn' });
-        }
+        require('../../utils/privacy-auth.js').agree(this);
     },
 
     onPrivacyDecline() {
@@ -803,12 +789,7 @@ Page({
             confirmColor: '#e24b4a',
             success: function (res) {
                 if (res.confirm) {
-                    const app = getApp();
-                    if (app.globalData.privacyResolve) {
-                        const resolve = app.globalData.privacyResolve;
-                        app.globalData.privacyResolve = null;
-                        resolve({ event: 'disagree' });
-                    }
+                    require('../../utils/privacy-auth.js').disagree(that);
                     if (wx.exitMiniProgram) {
                         wx.exitMiniProgram({ fail: function () {} });
                     }
@@ -964,6 +945,7 @@ Page({
 
     onUnload() {
         this._visible = false;
+        privacyPopup.onPageUnload(this);
         if (typeof this.stopTick === 'function') {
             this.stopTick();
         }

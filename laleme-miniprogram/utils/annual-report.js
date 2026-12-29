@@ -217,8 +217,12 @@ function buildReport(records) {
     return report;
 }
 
+// 海报公开的段位标识白名单（只公开段位名与配色，不公开连续天数等实时数据）
+const RANK_KEYS = ['none', 'bronze', 'silver', 'gold', 'platinum', 'diamond', 'star', 'king'];
+
 // 预览与导出共用的公开字段模型：只包含确认公开的字段；次数仅在主动开启时加入
-function buildShareModel(report, theme, includeCount) {
+// rankKey：已结算段位标识（来自 rank.settledTier 的只读快照），非法值不入模型
+function buildShareModel(report, theme, includeCount, rankKey) {
     const model = {
         brand: BRAND,
         cardYear: '2027',
@@ -227,6 +231,9 @@ function buildShareModel(report, theme, includeCount) {
         greeting: GREETING,
         question: QUESTION,
     };
+    if (typeof rankKey === 'string' && RANK_KEYS.indexOf(rankKey) !== -1) {
+        model.rankKey = rankKey;
+    }
     if (includeCount && report) {
         model.countYear = YEAR;
         model.countText = YEAR + ' 年记录了 ' + report.count + ' 次';
@@ -241,6 +248,7 @@ module.exports = {
     GREETING: GREETING,
     QUESTION: QUESTION,
     CALENDAR_START_MONTH: CALENDAR_START_MONTH,
+    RANK_KEYS: RANK_KEYS,
     entryWindow: entryWindow,
     reportWindow: reportWindow,
     hasEligibleRecord: hasEligibleRecord,

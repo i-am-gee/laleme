@@ -1,12 +1,16 @@
-<view class="tabbar {{dim ? 'dim' : ''}}" wx:if="{{!hidden}}">
+<view class="tabbar {{dim ? 'dim' : ''}}" wx:if="{{!hidden}}" aria-role="tablist">
     <view
         class="tab {{selected === index ? 'active' : ''}} {{pressed === index ? 'pressed' : ''}}"
         wx:for="{{list}}"
         wx:key="path"
         data-index="{{index}}"
         bindtap="onTap"
+        aria-role="tab"
+        aria-selected="{{selected === index}}"
+        aria-label="{{item.text}}{{selected === index ? '，当前页' : ''}}"
+        aria-disabled="{{dim || locked}}"
     >
-        <image class="tab-icon" src="{{selected === index ? item.active : item.icon}}" mode="aspectFit" />
-        <text class="tab-text">{{item.text}}</text>
+        <image class="tab-icon" src="{{selected === index ? item.active : item.icon}}" mode="aspectFit" aria-hidden="true" />
+        <text class="tab-text" aria-hidden="true">{{item.text}}</text>
     </view>
 </view>

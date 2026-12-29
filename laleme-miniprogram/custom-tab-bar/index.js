@@ -23,18 +23,36 @@ Component({
     methods: {
         onTap(event) {
             const index = Number(event.currentTarget.dataset.index);
+            const list = this.data.list || LIST;
+            // 庆祝等阻断式浮层期间底栏压暗且不可交互（dim 不再只是视觉透明度）
+            if (this.data.dim || this.data.locked) {
+                return;
+            }
+            if (!list[index]) {
+                return;
+            }
             if (index === this.data.selected) {
                 haptics.tap();
                 return;
             }
             haptics.tap();
-            this.setData({ selected: index, pressed: index });
-            setTimeout(() => {
-                this.setData({ pressed: -1 });
+            // 按压动画即时反馈；选中态等 switchTab 成功后才切换（以实际到达页面为准）
+            const that = this;
+            this.setData({ pressed: index });
+            setTimeout(function () {
+                if (that.data.pressed === index) {
+                    that.setData({ pressed: -1 });
+                }
             }, 180);
             wx.switchTab({
-                url: LIST[index].path,
-                fail: function () {},
+                url: list[index].path,
+                success: function () {
+                    that.setData({ selected: index, pressed: -1 });
+                },
+                fail: function () {
+                    // 切换失败：保持原选中项，pressed 复位后允许再次点击重试
+                    that.setData({ pressed: -1 });
+                },
             });
         },
     },
