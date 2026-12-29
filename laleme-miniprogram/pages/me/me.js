@@ -254,11 +254,22 @@ Page(Object.assign({
                     // 底层 errMsg（如 request:fail net::ERR_CONNECTION_RESET）对用户没有意义，
                     // 统一成一句可理解的提示，细节留给 console
                     console.warn('[cloud] enable failed', err && err.message, err && err.httpStatus);
-                    // 服务端给了原因就照实说，只有真正的网络失败才提示检查网络
-                    wx.showToast({
-                        title: (err && err.fromServer) ? err.message : '连不上服务器，请检查网络后重试',
-                        icon: 'none',
-                    });
+                    const code = err && err.code;
+                    if (code === 'clear_pending' || code === 'cleanup_pending') {
+                        // 有未完成的本机清空或云端清理任务：弹窗引导先处理，不发起登录
+                        wx.showModal({
+                            title: '暂时无法开启云同步',
+                            content: (err && err.message) || '请先完成未处理的云端操作。',
+                            showCancel: false,
+                            confirmText: '知道了',
+                        });
+                    } else {
+                        // 服务端给了原因就照实说，只有真正的网络失败才提示检查网络
+                        wx.showToast({
+                            title: code === 'enable_skipped' ? '开启未完成，请稍后重试' : ((err && err.fromServer) ? err.message : '连不上服务器，请检查网络后重试'),
+                            icon: 'none',
+                        });
+                    }
                 });
             },
         });

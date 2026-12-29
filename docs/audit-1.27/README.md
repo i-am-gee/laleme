@@ -8,8 +8,8 @@
 ## 验收命令与结果（第二轮）
 
 ```bash
-node tests/audit-fixes.test.js                     # 25 通过（Asia/Shanghai）
-TZ=America/New_York node tests/audit-fixes.test.js # 25 通过
+node tests/audit-fixes.test.js                     # 26 通过（Asia/Shanghai）
+TZ=America/New_York node tests/audit-fixes.test.js # 26 通过
 node tests/annual-poster.test.js                   # 20 通过，0 失败
 TZ=Asia/Shanghai node tests/annual-report.test.js  # 15 通过，0 失败
 TZ=America/New_York node tests/annual-report.test.js # 15 通过，0 失败
@@ -59,3 +59,18 @@ node --check <全部改动 JS> / WXSS 括号 / JSON      # 通过 / 无异常
 - 真机读屏（底栏四项名称与当前项）、iOS/Android 字体回退下最长称号与 `9999` 次样本的视觉核对。
 - 正式提审发布需在 mp.weixin.qq.com 后台完成（命令行只能上传体验版）。
 - 通用 5:4 海报换皮、段位/PK 规则重定、全站深色主题、服务端重构按原审查不纳入本次整改。
+
+
+---
+
+## 第三轮整改（针对第二轮 Codex 复核，最终提交记录）
+
+第二轮复核结论：R04/R06/R10/R12/R13 通过；R01/R03/R05/R07 源码仍需整改；R11 证据需换成数值游标与真实接口格式；R02/R08/R09 剩余证据可延期到体验版阶段补验。以下为第三轮对必须修复项的处理与实测。
+
+| ID | 复核指出问题 | 第三轮改动 | 第三轮实测 |
+|---|---|---|---|
+| R01 | 开启在检查清理前清空旧令牌/游标，取消时 off 原凭据游标丢失；守卫未记录清理代次，清理在登录回包前已完成仍可能写令牌重开；首轮同步 skipped 仍走「已开启」 | `utils/sync.js enable()`：① 进入即先检查 `cleanupPending()` 与 `laleme_clear_pending`，命中则不改任何配置直接拒绝（错误码 `cleanup_pending` / `clear_pending`）；② 开启中只写 `{choice:'enabling', enabled:false}`，**不再清空**旧 token/游标；③ `guard = epoch!==myEp || cleanupPending() || cleanupGen()!==cleanupEp`（记录清理代次），贯穿 `cloud.login(profile, guard)` 与 `/api/login` 的 `isCancelled`；④ 登录成功且等旧轮次收尾后再次校验 guard 才提交 `{choice:'on', cursor:0, seqCursor:0…}`；⑤ `syncNow()` 返回 `skipped` 时抛 `enable_skipped` 不报已开启；⑥ catch：清理接管（含清理途中已完成）且 prev≠on → 落 `choice:'off'`；其他失败（登录失败/enable_skipped）按 prev 原样回滚 token/游标/seqCursor/lastSync；⑦ `enable()` 不再移除 `laleme_clear_pending`。`pages/me/me.js`：`clear_pending`/`cleanup_pending` 用不可取消弹窗「暂时无法开启云同步」引导用户先处理；`enable_skipped` toast「开启未完成，请稍后重试」 | 单测：清理挂起时先拒绝，`loginCalls=0/requests=0`，原 `off/token=oldtok/cursor=5` 完整保留；`clear_pending` 时拒绝且标记保留、配置不变；**登录回包前清理任务已完成场景**（测试中在 `/api/login` 未回包期间跑完 `squat.leavePk()` 使清理代次递增且任务移除）→ enable 抛错、最终 `choice:'off'`、`token='oldtok'`、`cursor=5`、`seqCursor=7` 未被竞态回包改写，登录仅 1 次。模拟器我的页真实开关入口：清空未完成（`laleme_clear_pending`）时点开启 → 二次弹窗标题「暂时无法开启云同步」正文「本机清空尚未完成，请先到「数据备份与恢复」重试完成清空。」、`laleme_cloud` 仍为空、`laleme_clear_pending` 仍在、请求 0、`settleExpiredTimer()` 返回 false 且记录 0；挂起清理任务时点开启 → 二次弹窗正文「有云端操作尚未完成，请先完成后再开启云同步。」、请求 0、原 `{choice:'off',token:'oldtok',cursor:5}` 与任务 `task-x` 均保持不变；之后从数据页重试清空成功（状态「已清空…」、pending 移除、timer 移除、`laleme_local_cleared` 保留）。首轮离线开启失败回滚、登录成功后才 on、清理挂起不发请求等保持通过 |
+| R03 | `enable()` 在登录前移除 `laleme_clear_pending`，清空失败后点开启再离线回滚只恢复 `local_cleared`，残留过期计时回前台仍会落库 | `sync.enable()` 遇到 `laleme_clear_pending` 直接拒绝并引导（见 R01），不再移除该标记；`laleme_clear_pending` 仅由 `pages/data/data.js::doClear` 全部步骤成功后移除；`app.settleExpiredTimer()` 遇该标记返回 false | 单测 clear_pending 保留断言；模拟器：制造计时清除失败（`laleme_clear_pending` 存在、计时仍在、记录未删）→ 我的页点开启被引导拒绝 → 将计时改为已过期并调用 `getApp().settleExpiredTimer()` → 返回 false、记录仍 0、计时仍在；从数据页 `clearAll()` 重试 → 成功提示「已清空本机全部数据…」、toast「已清空」、`laleme_clear_pending` 与计时均移除、`laleme_local_cleared` 保留（同步封锁到再次明确开启） |
+| R05 | 导入确认用 `syncState().state==='on'` 判断提示，登录成功首轮同步期间 cfg 已 on 但 state 仍 enabling，提示「只保存在本机」随后却上传；确认期间资格变化未重新确认 | `pages/data/data.js` 新增 `syncWillUpload()`：`cloud.isEnabling()` 或 `cloud.isSyncOn(cfg)` 且无 `local_cleared`/挂起清理 为可上传；确认框文案与数据页 tip/`cloudOn` 都用它；`importText` 在弹确认框时记录 `willUpload`，用户确认瞬间再次计算，若变化则放弃本次确认并重新执行 `importText` 按最新资格重新列差异确认 | 单测：CSV/mergeMany 相关全部保持通过。模拟器数据页真实粘贴入口：① 模拟首轮同步在途（`laleme_cloud.choice:'on'` + `cloud.setEnabling(true)`）→ 确认框文案「新增 1 条记录。新增记录会同步到云端备份。…」、页面 `cloudOn=true`；② 确认框打开期间把状态改为 `off` 且结束 enabling（资格 true→false）后点确认 → 未写入（records=0、`_importing=true`），立即弹出第二个确认框「新增 1 条记录。新增记录只保存在本机。…」；确认第二框后写入成功：`resultShow=true, added=1, skipped=0, records=1, _importing=false` |
+| R07 | 普通写后同步走 `sync.js` 的 `emitSyncDone` 监听器，段位页未订阅；写后同步在途时切到段位页，拉取合入新记录后仍可用旧快照分享 | `pages/stats/stats.js` `onLoad` 订阅 `sync.onSyncDone(() => this.onSyncDone())`，`onUnload` 解绑；`onSyncDone` 重算 `_shareStats` 并 `ensurePoster`（drawSeq token 已在第二轮就位） | 模拟器从**真实写入入口**验证：数据页粘贴导入 2026-12-08 记录（自动确认）→ 写后同步触发 `POST /api/sync/push`（响应）→ `GET /api/sync/pull?sinceSeq=0…` 被扣住在途；在拉取未回包时 `wx.switchTab` 到段位页 → 页面初始 `_shareStats` 为 2 天（key `…0001…`）且海报已生成为 `.../ykeu…png`；随后释放被扣住的拉取回包（合入远端 2026-12-15 记录，`seqCursor:1`）→ 未手动调用任何页面方法，段位页通过订阅自动刷新：`_shareStats.monthDays 2→3`、key 变为 `…0010…`、`getPosterImage(newStats)` 为新 PNG `.../wdTw…png`（非通用图）、记录总数 3；整个过程请求日志仅 `POST push` + `GET pull` 各 1 次 |
+| R11 | 证据用字符串 `cursor-2` 且 mock `fetchInbox`，实际会转成 `afterSeq=0`；缺数值游标两页、ACK 与在途轮询交错 | 无代码改动（逻辑首轮已实现）；重做接口级实测 | 模拟器不 mock `fetchInbox`，只在 `wx.request` 层按真实 URL 返回数据：`p.openInbox()` → `GET /api/pk/squat/cheers/inbox?limit=50` 返回 seq 101/102、`hasMore:true, ackedSeq:100, unreadCount:2, receivedCount:2` → 页面 items `[101:甲,102:乙]`、`inboxAckSeq=102`、`canAck=true`；调用 `onInboxMore()` → `GET /api/pk/squat/cheers/inbox?afterSeq=102&limit=50` → items `[101,102,103:丙]`、`inboxAckSeq=103`、`hasMore=false`；等待真实 10 秒轮询 → `GET /api/pk/squat/cheers/inbox?afterSeq=103&limit=20` 返回空 items → 列表仍 3 条、`inboxAckSeq=103`、`hasMore=false`、`inboxCanAck=true`、`unreadCount=1`、`inboxUnreadHint='还有 1 张未读…'`、`inboxError=''`、`loading=false`；ACK 交错：再等轮询发出 `?afterSeq=103&limit=20` 并扣住回包 → 调用 `onInboxAck()` 发出 `POST /api/pk/squat/cheers/ack {"throughSeq":103}`（扣住回包）→ `inboxAcking=true`；此时释放在途轮询回包（含 seq 104 新签）→ 被丢弃：列表仍 `[101,102,103]`、`inboxAckSeq=103`、`unread=1`、`acking=true`；释放 ACK 成功 `{ok:true,ackedSeq:103}` 完成对账 → `laleme_squat_ack=103`、`inboxAcking=false`、`inboxCanAck=false`、`inboxAckText='已标为已读'`，旧轮询的 seq104 未出现在列表/未读边界中 |

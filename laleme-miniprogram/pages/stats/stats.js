@@ -6,6 +6,7 @@ const rank = require('../../utils/rank.js');
 const { getNavTop } = require('../../utils/nav.js');
 const theme = require('../../utils/theme.js');
 const dateRange = require('../../utils/date-range.js');
+const sync = require('../../utils/sync.js');
 
 const store = createRecordStore();
 
@@ -52,6 +53,17 @@ Page({
 
     onLoad() {
         this.setData({ navTop: getNavTop() });
+        // 接通实际同步完成事件：写后同步/后台拉取合入新记录后，段位页立即刷新分享快照与海报，避免分享旧日历
+        this._syncOff = sync.onSyncDone(() => {
+            this.onSyncDone();
+        });
+    },
+
+    onUnload() {
+        if (this._syncOff) {
+            this._syncOff();
+            this._syncOff = null;
+        }
     },
 
     onShow() {

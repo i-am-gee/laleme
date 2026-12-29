@@ -25,6 +25,28 @@ function rowSig(r) {
     ].join('|');
 }
 
+// 新增记录在写后同步时是否真的会上传：统一按同步资格判断（开启中/已开启且无清空封锁与挂起清理）
+function syncWillUpload() {
+    try {
+        if (cloud.isEnabling()) {
+            return true;
+        }
+        const cfg = cloud.readConfig();
+        if (!cloud.isSyncOn(cfg)) {
+            return false;
+        }
+        if (require('../../utils/sync.js').isLocalCleared()) {
+            return false;
+        }
+        if (require('../../utils/squat.js').hasPendingCleanup()) {
+            return false;
+        }
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
 const CLEANUP_LABEL = {
     leave: '退出 PK 榜',
     cloud_off: '关闭云同步',
@@ -83,7 +105,7 @@ const def = {
             kind = '';
         }
         this.setData({
-            cloudOn: sut.state === 'on' && !!cloud.readConfig().token,
+            cloudOn: syncWillUpload() && !!cloud.readConfig().token,
             // 曾经上过云（还有 token 或有过同步记录）：即使关了同步也要留删除入口
             cloudEver: sut.hasCloudData,
             cleanupPending: sut.pendingCleanup,
@@ -368,9 +390,9 @@ const def = {
                 parts.push('分享进度 ' + curMeta.shareCount + ' → ' + nextCount + ' 次');
             }
 
-            const sut = cloud.syncState();
+            const willUpload = syncWillUpload();
             const syncNote = fresh.length
-                ? (sut.state === 'on' ? '新增记录会同步到云端备份。' : '新增记录只保存在本机。')
+                ? (willUpload ? '新增记录会同步到云端备份。' : '新增记录只保存在本机。')
                 : '';
             wx.showModal({
                 title: '确认导入',
@@ -382,6 +404,12 @@ const def = {
                     if (!res.confirm) {
                         that._importing = false;
                         that.setStatus('已取消，数据没有变化。', 'info');
+                        return;
+                    }
+                    // 确认期间同步资格发生变化（开启/关闭/清空/清理接管）：按最新状态重新核对后再确认
+                    if (syncWillUpload() !== willUpload) {
+                        that._importing = false;
+                        that.importText(text, sourceLabel);
                         return;
                     }
                     that.doImport(rows, invalid, meta);

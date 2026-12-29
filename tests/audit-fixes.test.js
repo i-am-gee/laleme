@@ -15,6 +15,7 @@ global.wx = {
     getStorageSync(k) { return Object.prototype.hasOwnProperty.call(store, k) ? JSON.parse(JSON.stringify(store[k])) : ''; },
     setStorageSync(k, v) { store[k] = JSON.parse(JSON.stringify(v)); },
     removeStorageSync(k) { delete store[k]; },
+    getStorageInfoSync() { return { keys: Object.keys(store) }; },
     clearStorageSync() { Object.keys(store).forEach((k) => delete store[k]); },
     login(opt) {
         loginCalls += 1;
@@ -214,22 +215,68 @@ async function main() {
         assert.strictEqual(cloud.syncState().state, 'unset');
         assert.strictEqual(sync.isLocalCleared(), true, '开启失败应恢复清空封锁');
     });
-    await checkAsync('enable：期间清理任务接管（关闭云）→ 取消登录并落到关闭待确认，不写成已开启', async () => {
-        resetStore({ laleme_cloud: { choice: '', mode: 'http' }, laleme_squat_pending_task: { id: 'tk', kind: 'cloud_off', stage: 'server' } });
+    await checkAsync('enable：先检查挂起清理任务与未完成清空，直接拒绝且不改任何配置', async () => {
+        resetStore({ laleme_cloud: { choice: 'off', token: 'oldtok', cursor: 5, lastSync: 111 }, laleme_squat_pending_task: { id: 'tk', kind: 'cloud_off', stage: 'server' } });
         let failed = null;
         try {
             await sync.enable({});
         } catch (e) {
             failed = e;
         }
-        assert.ok(failed, '清理挂起时应中止开启');
-        assert.strictEqual(loginCalls, 0, '清理挂起时不应发起登录');
+        assert.ok(failed && failed.code === 'cleanup_pending', '清理挂起时应在登录前拒绝');
+        assert.strictEqual(loginCalls, 0);
         assert.strictEqual(requests.length, 0);
+        let cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cfg.token, 'oldtok');
+        assert.strictEqual(cfg.cursor, 5);
+        assert.strictEqual(cloud.isEnabling(), false);
+        // 未完成清空：同样拒绝且保留 clear_pending，由页面引导先去完成清空
+        resetStore({ laleme_cloud: { choice: 'off', token: 'oldtok', cursor: 5 }, laleme_clear_pending: 12345 });
+        failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed && failed.code === 'clear_pending');
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cfg.token, 'oldtok');
+        assert.strictEqual(cfg.cursor, 5);
+        assert.strictEqual(store.laleme_clear_pending, 12345, '开启不得清除未完成的清空标记');
+        assert.strictEqual(loginCalls, 0);
+    });
+    await checkAsync('enable：登录回包前清理任务已完成（清理代次变化）→ 旧回包不写令牌、不重新开启', async () => {
+        resetStore({ laleme_cloud: { choice: 'off', mode: 'http', token: 'oldtok', cursor: 5, seqCursor: 7, seqCursorId: 'x', lastSync: 111 } });
+        const squat = require(path.join(ROOT, 'utils', 'squat.js'));
+        mode.requestFns = [
+            function (opt) {
+                // 模拟登录请求在途时，用户完成了一次退榜清理：清理代次递增且任务收尾移除
+                squat.leavePk().then(function () {
+                    opt.success({ statusCode: 200, data: { token: 'new-tok-from-race' } });
+                }, function () {
+                    opt.fail && opt.fail({ errMsg: 'leave failed' });
+                });
+            },
+            function (opt) { opt.success({ statusCode: 200, data: { ok: true } }); }, // /api/pk/leave
+        ];
+        let failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed, '清理代次变化后开启应中止');
         const cfg = cloud.readConfig();
         assert.strictEqual(cfg.choice, 'off');
         assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cfg.token, 'oldtok', '不得写入竞态回包的令牌');
+        assert.strictEqual(cfg.cursor, 5, '原游标保留');
+        assert.strictEqual(cfg.seqCursor, 7);
+        assert.strictEqual(squat.hasPendingCleanup(), false, '清理任务应已完成');
         assert.strictEqual(cloud.isEnabling(), false);
-        assert.strictEqual(cloud.syncState().state, 'closing');
+        assert.strictEqual(requests.filter(function (r) { return r.url.indexOf('/api/login') !== -1; }).length, 1);
     });
     await checkAsync('在途拉取迟到 + 本机清空：旧回包不写回记录、不落游标', async () => {
         resetStore({ laleme_cloud: { choice: 'on', enabled: true, token: 't', mode: 'http' }, laleme_records: [{ id: 'r1', timestamp: local(2026, 6, 1, 10), durationMin: 5 }] });

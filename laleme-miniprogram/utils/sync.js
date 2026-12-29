@@ -476,60 +476,90 @@ function enable(profile) {
     let prev = null;
     let hadCleared = false;
     let myEp = 0;
-    cloud.setEnabling(true);
+    let cleanupEp = 0;
+    const errOf = function (code, message) {
+        const e = new Error(message);
+        e.code = code;
+        return e;
+    };
     return Promise.resolve().then(function () {
+        // 1) 先检查挂起清理任务与未完成清空：有则不改动任何配置，直接拒绝并让页面引导先处理
+        if (cleanupPending()) {
+            throw errOf('cleanup_pending', '有云端操作尚未完成，请先完成后再开启云同步。');
+        }
+        let clearPending = false;
+        try {
+            clearPending = !!wx.getStorageSync(CLEAR_PENDING_KEY);
+        } catch (e2) {
+            clearPending = false;
+        }
+        if (clearPending) {
+            throw errOf('clear_pending', '本机清空尚未完成，请先到「数据备份与恢复」重试完成清空。');
+        }
         prev = cloud.readConfig();
         hadCleared = isLocalCleared();
-        // 再次明确开启：解除本机清空后的同步封锁（含未完成的清空残留标记），并开启全新的同步代次
         try {
             wx.removeStorageSync(LOCAL_CLEARED_KEY);
         } catch (e) { /* ignore */ }
-        try {
-            wx.removeStorageSync(CLEAR_PENDING_KEY);
-        } catch (e) { /* ignore */ }
         invalidate();
         myEp = epoch;
-        // 独立的开启中状态：登录完成前不写成已开启，避免失败或中断后看起来已开启/被后台同步
-        cloud.writeConfig({ enabled: false, choice: 'enabling', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
-        const guard = function () { return epoch !== myEp || cleanupPending(); };
+        cleanupEp = cleanupGen();
+        cloud.setEnabling(true);
+        // 2) 开启中：保留旧令牌与游标（取消/失败按原归属恢复），不提前写成已开启
+        cloud.writeConfig({ enabled: false, choice: 'enabling' });
+        // 守卫同时校验本机清空代次与清理任务代次：即使清理在登录回包前已完成也能识别
+        const guard = function () {
+            return epoch !== myEp || cleanupPending() || cleanupGen() !== cleanupEp;
+        };
         return cloud.login(profile || {}, guard).then(function (res) {
             if (guard()) {
-                const err = new Error('操作已取消');
+                const err = errOf('cleanup_pending', '有云端操作尚未完成，请先完成后再开启云同步。');
                 err.cleanupAborted = true;
                 throw err;
             }
-            cloud.writeConfig({ enabled: true, choice: 'on' });
-            // 等被本机清空作废的旧同步轮次收尾，避免新开启复用到旧的 skipped 结果
+            // 等被本机清空作废的旧同步轮次收尾后再提交开启，避免复用到旧的 skipped 结果
             const old = running ? running.catch(function () {}) : Promise.resolve();
             return old.then(function () {
+                if (guard()) {
+                    const err = errOf('cleanup_pending', '有云端操作尚未完成，请先完成后再开启云同步。');
+                    err.cleanupAborted = true;
+                    throw err;
+                }
+                // 3) 登录成功且仍归属本次开启：此刻才提交已开启与全新游标
+                cloud.writeConfig({ enabled: true, choice: 'on', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '' });
                 return syncNow();
             }).then(function (stat) {
+                if (!stat || stat.skipped) {
+                    // 首轮同步被跳过（如清理/状态变化）：不得向页面报告已开启
+                    throw errOf('enable_skipped', '开启未完成，请稍后重试。');
+                }
                 cloud.setEnabling(false);
                 return { profile: res.profile, recordCount: res.recordCount, stat: stat };
             });
         });
     }).catch(function (err) {
         cloud.setEnabling(false);
-        // 开启失败回滚：不残留 enabling / enabled:true；token 保留 login 已拿到的那个，
-        // 请求可能已到过服务器，留住它才能继续「删除云端数据」。
-        // 若期间用户已发起关闭云/删除云端清理任务，则交由该任务接管（保持关闭待确认）。
+        // 失败/取消回滚：仅按原归属恢复；若清理任务接管或开启中途清理已完成，保持关闭待确认，绝不落回已开启
         try {
-            if (hadCleared) {
+            if (prev && hadCleared) {
                 wx.setStorageSync(LOCAL_CLEARED_KEY, Date.now());
             }
-            if (cleanupPending() && (!prev || prev.choice !== 'on')) {
+            const cleanupTookOver = !!(err && err.code === 'cleanup_pending') || cleanupPending();
+            if (cleanupTookOver && prev && prev.choice !== 'on') {
+                // 清理任务接管开启（或开启途中清理已开始/完成）：保持关闭待确认，不恢复成其他状态也不落回已开启
                 cloud.writeConfig({ enabled: false, choice: 'off' });
             } else if (prev) {
+                // 登录失败 / 首轮同步被跳过 / 其他取消：按 prev 原样回滚（含原 token、游标与 lastSync）
                 const cur = cloud.readConfig();
                 cloud.writeConfig({
                     enabled: prev.choice === 'on',
                     choice: prev.choice,
-                    cursor: prev.cursor,
+                    cursor: prev.cursor || 0,
                     cursorId: prev.cursorId || '',
                     seqCursor: prev.seqCursor || 0,
                     seqCursorId: prev.seqCursorId || '',
-                    token: cur.token || prev.token || '',
-                    lastSync: prev.lastSync,
+                    token: prev.token || cur.token || '',
+                    lastSync: prev.lastSync || 0,
                 });
             }
         } catch (e2) { /* ignore */ }
