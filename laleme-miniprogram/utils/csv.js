@@ -154,6 +154,17 @@ function validYmd(y, m, d) {
     return y >= 1970 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
 }
 
+// 无时区时间按本地时间解释，并回读分量校验：夏令时跳过的本地时刻（如纽约 2026-03-08 02:30）视为无效
+function localValidated(y, mo, d, hh, mi, ss, ms) {
+    const dt = new Date(y, mo - 1, d, hh, mi, ss, ms);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d
+        || dt.getHours() !== hh || dt.getMinutes() !== mi || dt.getSeconds() !== ss
+        || dt.getMilliseconds() !== ms) {
+        return NaN;
+    }
+    return dt.getTime();
+}
+
 // 日期解析（严格校验分量，2026-02-30 这类不存在的日期不会被自动滚到 3 月）：
 //   ISO 8601（带 Z / 时区偏移 或 不带时区按本地时间）  /  2026-11-13 20:00  /  2026/11/13 20:00:00
 function parseDateCell(raw) {
@@ -187,9 +198,8 @@ function parseDateCell(raw) {
             }
             return Date.UTC(y, mo - 1, d, hh, mi, ss, ms) - offsetMin * 60000;
         }
-        // 不带时区的 ISO 按本地时间
-        const local = new Date(y, mo - 1, d, hh, mi, ss, ms).getTime();
-        return Number.isFinite(local) ? local : NaN;
+        // 不带时区的 ISO 按本地时间（分量回读校验，拒绝夏令时跳过的本地时刻）
+        return localValidated(y, mo, d, hh, mi, ss, ms);
     }
     // 2) 本地日期时间：YYYY-M-D[ HH:mm[:ss]] 或 YYYY/M/D
     m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
@@ -203,13 +213,8 @@ function parseDateCell(raw) {
         if (!validYmd(y, mo, d) || hh > 23 || mi > 59 || ss > 59) {
             return NaN;
         }
-        const dt = new Date(y, mo - 1, d, hh, mi, ss, 0);
-        // 夏令时跳变等导致分量被改写时视为无效
-        if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d
-            || dt.getHours() !== hh || dt.getMinutes() !== mi || dt.getSeconds() !== ss) {
-            return NaN;
-        }
-        return dt.getTime();
+        // 夏令时跳变等导致分量被改写时视为无效（与无时区 ISO 共用同一校验）
+        return localValidated(y, mo, d, hh, mi, ss, 0);
     }
     return NaN;
 }

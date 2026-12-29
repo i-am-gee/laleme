@@ -7,6 +7,7 @@ const { STORAGE_KEY } = require('./constants.js');
 
 const TOMB_KEY = 'laleme_tombstones';
 const LOCAL_CLEARED_KEY = 'laleme_local_cleared';
+const CLEAR_PENDING_KEY = 'laleme_clear_pending';
 const BATCH = 200;
 
 // 同步完成通知：供 PK 榜等页面在本机写入/远端拉取有变更后做一次合并刷新，避免切 Tab 时额外打一轮全量同步
@@ -474,33 +475,51 @@ function syncAfterWrite() {
 function enable(profile) {
     let prev = null;
     let hadCleared = false;
+    let myEp = 0;
+    cloud.setEnabling(true);
     return Promise.resolve().then(function () {
         prev = cloud.readConfig();
         hadCleared = isLocalCleared();
-        // 再次明确开启：解除本机清空后的同步封锁，并开启全新的同步代次
+        // 再次明确开启：解除本机清空后的同步封锁（含未完成的清空残留标记），并开启全新的同步代次
         try {
             wx.removeStorageSync(LOCAL_CLEARED_KEY);
         } catch (e) { /* ignore */ }
+        try {
+            wx.removeStorageSync(CLEAR_PENDING_KEY);
+        } catch (e) { /* ignore */ }
         invalidate();
-        cloud.writeConfig({ enabled: true, choice: 'on', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
-        return cloud.login(profile || {}).then(function (res) {
+        myEp = epoch;
+        // 独立的开启中状态：登录完成前不写成已开启，避免失败或中断后看起来已开启/被后台同步
+        cloud.writeConfig({ enabled: false, choice: 'enabling', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', token: '' });
+        const guard = function () { return epoch !== myEp || cleanupPending(); };
+        return cloud.login(profile || {}, guard).then(function (res) {
+            if (guard()) {
+                const err = new Error('操作已取消');
+                err.cleanupAborted = true;
+                throw err;
+            }
+            cloud.writeConfig({ enabled: true, choice: 'on' });
             // 等被本机清空作废的旧同步轮次收尾，避免新开启复用到旧的 skipped 结果
             const old = running ? running.catch(function () {}) : Promise.resolve();
             return old.then(function () {
                 return syncNow();
             }).then(function (stat) {
+                cloud.setEnabling(false);
                 return { profile: res.profile, recordCount: res.recordCount, stat: stat };
             });
         });
     }).catch(function (err) {
-        // 开启失败回滚 enabled/游标：否则界面显示已关闭，后台仍带着 enabled=true 继续同步。
-        // token 保留 login 已拿到的那个：请求可能已到过服务器，留住它才能继续「删除云端数据」。
-        // 回滚自身失败不再覆盖原始错误（temp 抛什么就报什么）
+        cloud.setEnabling(false);
+        // 开启失败回滚：不残留 enabling / enabled:true；token 保留 login 已拿到的那个，
+        // 请求可能已到过服务器，留住它才能继续「删除云端数据」。
+        // 若期间用户已发起关闭云/删除云端清理任务，则交由该任务接管（保持关闭待确认）。
         try {
             if (hadCleared) {
                 wx.setStorageSync(LOCAL_CLEARED_KEY, Date.now());
             }
-            if (prev) {
+            if (cleanupPending() && (!prev || prev.choice !== 'on')) {
+                cloud.writeConfig({ enabled: false, choice: 'off' });
+            } else if (prev) {
                 const cur = cloud.readConfig();
                 cloud.writeConfig({
                     enabled: prev.choice === 'on',
@@ -525,6 +544,7 @@ function disable() {
 
 module.exports = {
     LOCAL_CLEARED_KEY: LOCAL_CLEARED_KEY,
+    CLEAR_PENDING_KEY: CLEAR_PENDING_KEY,
     invalidate: invalidate,
     isLocalCleared: isLocalCleared,
     markLocalCleared: markLocalCleared,

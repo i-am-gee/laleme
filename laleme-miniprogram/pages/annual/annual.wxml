@@ -19,7 +19,7 @@
 
 <view class="annual-page" style="padding-top: {{navTop}}px;">
     <view class="annual-appbar">
-        <view class="annual-back" bindtap="onBack" hover-class="annual-back-pressed">‹ {{backLabel}}</view>
+        <view class="annual-back {{saving ? 'is-disabled' : ''}}" bindtap="onBack" hover-class="annual-back-pressed" aria-role="button" aria-disabled="{{saving}}" aria-label="返回">‹ {{backLabel}}</view>
         <view class="annual-apptitle">我的顺顺年报</view>
         <view class="annual-year">2026</view>
     </view>
@@ -231,7 +231,7 @@
             </view>
             <view class="annual-actions annual-actions-report">
                 <button class="annual-btn annual-btn-primary {{saving || (!sharePreviewReady && !sharePreviewError) ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onMainAction" disabled="{{saving || (!sharePreviewReady && !sharePreviewError)}}" aria-disabled="{{saving || (!sharePreviewReady && !sharePreviewError)}}">{{saving ? '正在保存…' : (sharePreviewError ? '重新生成预览' : (sharePreviewReady ? '保存海报到相册' : (sharePreview ? '正在加载预览…' : '正在生成海报…')))}}</button>
-                <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
+                <button class="annual-btn annual-btn-secondary annual-btn-home {{saving ? 'is-disabled' : ''}}" hover-class="annual-btn-secondary-hover" bindtap="goHome" disabled="{{saving}}" aria-disabled="{{saving}}">回到首页</button>
                 <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
             </view>
         </view>

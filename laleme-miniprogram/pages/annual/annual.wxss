@@ -806,3 +806,10 @@
     opacity: 0.45;
     pointer-events: none;
 }
+
+/* 保存进行中：顶部返回与副按钮与逻辑守卫同步禁用（外观 + 无障碍） */
+.annual-back.is-disabled,
+.annual-btn.is-disabled {
+    opacity: 0.4;
+    pointer-events: none;
+}

@@ -396,20 +396,7 @@ Page({
         this._closeOverlaysForConfirm();
         if (squat.hasPendingCleanup()) {
             // 清理任务未确认（优先于云关闭判断）：不展示任何榜单与浮层，也不假装在读取；给出明确状态与重试入口
-            this.invalidateBoard();
-            const CLEANUP_LABEL = { leave: '退出 PK 榜', cloud_off: '关闭云同步', purge: '删除云端数据' };
-            let kind = '';
-            try {
-                kind = squat.pendingCleanupKind ? squat.pendingCleanupKind() : '';
-            } catch (e) {
-                kind = '';
-            }
-            this.setData({
-                ready: true,
-                boardError: false,
-                cleanupPending: true,
-                cleanupText: kind && CLEANUP_LABEL[kind] ? CLEANUP_LABEL[kind] : '',
-            });
+            this.setCleanupPending();
             return;
         }
         if (!cloudOn) {
@@ -438,6 +425,27 @@ Page({
         this._syncRetryMs = 0;
         this.setData({ ready: false, boardError: false });
         this.load();
+    },
+
+    // 清理任务待确认（退出/关云/删云未获服务器确认）：收起旧榜与浮层，展示待确认卡与重试入口。
+    // 榜单读取/退榜失败等真实入口都复用它，避免停留在「正在读取榜单…」且无法重试。
+    setCleanupPending(kindOverride) {
+        this.invalidateBoard();
+        const CLEANUP_LABEL = { leave: '退出 PK 榜', cloud_off: '关闭云同步', purge: '删除云端数据' };
+        let kind = typeof kindOverride === 'string' ? kindOverride : '';
+        if (!kind) {
+            try {
+                kind = squat.pendingCleanupKind ? squat.pendingCleanupKind() : '';
+            } catch (e) {
+                kind = '';
+            }
+        }
+        this.setData({
+            ready: true,
+            boardError: false,
+            cleanupPending: true,
+            cleanupText: kind && CLEANUP_LABEL[kind] ? CLEANUP_LABEL[kind] : '',
+        });
     },
 
     onHide() {
@@ -1043,9 +1051,8 @@ Page({
                         that._leaving = false;
                         wx.hideLoading();
                         if (squat.hasPendingCleanup()) {
-                            // 弱网/离线：清理任务待确认，立即收起榜单与浮层，等清理完成后自动重新进入
-                            that.invalidateBoard();
-                            that.setData({ ready: false, boardError: false });
+                            // 弱网/离线：清理任务待确认，立即收起榜单与浮层并展示待确认卡与重试入口（不再停在读取中）
+                            that.setCleanupPending('leave');
                             wx.showToast({ title: '等待退出确认，联网后自动完成', icon: 'none', duration: 2400 });
                         } else {
                             wx.showToast({ title: (err && err.message) || '退出失败', icon: 'none' });

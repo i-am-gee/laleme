@@ -69,8 +69,16 @@ Page({
     },
 
     onSyncDone() {
+        const that = this;
         this.render(this.data.period);
         this.syncFriendsLine();
+        // 同步合并了新记录：刷新分享快照并重绘海报，避免分享仍用同步前的旧日历
+        store.list().then(function (res) {
+            if (!res.error) {
+                that._shareStats = share.makeStats(res.data);
+                share.ensurePoster(that, that._shareStats);
+            }
+        });
     },
 
     // 入口只显示状态，具体对比在 PK 页拉

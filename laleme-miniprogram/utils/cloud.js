@@ -35,6 +35,10 @@ function normalizeChoice(raw) {
     if (r.choice === 'on' || r.choice === 'off' || r.choice === 'suspended') {
         return r.choice;
     }
+    // 上次开启流程被中断（未完成确认）：按是否有同步历史回到待确认或未选择，绝不自动当作已开启
+    if (r.choice === 'enabling') {
+        return (r.token || (Number(r.lastSync) || 0) > 0) ? 'suspended' : '';
+    }
     if (r.choice === '') {
         return '';
     }
@@ -76,8 +80,19 @@ function isSyncOn(cfg) {
     return !!(c && c.enabled === true && c.choice === 'on');
 }
 
+// 开启流程中的内存态（尚未完成登录/首轮同步前不对外显示为已开启；崩溃后由 normalizeChoice 兜底为待确认/未选择）
+let enablingNow = false;
+
+function setEnabling(v) {
+    enablingNow = !!v;
+}
+
+function isEnabling() {
+    return enablingNow;
+}
+
 // 云同步当前状态（供「我的」「数据」「PK 榜」等页面统一展示）
-//   'on' 已开启 | 'off' 已关闭 | 'closing' 关闭待确认（有持久清理任务） | 'suspended' 旧版有历史待用户确认 | 'unset' 未选择
+//   'enabling' 开启中 | 'on' 已开启 | 'off' 已关闭 | 'closing' 关闭待确认（有持久清理任务） | 'suspended' 旧版有历史待用户确认 | 'unset' 未选择
 function syncState() {
     const cfg = readConfig();
     let pending = false;
@@ -91,7 +106,9 @@ function syncState() {
         kind = '';
     }
     let state;
-    if (cfg.choice === 'on') {
+    if (enablingNow) {
+        state = 'enabling';
+    } else if (cfg.choice === 'on') {
         // 关闭云同步/删除云端数据尚未得到确认：仍在同步配置下，但对外按关闭待确认展示
         state = (pending && (kind === 'cloud_off' || kind === 'purge')) ? 'closing' : 'on';
     } else if (cfg.choice === 'suspended') {
@@ -303,7 +320,11 @@ function login(profile, guard) {
                     reject(new Error('微信登录失败，请重试'));
                     return;
                 }
-                call('/api/login', 'POST', Object.assign({ code: res.code }, profile || {}))
+                const loginReq = Object.assign({ code: res.code }, profile || {});
+                const sent = aborted
+                    ? call('/api/login', 'POST', loginReq, { isCancelled: aborted })
+                    : call('/api/login', 'POST', loginReq);
+                sent
                     .then(function (data) {
                         if (aborted && aborted()) {
                             reject(cancelledError());
@@ -352,6 +373,8 @@ module.exports = {
     normalizeChoice: normalizeChoice,
     isSyncOn: isSyncOn,
     syncState: syncState,
+    setEnabling: setEnabling,
+    isEnabling: isEnabling,
     absoluteUrl: absoluteUrl,
     updateProfile: updateProfile,
     login: login,

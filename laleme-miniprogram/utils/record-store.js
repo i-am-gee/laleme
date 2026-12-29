@@ -145,12 +145,20 @@ function createRecordStore() {
             });
         },
 
-        // 批量合并（CSV 恢复用）：基于最新快照一次性校验并写入，返回 { added, failed }
+        // 批量合并（CSV 恢复用）：基于最新快照一次性判重并写入，返回 { added, skipped, failed }
+        // 判重按全部可恢复字段的多重集合（同一份备份里两条完全相同的行按出现次数保留；库里已有的同签名先抵扣），
+        // 在真正写入时对最新库重算，确认框期间同步合入的相同记录不会被重复写入。
         // 任一写入异常整体报错（不部分成功、不吞错），由调用方如实提示
         mergeMany(rows) {
             return safely(function () {
                 const items = readRecords();
+                const bag = {};
+                items.forEach(function (it) {
+                    const sig = recordSignature(it);
+                    bag[sig] = (bag[sig] || 0) + 1;
+                });
                 let added = 0;
+                let skipped = 0;
                 let failed = 0;
                 const now = Date.now();
                 (rows || []).forEach(function (payload, index) {
@@ -159,8 +167,7 @@ function createRecordStore() {
                         failed += 1;
                         return;
                     }
-                    items.unshift({
-                        id: createItemId(now) + '-' + index,
+                    const entry = {
                         timestamp: row.timestamp,
                         durationMin: row.durationMin,
                         bristol: row.bristol === undefined ? null : row.bristol,
@@ -169,15 +176,24 @@ function createRecordStore() {
                         amount: row.amount === undefined ? null : row.amount,
                         smell: row.smell === undefined ? null : row.smell,
                         aux: row.aux === undefined ? null : row.aux,
+                    };
+                    const sig = recordSignature(entry);
+                    if (bag[sig] > 0) {
+                        bag[sig] -= 1;
+                        skipped += 1;
+                        return;
+                    }
+                    items.unshift(Object.assign({
+                        id: createItemId(now) + '-' + index,
                         createdAt: now,
                         updatedAt: now,
-                    });
+                    }, entry));
                     added += 1;
                 });
                 if (added > 0) {
                     writeRecords(items);
                 }
-                return { data: { added: added, failed: failed }, error: null };
+                return { data: { added: added, skipped: skipped, failed: failed }, error: null };
             });
         },
     };
@@ -309,6 +325,20 @@ function isStoredRecord(item) {
         && (typeof item.id === 'string' || typeof item.id === 'number')
         && typeof item.timestamp === 'number'
         && typeof item.durationMin === 'number';
+}
+
+// 全字段签名：与页面导入预览的去重口径一致（缺失与 null 等价）
+function recordSignature(r) {
+    return [
+        r.timestamp,
+        r.durationMin,
+        r.bristol === null || r.bristol === undefined ? '' : r.bristol,
+        r.mood || '',
+        r.color || '',
+        r.amount || '',
+        r.smell || '',
+        r.aux || '',
+    ].join('|');
 }
 
 module.exports = {

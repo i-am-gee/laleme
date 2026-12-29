@@ -136,6 +136,14 @@ App({
 
     // 普通计时超过上限（1 小时）视为忘了结束：自动收尾成一条记录（原行为）
     settleExpiredTimer() {
+        // 清空本机数据进行中/未完成（持久标记）：不得把残留计时自动写成一条新记录
+        try {
+            if (wx.getStorageSync('laleme_clear_pending')) {
+                return false;
+            }
+        } catch (e) {
+            // 读取失败按原逻辑继续
+        }
         if (!timer.expired()) {
             return false;
         }

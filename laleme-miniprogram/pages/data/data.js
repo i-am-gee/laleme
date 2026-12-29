@@ -384,7 +384,7 @@ const def = {
                         that.setStatus('已取消，数据没有变化。', 'info');
                         return;
                     }
-                    that.doImport(fresh, dup, rows.length, invalid, meta);
+                    that.doImport(rows, invalid, meta);
                 },
                 fail() {
                     that._importing = false;
@@ -397,29 +397,11 @@ const def = {
         });
     },
 
-    // 用户确认后才落地：基于最新快照一次性合并写入；写入成功后才合并分享进度并触发同步
-    doImport(fresh, dup, total, invalid, meta) {
+    // 用户确认后才落地：对最新库重新按全字段签名判重并一次性写入（确认期间同步合入的相同记录不会重复写入）；
+    // 写入成功后才合并分享进度并触发同步；分享进度写入异常也解除导入锁并如实报告已完成的部分
+    doImport(rows, invalid, meta) {
         const that = this;
-        const finish = function (added, failed, shareNote) {
-            that._importing = false;
-            if (added > 0) {
-                haptics.tap && haptics.tap();
-                require('../../utils/sync.js').syncAfterWrite().catch(function () {});
-            }
-            that.setData({
-                pasteText: '',
-                status: '',
-                resultShow: true,
-                resultTotal: total,
-                resultAdded: added,
-                resultSkipped: dup,
-                resultInvalid: invalid || 0,
-                resultFailed: failed || 0,
-                resultShare: shareNote || '',
-            });
-            that.refresh();
-        };
-        store.mergeMany(fresh).then(function (r) {
+        store.mergeMany(rows).then(function (r) {
             if (r.error) {
                 // 写盘失败：不报成功、不合并分享进度、不触发同步
                 that._importing = false;
@@ -428,10 +410,44 @@ const def = {
                 return;
             }
             const added = (r.data && r.data.added) || 0;
+            const skipped = (r.data && r.data.skipped) || 0;
             const failed = (r.data && r.data.failed) || 0;
-            // 记录写入成功后再合并分享进度（写入失败时不会提前落到状态里）
-            const shareNote = that.applyShareMeta(meta);
-            finish(added, failed, shareNote);
+            let shareNote = '';
+            let shareFailed = false;
+            try {
+                shareNote = that.applyShareMeta(meta);
+            } catch (e) {
+                shareFailed = true;
+                shareNote = added > 0 || skipped > 0
+                    ? '记录已处理，但分享进度未能恢复，请重新导入备份重试。'
+                    : '分享进度未能恢复，请重新导入备份重试。';
+            }
+            that._importing = false;
+            if (added > 0) {
+                haptics.tap && haptics.tap();
+                try {
+                    require('../../utils/sync.js').syncAfterWrite().catch(function () {});
+                } catch (e) {
+                    // 同步触发失败不影响已落库结果
+                }
+            }
+            that.setData({
+                pasteText: '',
+                status: shareFailed ? shareNote : '',
+                statusType: shareFailed ? 'warn' : 'info',
+                resultShow: true,
+                resultTotal: rows.length,
+                resultAdded: added,
+                resultSkipped: skipped,
+                resultInvalid: invalid || 0,
+                resultFailed: failed || 0,
+                resultShare: shareNote,
+            });
+            that.refresh();
+        }, function () {
+            that._importing = false;
+            that.setStatus('导入失败：本机存储写入失败，请重试。', 'warn');
+            wx.showToast({ title: '导入失败，请重试', icon: 'none' });
         });
     },
 
@@ -442,19 +458,29 @@ const def = {
             return;
         }
         const meta = share.shareMeta();
-        const hasShare = meta.shareCount > 0 || meta.shareBadge;
-        if (!this.data.total && !hasShare && !meta.shareBadge) {
+        const hasShare = meta.shareCount > 0 || !!meta.shareBadge;
+        let hasTimer = false;
+        let hasDraft = false;
+        let hasRank = false;
+        let hasPending = false;
+        try { hasTimer = !!wx.getStorageSync('laleme_timer_start'); } catch (e) { hasTimer = false; }
+        try { hasDraft = !!wx.getStorageSync('laleme_draft'); } catch (e) { hasDraft = false; }
+        try { hasRank = !!wx.getStorageSync('laleme_rank'); } catch (e) { hasRank = false; }
+        try { hasPending = !!wx.getStorageSync('laleme_clear_pending'); } catch (e) { hasPending = false; }
+        // 只要还有任何一类本机状态就允许清空（部分清理失败后也能再次进入重试）
+        if (!this.data.total && !hasShare && !hasTimer && !hasDraft && !hasRank && !hasPending) {
             wx.showToast({ title: '暂无数据', icon: 'none' });
             return;
         }
         haptics.tap();
         const st = cloud.syncState();
-        const cloudNote = (st.state === 'on' || st.hasCloudData)
+        const cloudNote = (st.state === 'on' || st.state === 'closing' || st.state === 'enabling' || st.hasCloudData)
             ? ' 云同步将随之关闭，云端已有备份不会删除；再次明确开启云同步时会从云端恢复。如需彻底删除云端，请使用「删除云端数据」。'
             : '';
+        const what = '分享进度、「大屎官」称号、段位、未保存草稿与进行中的计时';
         const content = (this.data.total
-            ? '将删除本机全部 ' + this.data.total + ' 条记录，以及分享进度、「大屎官」称号、段位与未保存草稿，不可恢复。建议先导出备份。'
-            : '将删除分享进度、「大屎官」称号、段位与未保存草稿，不可恢复。') + cloudNote;
+            ? '将删除本机全部 ' + this.data.total + ' 条记录，以及' + what + '，不可恢复。建议先导出备份。'
+            : '将删除' + what + '，不可恢复。建议先导出备份。') + cloudNote;
         wx.showModal({
             title: '清空全部数据',
             content: content,
@@ -464,54 +490,105 @@ const def = {
                 if (!result.confirm) {
                     return;
                 }
-                that.doClearAll();
+                doClear(that);
             },
         });
     },
 
     // 本机清空：先持久化清空状态并作废在途同步 / 旧计时写入，再清记录与本机状态；
-    // 全程不向云端发删除请求（云端删除仍走「删除云端数据」的持久清理任务）
+    // 任一步失败都明确报告未完成并可重试，只有全部完成才提示成功；全程不向云端发删除请求
     doClearAll() {
-        const that = this;
-        this._clearing = true;
-        try {
-            const sync = require('../../utils/sync.js');
-            // 1) 先落盘「已清空」并作废在途同步：之后自动同步被拦截，直到用户再次明确开启云同步
-            sync.markLocalCleared();
-            // 2) 关闭云同步选择（不删云端数据）：后台同步 / 心跳不再继续
-            const cfg = cloud.readConfig();
-            if (cfg.choice === 'on' || cfg.enabled) {
-                cloud.writeConfig({ enabled: false, choice: 'off' });
-            }
-            // 3) 停掉普通计时，避免计时到 60 分钟自动写回一条记录
-            try {
-                timer.stop();
-            } catch (e) {
-                // 计时未运行
-            }
-        } catch (e) {
-            this._clearing = false;
-            wx.showToast({ title: '清空失败，请重试', icon: 'none' });
-            return;
-        }
-        store.removeAll().then(function (r) {
-            if (r.error) {
-                that._clearing = false;
-                wx.showToast({ title: '清空失败，请重试', icon: 'none' });
-                that.setStatus('清空没有完成，记录未被删除，请重试。', 'warn');
-                return;
-            }
-            // 4) 其余本机状态：分享进度、称号、段位、草稿
-            share.clearShareState();
-            rank.clear();
-            wx.removeStorageSync('laleme_draft');
-            that._clearing = false;
-            that.setStatus('已清空本机全部数据，包括分享进度、称号与段位。', 'info');
-            that.refresh();
-            that.refreshCloud();
-            wx.showToast({ title: '已清空', icon: 'success' });
-        });
+        doClear(this);
     },
 };
+
+function finishClearFail(page, msg) {
+    page._clearing = false;
+    page.setStatus(msg, 'warn');
+    wx.showToast({ title: '清空失败，请重试', icon: 'none' });
+    page.refresh();
+    page.refreshCloud();
+}
+
+function doClear(page) {
+    if (page._clearing) {
+        return;
+    }
+    page._clearing = true;
+    const that = page;
+    try {
+        const sync = require('../../utils/sync.js');
+        // 1) 先落盘「已清空」并作废在途同步：之后自动同步被拦截，直到用户再次明确开启云同步
+        sync.markLocalCleared();
+        // 1.1) 持久化「清空中」：期间即使中断，过期计时也不会自动写回一条记录
+        wx.setStorageSync('laleme_clear_pending', Date.now());
+        // 2) 关闭云同步选择（不删云端数据）：后台同步 / 心跳不再继续
+        const cfg = cloud.readConfig();
+        if (cfg.choice === 'on' || cfg.enabled || cfg.choice === 'suspended' || cfg.choice === 'enabling') {
+            cloud.writeConfig({ enabled: false, choice: 'off' });
+        }
+        // 3) 停掉普通计时（存储异常必须视为失败，不能静默吞掉后仍报清空成功）
+        timer.stop();
+    } catch (e) {
+        finishClearFail(page, '清空没有完成，记录未被删除，请重试。');
+        return;
+    }
+    store.removeAll().then(function (r) {
+        if (r.error) {
+            finishClearFail(page, '清空没有完成，记录未被删除，请重试。');
+            return;
+        }
+        // 4) 其余本机状态逐项清理：任一项失败继续清其它项并记录失败项，保留下次重试入口
+        const failed = [];
+        try {
+            share.clearShareState();
+        } catch (e) {
+            failed.push('分享进度');
+        }
+        try {
+            rank.clear();
+        } catch (e) {
+            failed.push('段位');
+        }
+        try {
+            wx.removeStorageSync('laleme_draft');
+        } catch (e) {
+            failed.push('草稿');
+        }
+        try {
+            wx.removeStorageSync('laleme_celebrate_flag');
+            wx.removeStorageSync('laleme_badge_flag');
+            wx.removeStorageSync('laleme_thanks_flag');
+        } catch (e) {
+            // 待播庆祝标记清不掉不影响数据一致性
+        }
+        if (failed.length) {
+            that._clearing = false;
+            that.setStatus('清空未完成：' + failed.join('、') + '未能清除，请再试一次。', 'warn');
+            wx.showToast({ title: '清空未完成，请重试', icon: 'none' });
+            that.refresh();
+            that.refreshCloud();
+            return;
+        }
+        // 5) 全部清理完成才移除「清空中」标记并报成功
+        try {
+            wx.removeStorageSync('laleme_clear_pending');
+        } catch (e) {
+            that._clearing = false;
+            that.setStatus('清空未完成：清空状态标记未能清除，请再试一次。', 'warn');
+            wx.showToast({ title: '清空未完成，请重试', icon: 'none' });
+            that.refresh();
+            that.refreshCloud();
+            return;
+        }
+        that._clearing = false;
+        that.setStatus('已清空本机全部数据，包括分享进度、称号与段位。', 'info');
+        that.refresh();
+        that.refreshCloud();
+        wx.showToast({ title: '已清空', icon: 'success' });
+    }, function () {
+        finishClearFail(that, '清空没有完成，记录未被删除，请重试。');
+    });
+}
 
 Page(Object.assign(def, privacyPopup.methods));

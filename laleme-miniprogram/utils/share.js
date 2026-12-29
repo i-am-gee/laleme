@@ -8,6 +8,7 @@ let cachedPath = '';
 let cachedKey = '';
 let latestKey = '';
 let pendingDrawing = {};
+let drawSeq = 0; // 每次发起绘制任务的唯一身份；清空/重开/替换后旧任务回调一律忽略
 const POSTER_VERSION = 6; // 视觉改版或缓存键口径变化时递增（6：键含逐格日历与年月，按当前快照取图）
 // 固定通用分享图：自定义海报尚未就绪 / 快照已变化时使用，避免把旧日历或旧数据配给当前分享
 const SHARE_FALLBACK_IMAGE = '/assets/share/cover-5x4.png';
@@ -27,12 +28,27 @@ function makeStats(records) {
     };
 }
 
-// 缓存键覆盖海报实际绘制用到的全部输入：年月、逐格打卡状态、今日、连续天数、本月天数、徽章
+// 缓存键覆盖海报实际绘制用到的全部输入：年月、逐格绘制状态、今日、连续天数、本月天数、徽章。
+// 逐格状态与绘制一一对应：空白格 '_'、无记录 '0'、今日无记录 't'、有记录 '1'、多次记录 '2'（会画金点）。
 function posterKey(stats) {
     const s = stats || {};
     const cal = s.calendar || {};
     const badges = (s.badges || []).map(function (b) { return b.on ? '1' : '0'; }).join('');
-    const marks = (cal.cells || []).map(function (c) { return c && c.count > 0 ? '1' : '0'; }).join('');
+    const marks = (cal.cells || []).map(function (c) {
+        if (!c) {
+            return '-';
+        }
+        if (c.blank) {
+            return '_';
+        }
+        if (c.count > 1) {
+            return '2';
+        }
+        if (c.count > 0) {
+            return '1';
+        }
+        return c.today ? 't' : '0';
+    }).join('');
     return [
         POSTER_VERSION,
         s.streak || 0,
@@ -147,7 +163,8 @@ function clearShareState() {
     wx.removeStorageSync(SHARE_COUNT_KEY);
     wx.removeStorageSync(SHARE_BADGE_KEY);
     wx.removeStorageSync(GOLD_OFF_KEY);
-    // 清空数据后旧海报不再对应当前快照：丢弃缓存
+    // 清空数据后旧海报不再对应当前快照：丢弃缓存并作废所有在途绘制任务（迟到回调不再入缓存）
+    drawSeq += 1;
     cachedPath = '';
     cachedKey = '';
     latestKey = '';
@@ -165,8 +182,21 @@ function ensurePoster(page, stats) {
     if (pendingDrawing[key]) {
         return;
     }
-    pendingDrawing[key] = true;
+    const token = (drawSeq += 1);
+    pendingDrawing[key] = token;
+    const isCurrent = function () {
+        return pendingDrawing[key] === token;
+    };
+    const release = function () {
+        if (isCurrent()) {
+            delete pendingDrawing[key];
+        }
+    };
     const done = function (path) {
+        // 清空/重开/被新任务替换后的迟到回调：既不改缓存，也不清掉新任务的在途标记
+        if (!isCurrent()) {
+            return;
+        }
         delete pendingDrawing[key];
         if (path && key === latestKey) {
             cachedPath = path;
@@ -178,20 +208,21 @@ function ensurePoster(page, stats) {
         .select('#shareCanvas')
         .fields({ node: true, size: true })
         .exec(function (res) {
+            if (!isCurrent()) {
+                return;
+            }
             if (!res || !res[0] || !res[0].node) {
-                delete pendingDrawing[key];
+                release();
                 return; // 画布未就绪，等下一次 onShow 重试
             }
-            drawPoster(res[0].node, stats, done, function () {
-                delete pendingDrawing[key];
-            });
+            drawPoster(res[0].node, stats, done, release);
         });
 }
 
-// 只有缓存键与当前快照一致时才返回自定义海报路径，否则为空
+// 只有传入有效快照且缓存键与之一致时才返回自定义海报路径；无快照/无缓存/已变化一律为空
 function getPosterPath(stats) {
-    if (stats === undefined) {
-        return cachedPath;
+    if (!stats) {
+        return '';
     }
     return (cachedPath && cachedKey === posterKey(stats)) ? cachedPath : '';
 }

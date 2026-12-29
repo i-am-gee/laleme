@@ -277,4 +277,98 @@ check('确定性：同输入重复构建完全一致', () => {
     assert.notDeepStrictEqual(a.mascot.tier.top, c.mascot.tier.top);
 });
 
+
+// ---------------- R13：限宽最终保障 + 像素接口缺失/抛错的完整出图路径 ----------------
+function makeFakeCtx(opts) {
+    const o = opts || {};
+    const calls = [];
+    const stack = [];
+    const state = {
+        fillStyle: '#000', strokeStyle: '#000', font: '', lineWidth: 1, textAlign: 'left',
+        textBaseline: 'alphabetic', shadowColor: '', shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0,
+        lineJoin: 'miter', lineCap: 'butt', globalAlpha: 1,
+    };
+    const ctx = {
+        calls: calls,
+        save() { stack.push(Object.assign({}, state)); },
+        restore() { const s = stack.pop(); if (s) { Object.keys(s).forEach(function (k) { state[k] = s[k]; }); } },
+        translate(x, y) { calls.push(['translate', x, y]); },
+        scale(x, y) { calls.push(['scale', x, y]); },
+        beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+        quadraticCurveTo() {}, bezierCurveTo() {}, ellipse() {},
+        fill() { calls.push(['fill', state.fillStyle]); },
+        stroke() { calls.push(['stroke', state.strokeStyle]); },
+        clip() {},
+        fillRect() {},
+        strokeRect() {},
+        clearRect() {},
+        drawImage() {},
+        createRadialGradient() { return { addColorStop() {} }; },
+        createLinearGradient() { return { addColorStop() {} }; },
+        measureText(t) { return { width: o.charW ? o.charW : (String(t).length * 12) }; },
+        fillText(t, x, y) { calls.push(['fillText', t, x, y, state.fillStyle, state.font]); },
+    };
+    Object.keys(state).forEach(function (k) {
+        Object.defineProperty(ctx, k, {
+            get() { return state[k]; },
+            set(v) { state[k] = v; },
+        });
+    });
+    if (!o.noImageData) {
+        const w = 461, h = 455;
+        ctx.getImageData = function () {
+            if (o.getThrows) { throw new Error('getImageData failed'); }
+            return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+        };
+        ctx.putImageData = function () {
+            if (o.putThrows) { throw new Error('putImageData failed'); }
+        };
+    }
+    return ctx;
+}
+
+check('R13 限宽：降到最小字号仍超宽时横向压缩，绘制宽度不超过 maxW', () => {
+    const ctx = makeFakeCtx({ charW: 60 });
+    const layout = poster.buildPosterLayout(modelOf({ rankKey: 'diamond' }), 'morning');
+    const title = layout.texts.filter(function (t) { return t.key === 'title'; })[0];
+    title.value = '超长称号超长称号超长称号超长称号超长称号';
+    const res = draw.resolveText(ctx, title);
+    assert.strictEqual(res.size, title.minSize);
+    assert.ok(res.scale < 1, '应以横向压缩兜底');
+    assert.ok(res.drawnWidth <= title.maxW + 1e-6, '压缩后绘制宽度不超过 maxW');
+    const badge = layout.texts.filter(function (t) { return t.key === 'badge'; })[0];
+    const bres = draw.resolveText(ctx, badge);
+    assert.ok(bres.drawnWidth <= badge.maxW + 1e-6, '铭牌绘制宽度不超过 maxW');
+    assert.doesNotThrow(function () { draw.drawPoster(ctx, layout, { mascot: {} }); });
+    assert.ok(ctx.calls.some(function (c) { return c[0] === 'scale' && c[1] < 1; }), '绘制时执行横向缩放');
+});
+
+['missing', 'getThrows', 'putThrows'].forEach(function (mode) {
+    check('R13 像素接口 ' + mode + '：仍完整出图且铭牌统一降级配色', () => {
+        const opts = {};
+        if (mode === 'missing') opts.noImageData = true;
+        if (mode === 'getThrows') opts.getThrows = true;
+        if (mode === 'putThrows') opts.putThrows = true;
+        const ctx = makeFakeCtx(opts);
+        const layout = poster.buildPosterLayout(modelOf({ rankKey: 'diamond' }), 'morning');
+        const badge = layout.texts.filter(function (t) { return t.key === 'badge'; })[0];
+        assert.doesNotThrow(function () { draw.drawPoster(ctx, layout, { mascot: {} }); });
+        const badgeChars = badge.value.split('');
+        const styles = ctx.calls.filter(function (c) { return c[0] === 'fillText' && badgeChars.indexOf(c[1]) !== -1; }).map(function (c) { return c[4]; });
+        assert.ok(styles.indexOf(layout.fallbackTier.badgeText) !== -1, '铭牌使用统一降级文本色');
+        // 段位装饰未绘制：没有出现段位 tier ink 之外的装饰；至少确认所有绘制调用没有中断（已完成卡片与二维码块绘制）
+        assert.ok(ctx.calls.some(function (c) { return c[0] === 'fillText' && c[1] === '微'; }), '卡片文案已绘制到结尾');
+    });
+});
+
+check('R13 像素接口可用：铭牌使用段位本色', () => {
+    const ctx = makeFakeCtx({});
+    const layout = poster.buildPosterLayout(modelOf({ rankKey: 'diamond' }), 'morning');
+    const badge = layout.texts.filter(function (t) { return t.key === 'badge'; })[0];
+    draw.drawPoster(ctx, layout, { mascot: {} });
+    const badgeChars = badge.value.split('');
+    const styles = ctx.calls.filter(function (c) { return c[0] === 'fillText' && badgeChars.indexOf(c[1]) !== -1; }).map(function (c) { return c[4]; });
+    assert.ok(styles.indexOf(badge.color) !== -1, '正常路径铭牌使用公开模型段位色');
+});
+
 console.log('结果：' + passed + ' 通过，' + (process.exitCode ? '有失败' : '0 失败'));

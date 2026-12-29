@@ -238,13 +238,15 @@ function setFont(ctx, spec, size) {
     ctx.font = spec.weight + ' ' + (size || spec.size) + 'px ' + (spec.serif ? poster.FONT_SERIF : poster.FONT_SANS);
 }
 
-// 解析一段带字距的文字：必要时按 maxW 逐步缩小字号（不低于 minSize），并给出实际基线
+// 解析一段带字距的文字：必要时按 maxW 逐步缩小字号（不低于 minSize）；
+// 降到 minSize 仍超宽时给出横向压缩比例 scale（最终限宽保障），保证不越过码区与画面边界。
 function resolveText(ctx, spec) {
     const chars = spec.value.split('');
     let size = spec.size;
     const minSize = spec.minSize || size;
     let widths = [];
     let total = 0;
+    let scale = 1;
     for (;;) {
         setFont(ctx, spec, size);
         widths = [];
@@ -255,20 +257,24 @@ function resolveText(ctx, spec) {
             total += w;
         }
         total += spec.tracking * Math.max(0, chars.length - 1);
-        if (spec.maxW && total > spec.maxW && size > minSize) {
-            size = Math.max(minSize, size - 2);
-            continue;
+        if (spec.maxW && total > spec.maxW) {
+            if (size > minSize) {
+                size = Math.max(minSize, size - 2);
+                continue;
+            }
+            scale = spec.maxW / total;
         }
         break;
     }
     const baseline = (spec.cy !== undefined && spec.centerK !== undefined)
         ? spec.cy + spec.centerK * size
         : spec.y;
-    return { size: size, widths: widths, total: total, baseline: baseline, chars: chars };
+    return { size: size, widths: widths, total: total, scale: scale, drawnWidth: total * scale, baseline: baseline, chars: chars };
 }
 
 function measureTracked(ctx, spec) {
-    return resolveText(ctx, spec).total;
+    const r = resolveText(ctx, spec);
+    return Math.min(r.total, spec.maxW || r.total);
 }
 
 function drawText(ctx, spec) {
@@ -287,18 +293,31 @@ function drawText(ctx, spec) {
         ctx.shadowOffsetX = spec.shadow.dx || 0;
         ctx.shadowOffsetY = spec.shadow.dy || 0;
     }
-    let pen = spec.x;
+    const anchor = spec.x;
+    let offset = 0;
     if (spec.align === 'center') {
-        pen = spec.x - res.total / 2;
+        offset = -res.total / 2;
     } else if (spec.align === 'right') {
-        pen = spec.x - res.total;
+        offset = -res.total;
     }
-    for (let i = 0; i < res.chars.length; i += 1) {
-        ctx.fillText(res.chars[i], pen, res.baseline);
-        pen += res.widths[i] + spec.tracking;
+    if (res.scale < 1) {
+        // 最小字号仍超宽：以对齐锚点为中心横向压缩绘制（字形保持完整，右侧不侵占码区）
+        ctx.translate(anchor, res.baseline);
+        ctx.scale(res.scale, 1);
+        let pen = offset;
+        for (let i = 0; i < res.chars.length; i += 1) {
+            ctx.fillText(res.chars[i], pen, 0);
+            pen += res.widths[i] + spec.tracking;
+        }
+    } else {
+        let pen = anchor + offset;
+        for (let i = 0; i < res.chars.length; i += 1) {
+            ctx.fillText(res.chars[i], pen, res.baseline);
+            pen += res.widths[i] + spec.tracking;
+        }
     }
     ctx.restore();
-    return res.total;
+    return res.drawnWidth;
 }
 
 // 像素重着色不可用/失败时的统一降级：主体保留原色、铭牌与表情改用同一套中性暖棕配色，不画段位装饰
@@ -622,6 +641,7 @@ function drawPoster(ctx, layout, images) {
 
 module.exports = {
     drawPoster: drawPoster,
+    resolveText: resolveText,
     pickPaint: pickPaint,
     recolorBody: recolorBody,
     sparklePoints: sparklePoints,

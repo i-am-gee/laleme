@@ -22,6 +22,7 @@ const methods = {
         }
         const that = this;
         this._privacyUnloaded = false;
+        this._privacyDeclining = false;
         if (wx.getPrivacySetting) {
             wx.getPrivacySetting({
                 success(res) {
@@ -45,7 +46,8 @@ const methods = {
         }
     },
 
-    // bindagree（官方授权按钮回调）与 bindtap 双通道触发：data.showPrivacy 幂等保护只结算一次
+    // bindagree（官方授权按钮回调）与 bindtap 双通道触发：data.showPrivacy 幂等保护只结算一次。
+    // 本地授权标记写入失败（存储异常）也必须结算本次请求并关闭弹窗，不能让调用方与页面计时挂起。
     onPrivacyAgree() {
         if (!this.data.showPrivacy) {
             return;
@@ -53,19 +55,32 @@ const methods = {
         if (haptics.tap) {
             haptics.tap();
         }
-        wx.setStorageSync('laleme_privacy_agreed', Date.now());
+        let agreedSaved = true;
+        try {
+            wx.setStorageSync('laleme_privacy_agreed', Date.now());
+        } catch (e) {
+            agreedSaved = false;
+        }
         this.setData({ showPrivacy: false });
         privacyAuth.agree(this);
         if (typeof this.afterPrivacyAgree === 'function') {
-            this.afterPrivacyAgree();
+            try {
+                this.afterPrivacyAgree(agreedSaved);
+            } catch (e) {
+                // 页面后续动作异常不影响请求已结算
+            }
         }
     },
 
     onPrivacyDecline() {
-        if (!this.data.showPrivacy) {
+        if (!this.data.showPrivacy || this._privacyDeclining) {
             return;
         }
         const that = this;
+        this._privacyDeclining = true;
+        const release = function () {
+            that._privacyDeclining = false;
+        };
         if (haptics.light) {
             haptics.light();
         }
@@ -75,6 +90,7 @@ const methods = {
             confirmText: '放弃',
             cancelText: '再想想',
             success(res) {
+                release();
                 if (!res.confirm) {
                     return;
                 }
@@ -84,8 +100,16 @@ const methods = {
                 privacyAuth.disagree(that);
                 that.setData({ showPrivacy: false });
                 if (typeof that.afterPrivacyDecline === 'function') {
-                    that.afterPrivacyDecline();
+                    try {
+                        that.afterPrivacyDecline();
+                    } catch (e) {
+                        // 已结算，页面后续异常不影响收尾
+                    }
                 }
+            },
+            fail() {
+                // 确认框未能弹出：保持弹窗可再次点击拒绝
+                release();
             },
         });
     },

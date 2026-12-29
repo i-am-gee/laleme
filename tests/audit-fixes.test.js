@@ -47,6 +47,8 @@ global.wx = {
         }
         opt.success({ statusCode: 200, data: {} });
     },
+    vibrateShort() {},
+    vibrateLong() {},
     showToast() {},
     showLoading() {},
     hideLoading() {},
@@ -61,6 +63,7 @@ const dateRange = require(path.join(ROOT, 'utils', 'date-range.js'));
 const { createRecordStore } = require(path.join(ROOT, 'utils', 'record-store.js'));
 const share = require(path.join(ROOT, 'utils', 'share.js'));
 const privacyAuth = require(path.join(ROOT, 'utils', 'privacy-auth.js'));
+const privacyPopup = require(path.join(ROOT, 'utils', 'privacy-popup.js'));
 
 let passed = 0;
 function check(name, fn) {
@@ -107,6 +110,16 @@ async function main() {
         assert.strictEqual(cloud.normalizeChoice({ choice: 'on', enabled: false }), 'on');
         assert.strictEqual(cloud.normalizeChoice({ choice: 'off', enabled: true }), 'off');
     });
+    check('normalizeChoice：开启中断的 enabling 按历史回退为 suspended 或未选择，绝不当作已开启', () => {
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false, token: 't' }), 'suspended');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false, lastSync: 1 }), 'suspended');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false }), '');
+        resetStore({ laleme_cloud: { choice: 'enabling', enabled: false } });
+        const cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, '');
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cloud.syncState().state, 'unset');
+    });
     check('readConfig：空库默认本机、不同步；旧默认 enabled:true 不再视为开启', () => {
         resetStore({});
         let cfg = cloud.readConfig();
@@ -138,6 +151,13 @@ async function main() {
         assert.strictEqual(cloud.syncState().state, 'on');
         resetStore({ laleme_cloud: { enabled: true, token: 't' } });
         assert.strictEqual(cloud.syncState().state, 'suspended');
+        resetStore({});
+        cloud.setEnabling(true);
+        const en = cloud.syncState();
+        assert.strictEqual(en.state, 'enabling');
+        assert.strictEqual(en.enabled, false);
+        cloud.setEnabling(false);
+        assert.strictEqual(cloud.syncState().state, 'unset');
     });
 
     console.log('== R01/R03 sync 资格与清空一致性 ==');
@@ -175,6 +195,41 @@ async function main() {
         assert.strictEqual(cfg.enabled, true);
         assert.ok(requests.some((r) => r.url.indexOf('/api/login') !== -1));
         assert.strictEqual(loginCalls, 1);
+    });
+    await checkAsync('enable：登录失败回滚到原状态并恢复清空封锁，不残留 enabling/on', async () => {
+        resetStore({});
+        wx.setStorageSync('laleme_local_cleared', 123);
+        mode.requestFns = [function (opt) { opt.fail({ errMsg: 'request:fail mock offline' }); }];
+        let failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed, '应抛出开启失败');
+        assert.strictEqual(cloud.isEnabling(), false);
+        const cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, '');
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cloud.syncState().state, 'unset');
+        assert.strictEqual(sync.isLocalCleared(), true, '开启失败应恢复清空封锁');
+    });
+    await checkAsync('enable：期间清理任务接管（关闭云）→ 取消登录并落到关闭待确认，不写成已开启', async () => {
+        resetStore({ laleme_cloud: { choice: '', mode: 'http' }, laleme_squat_pending_task: { id: 'tk', kind: 'cloud_off', stage: 'server' } });
+        let failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed, '清理挂起时应中止开启');
+        assert.strictEqual(loginCalls, 0, '清理挂起时不应发起登录');
+        assert.strictEqual(requests.length, 0);
+        const cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cloud.isEnabling(), false);
+        assert.strictEqual(cloud.syncState().state, 'closing');
     });
     await checkAsync('在途拉取迟到 + 本机清空：旧回包不写回记录、不落游标', async () => {
         resetStore({ laleme_cloud: { choice: 'on', enabled: true, token: 't', mode: 'http' }, laleme_records: [{ id: 'r1', timestamp: local(2026, 6, 1, 10), durationMin: 5 }] });
@@ -253,6 +308,21 @@ async function main() {
         assert.strictEqual(p.invalidCount, 2);
         assert.strictEqual(p.rows[0].durationMin, 7);
     });
+    check('无时区时间统一做分量回读：夏令时跳过的本地时刻在纽约时区判为无效', () => {
+        const gap = new Date(2026, 2, 8, 2, 30).getHours() !== 2; // America/New_York 2026-03-08 02:30 不存在
+        const p = csv.parseCsv('时间,时长(分钟),布里斯托类型,感觉\n'
+            + '2026-03-08T02:30:00,5,4 型,良好\n'
+            + '2026-03-08 02:30,5,4 型,良好\n'
+            + '2026-03-08T02:30:00Z,5,4 型,良好\n');
+        if (gap) {
+            assert.strictEqual(p.rows.length, 1);
+            assert.strictEqual(p.invalidCount, 2);
+            assert.strictEqual(p.rows[0].timestamp, Date.UTC(2026, 2, 8, 2, 30));
+        } else {
+            assert.strictEqual(p.rows.length, 3);
+            assert.strictEqual(p.invalidCount, 0);
+        }
+    });
     check('ISO 时区偏移、本地格式、旧四列、BOM 与附属行兼容', () => {
         const text = '\uFEFF时间,时长(分钟),布里斯托类型,感觉\n2026-01-01T08:00:00+08:00,5,4 型,良好\n2026/11/13 20:00,6,3 型,一般\n# 分享次数,4\n# 大屎官,1';
         const p = csv.parseCsv(text);
@@ -266,19 +336,26 @@ async function main() {
         assert.strictEqual(p.meta.shareBadge, true);
         assert.strictEqual(csv.parseCsv('时间,时长(分钟)\n2026-13-01 10:00,5\n2026-01-01 24:00,5\n2026-01-01 10:00,0\n').invalidCount, 3);
     });
-    await checkAsync('record-store.mergeMany：一次合并写入，失败不部分成功并返回 error', async () => {
+    await checkAsync('record-store.mergeMany：写入时按最新库全字段多重集判重，失败不部分成功并返回 error', async () => {
         resetStore({});
         const s = createRecordStore();
-        const r1 = await s.mergeMany([
-            { timestamp: local(2026, 6, 1, 9), durationMin: 5, bristol: 4, mood: 'good' },
-            { timestamp: local(2026, 6, 1, 9), durationMin: 5, bristol: 3, mood: 'good' },
-        ]);
-        assert.deepStrictEqual(r1.data, { added: 2, failed: 0 });
+        const rowA = { timestamp: local(2026, 6, 1, 9), durationMin: 5, bristol: 4, mood: 'good' };
+        const rowB = { timestamp: local(2026, 6, 1, 9), durationMin: 5, bristol: 3, mood: 'good' };
+        const r1 = await s.mergeMany([rowA, rowB]);
+        assert.deepStrictEqual(r1.data, { added: 2, skipped: 0, failed: 0 });
         assert.strictEqual(store.laleme_records.length, 2);
         assert.notStrictEqual(store.laleme_records[0].id, store.laleme_records[1].id);
+        // 同一份备份里两条完全相同的行：库里已有 1 条 → 抵 1 条再新增 1 条（多重集语义）
+        const rowC = { timestamp: local(2026, 6, 2, 9), durationMin: 6, bristol: 5, mood: 'normal' };
+        const r1b = await s.mergeMany([rowC, JSON.parse(JSON.stringify(rowC))]);
+        assert.deepStrictEqual(r1b.data, { added: 2, skipped: 0, failed: 0 });
+        // 确认框期间同步已合入同一条：写入时对最新库重算 → 不再重复
+        const r1c = await s.mergeMany([rowC, rowB, { timestamp: local(2026, 6, 3, 9), durationMin: 7 }]);
+        assert.deepStrictEqual(r1c.data, { added: 1, skipped: 2, failed: 0 });
+        assert.strictEqual(store.laleme_records.length, 5);
         const r2 = await s.mergeMany([{ durationMin: 5 }]);
-        assert.deepStrictEqual(r2.data, { added: 0, failed: 1 });
-        assert.strictEqual(store.laleme_records.length, 2);
+        assert.deepStrictEqual(r2.data, { added: 0, skipped: 0, failed: 1 });
+        assert.strictEqual(store.laleme_records.length, 5);
         const orig = global.wx.setStorageSync;
         global.wx.setStorageSync = () => { throw new Error('quota'); };
         const r3 = await s.mergeMany([{ timestamp: local(2026, 6, 2, 9), durationMin: 5 }]);
@@ -331,6 +408,21 @@ async function main() {
     });
 
     console.log('== R07 分享缓存键与通用图回退 ==');
+    check('逐格状态编码与实际绘制一致：1 条 vs 2 条（金点）、空白格/今日格/普通空格键不同', () => {
+        const mk = (cells) => ({ streak: 1, monthDays: 1, calendar: { year: 2026, monthIndex: 11, today: 30, cells: cells }, badges: [] });
+        const one = mk([{ count: 1 }, { count: 0 }, { count: 0 }]);
+        const two = mk([{ count: 2 }, { count: 0 }, { count: 0 }]);
+        const today = mk([{ count: 1 }, { count: 0, today: true }, { count: 0 }]);
+        const blank = mk([{ count: 1 }, { blank: true }, { count: 0 }]);
+        assert.notStrictEqual(share.posterKey(one), share.posterKey(two));
+        assert.notStrictEqual(share.posterKey(today), share.posterKey(mk([{ count: 1 }, { count: 0 }, { count: 0 }])));
+        assert.notStrictEqual(share.posterKey(today), share.posterKey(blank));
+        // 无快照一律回退通用图，不返回全局旧图
+        assert.strictEqual(share.getPosterPath(), '');
+        assert.strictEqual(share.getPosterPath(undefined), '');
+        assert.strictEqual(share.getPosterImage(undefined), share.SHARE_FALLBACK_IMAGE);
+        assert.strictEqual(share.makeShareInfo(undefined).imageUrl, share.SHARE_FALLBACK_IMAGE);
+    });
     check('总数/连签/徽章相同但打卡格不同 → 键不同；未就绪用固定通用图', () => {
         const base = {
             streak: 3,
@@ -367,6 +459,44 @@ async function main() {
         res = [];
         privacyAuth.onNeed((r) => res.push(r));
         assert.deepStrictEqual(res, [{ event: 'disagree' }]);
+        assert.strictEqual(privacyAuth.isBusy(), false);
+    });
+    check('数据页弹窗：本地授权标记写入抛错仍只结算一次并恢复页面后续动作；拒绝连点只弹一次', () => {
+        let page = { data: { showPrivacy: true }, setData(o) { Object.assign(this.data, o); }, showPrivacyPopup() {} };
+        global.getCurrentPages = () => [page];
+        const res = [];
+        privacyAuth.onNeed((r) => res.push(r));
+        let after = 0;
+        page.afterPrivacyAgree = function () { after += 1; };
+        const origSet = global.wx.setStorageSync;
+        global.wx.setStorageSync = function (k, v) {
+            if (k === 'laleme_privacy_agreed') { throw new Error('quota exceeded'); }
+            return origSet(k, v);
+        };
+        privacyPopup.methods.onPrivacyAgree.call(page);
+        global.wx.setStorageSync = origSet;
+        assert.deepStrictEqual(res, [{ event: 'agree', buttonId: 'agree-btn' }]);
+        assert.strictEqual(page.data.showPrivacy, false);
+        assert.strictEqual(after, 1);
+        assert.strictEqual(privacyAuth.isBusy(), false);
+        // 拒绝连点：只弹一个确认框；确认后只结算一次；再点无效果
+        page = { data: { showPrivacy: true }, setData(o) { Object.assign(this.data, o); }, showPrivacyPopup() {} };
+        global.getCurrentPages = () => [page];
+        const res2 = [];
+        privacyAuth.onNeed((r) => res2.push(r));
+        let modalCalls = 0;
+        let modalOpt = null;
+        const origModal = global.wx.showModal;
+        global.wx.showModal = function (opt) { modalCalls += 1; modalOpt = opt; };
+        privacyPopup.methods.onPrivacyDecline.call(page);
+        privacyPopup.methods.onPrivacyDecline.call(page);
+        assert.strictEqual(modalCalls, 1);
+        modalOpt.success({ confirm: true });
+        assert.deepStrictEqual(res2, [{ event: 'disagree' }]);
+        assert.strictEqual(page.data.showPrivacy, false);
+        privacyPopup.methods.onPrivacyDecline.call(page);
+        assert.strictEqual(modalCalls, 1);
+        global.wx.showModal = origModal;
         assert.strictEqual(privacyAuth.isBusy(), false);
     });
     check('新请求顶掉旧请求、dropPage 收尾、跨页 agree 无效', () => {

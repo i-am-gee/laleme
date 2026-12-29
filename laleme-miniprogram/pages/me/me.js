@@ -82,7 +82,9 @@ Page(Object.assign({
         const sut = cloud.syncState();
         const last = sut.lastSync ? minuteStr(sut.lastSync) : '';
         let cloudHint;
-        if (sut.state === 'on') {
+        if (sut.state === 'enabling') {
+            cloudHint = '正在开启云同步…';
+        } else if (sut.state === 'on') {
             cloudHint = last ? '最近同步 ' + last : '等待首次同步';
         } else if (sut.state === 'suspended') {
             cloudHint = '此前已开启过云同步，点开关确认是否继续';
