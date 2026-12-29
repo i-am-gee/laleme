@@ -97,7 +97,7 @@ laleme-miniprogram/       微信小程序（原生框架，零依赖）
     └── haptics.js        触感反馈三档封装
 ```
 
-- **原生小程序框架**，无第三方依赖，源码约 1.6MB（含约 927KB 图片资产），体验版上传包体约 1.26MB
+- **原生小程序框架**，无第三方依赖，源码约 1.7MB（含约 975KB 图片资产），体验版上传包体约 1.34MB
 - **canvas 2d** 动态绘制分享海报（500×400，5:4 与微信缩略图比例一致，dpr 适配，`canvas.createImage` 预加载徽章）
 - **隐私合规三层设计**：首启弹窗（`open-type="agreePrivacyAuthorization"`）→ 指引全文页 → 常驻入口，配合 `wx.onNeedPrivacyAuthorization` 在触发页就地应答（`utils/privacy-auth.js` + 共用 `templates/privacy-popup.wxml`）
 - 上线回归清单：**[docs/上线回归清单.md](./docs/上线回归清单.md)**（域名打通后照单跑一遍）
