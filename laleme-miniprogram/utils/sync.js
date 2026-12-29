@@ -8,6 +8,32 @@ const { STORAGE_KEY } = require('./constants.js');
 const TOMB_KEY = 'laleme_tombstones';
 const BATCH = 200;
 
+// 同步完成通知：供 PK 榜等页面在本机写入/远端拉取有变更后做一次合并刷新，避免切 Tab 时额外打一轮全量同步
+let syncListeners = [];
+// 待补推写入计数：本机每次写入 +1；同步轮次开始/明确失败时结转到下一轮或回补，
+// 清理中止/未登录/清理挂起时不丢弃（等下一轮干净同步再消费），避免跨清理代次的新写入标记被旧轮次清掉。
+let pendingWrite = 0;
+
+function onSyncDone(fn) {
+    if (typeof fn !== 'function') {
+        return function () {};
+    }
+    syncListeners.push(fn);
+    return function () {
+        syncListeners = syncListeners.filter(function (x) { return x !== fn; });
+    };
+}
+
+function emitSyncDone(info) {
+    syncListeners.slice().forEach(function (fn) {
+        try {
+            fn(info || {});
+        } catch (e) {
+            // 单个监听器异常不影响同步结果
+        }
+    });
+}
+
 function readRecords() {
     const raw = wx.getStorageSync(STORAGE_KEY);
     return Array.isArray(raw) ? raw : [];
@@ -347,11 +373,13 @@ function cleanupPending() {
 
 function syncNow() {
     // 退出/关云/注销的清理任务未完成前，拦截一切普通同步，避免清理后又被旧任务写回云端
+    // 注意：清理挂起时保留 pendingWrite，清理完成后由下一轮同步补推，不丢写入标记
     if (cleanupPending()) {
         return Promise.resolve({ skipped: true, reason: 'cleanup_pending' });
     }
     const cfg = cloud.readConfig();
     if (!cfg.enabled) {
+        pendingWrite = 0;
         return Promise.resolve({ skipped: true });
     }
     if (!cfg.token) {
@@ -360,6 +388,11 @@ function syncNow() {
     if (running) {
         return running;
     }
+    // 写入标记只绑定到「在写入之后开始」的同步轮次：
+    // 已在途的旧同步 A 拍的是写入前快照，哪怕它结束时有本机写入待推，也不能替 A 领走这个标记。
+    const consumed = pendingWrite;
+    pendingWrite = 0;
+    const fromWrite = consumed > 0;
     const myGen = cleanupGen();
     running = pushAll(myGen)
         .then(function () {
@@ -371,11 +404,22 @@ function syncNow() {
         .then(function (stat) {
             running = null;
             if (cleanupAborted(myGen)) {
+                // 清理代次变化：本轮不算完成，把本轮消费的写入标记结转到下一轮（保留期间新累计的标记）
+                pendingWrite += consumed;
                 return { skipped: true, reason: 'cleanup_pending' };
             }
+            emitSyncDone({
+                fromWrite: fromWrite,
+                added: Number(stat && stat.added) || 0,
+                updated: Number(stat && stat.updated) || 0,
+                removed: Number(stat && stat.removed) || 0,
+            });
             return stat;
         }, function (err) {
             running = null;
+            // 无论失败还是清理中止，都把本轮消费的标记回补（保留期间新写入累计的标记）；
+            // 清理中止返回 skipped，其它失败继续抛出由调用方处理
+            pendingWrite += consumed;
             if ((err && err.cleanupAborted) || cleanupAborted(myGen)) {
                 return { skipped: true, reason: 'cleanup_pending' };
             }
@@ -387,6 +431,7 @@ function syncNow() {
 // 本地刚写过记录（新增/编辑/删除/导入）：如果此刻已有一轮同步在途，
 // 它拍的是写入前的旧快照，直接复用会漏掉这次改动；等它结束后必须再补一轮。
 function syncAfterWrite() {
+    pendingWrite += 1;
     const prev = running ? running.catch(function () {}) : Promise.resolve();
     return prev.then(function () {
         return syncNow();
@@ -432,6 +477,7 @@ function disable() {
 }
 
 module.exports = {
+    onSyncDone: onSyncDone,
     enable: enable,
     disable: disable,
     unmarkDeleted: unmarkDeleted,

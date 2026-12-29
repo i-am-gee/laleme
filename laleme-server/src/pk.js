@@ -4,19 +4,21 @@
 
 import { getSettings, profilesOf } from './friends.js';
 import { rankList, todayKey } from './stats.js';
-import { memberId } from './squat.js';
+import { memberId, cheersStatus as lightCheers } from './squat.js';
 
 // 上限存在的理由不是技术，而是阅读与社交压力：
 // 一屏放不下 100 人的榜，且「被几十人看着」与本产品的低压力定位相悖。
 export const MAX_MEMBERS = 100;
 
 export async function join(db, openid) {
-  const count = await db.pkCount();
-  const already = await db.pkIsMember(openid);
-  if (!already && count >= MAX_MEMBERS) {
+  // 容量判断与写入在 DB 层串行，避免最后一位被并发超卖
+  const res = await db.pkJoinWithLimit(openid, MAX_MEMBERS);
+  if (res.busy) {
+    throw Object.assign(new Error('加入人数较多，请稍后再试'), { status: 409 });
+  }
+  if (res.full) {
     throw Object.assign(new Error(`PK 榜已满（上限 ${MAX_MEMBERS} 人），请稍后再试`), { status: 409 });
   }
-  await db.pkJoin(openid);
   return { joined: true, count: await db.pkCount(), limit: MAX_MEMBERS };
 }
 
@@ -25,30 +27,47 @@ export async function leave(db, openid) {
   return { joined: false };
 }
 
-// 榜单：未加入者只能拿到「未加入」状态，看不到任何人的数据
-export async function board(db, openid) {
-  const joined = await db.pkIsMember(openid);
-  const count = await db.pkCount();
-  // 自己的资料与是否入榜无关：加入前的昵称弹窗也要能预填，避免让用户重填一遍
-  const selfProfile = (await profilesOf(db, [openid]))[0];
-  const me = {
-    memberId: memberId(openid),
-    nick: selfProfile.nick,
-    tierName: selfProfile.tierName,
-    tierLevel: selfProfile.tierLevel,
-    streak: selfProfile.streak,
-    todayDone: selfProfile.todayDone,
+function meOf(p) {
+  return {
+    memberId: memberId(p.id),
+    nick: p.nick,
+    tierName: p.tierName,
+    tierLevel: p.tierLevel,
+    streak: p.streak,
+    todayDone: p.todayDone,
   };
+}
+
+// 榜单快照（旧 /api/pk/board 与新 /api/pk/view 共用）：已加入者从同一批 profile 里取本人资料，
+// 不再额外对本人重复查一次资料与记录；未加入者只算自己（用于昵称预填与人数展示）。
+async function boardSnapshot(db, openid, now) {
+  // 资格、人数、成员集合来自同一次读取，避免「先查在榜、后查成员时已退榜」拼出跨时点快照：
+  // 单条查询返回全部有效成员（正常上限 100；老数据可能略超），榜单取前 MAX_MEMBERS，
+  // 本人是否在榜直接由这同一份结果判断；超限的历史成员仍像旧逻辑一样补进自己的视图。
+  const rows = await db.pkActiveMembers();
+  const count = rows.length;
+  const joined = rows.some((r) => r.openid === openid);
   if (!joined) {
-    return { joined: false, count, limit: MAX_MEMBERS, list: [], myRank: 0, me };
+    const selfProfile = (await profilesOf(db, [openid], now))[0];
+    return { joined: false, count, ids: [openid], ranked: [], me: meOf(selfProfile) };
   }
-  const rows = await db.pkMembers(MAX_MEMBERS);
-  const ids = rows.map((r) => r.openid);
+  const ids = rows.slice(0, MAX_MEMBERS).map((r) => r.openid);
   if (!ids.includes(openid)) {
     ids.push(openid);
   }
-  const list = await profilesOf(db, ids);
-  const ranked = rankList(list).map((u) => ({
+  const list = await profilesOf(db, ids, now);
+  const ranked = rankList(list);
+  const meRow = ranked.find((u) => u.id === openid) || list[list.length - 1];
+  return { joined: true, count, ids, ranked, me: meOf(meRow) };
+}
+
+// 榜单（旧接口，保持字段与形状完全兼容旧客户端）：未加入者只能拿到「未加入」状态
+export async function board(db, openid) {
+  const snap = await boardSnapshot(db, openid, Date.now());
+  if (!snap.joined) {
+    return { joined: false, count: snap.count, limit: MAX_MEMBERS, list: [], myRank: 0, me: snap.me };
+  }
+  const ranked = snap.ranked.map((u) => ({
     id: u.id,
     memberId: memberId(u.id),
     nick: u.nick,
@@ -64,12 +83,70 @@ export async function board(db, openid) {
   }));
   return {
     joined: true,
-    count,
+    count: snap.count,
     limit: MAX_MEMBERS,
     list: ranked,
     myRank: ranked.find((u) => u.isMe)?.rank || 0,
-    me,
+    me: snap.me,
   };
+}
+
+// 新首屏聚合接口：一次请求返回成员资格、榜单与好运签角标/额度（替代 board + squat/state 两次请求）
+// 响应只含当前页面实际消费的字段：不返回 openid、头像 URL、avgMin 等未使用数据。
+export async function view(db, openid, now = Date.now()) {
+  const snap = await boardSnapshot(db, openid, now);
+  if (!snap.joined) {
+    return {
+      version: 1,
+      serverTime: now,
+      joined: false,
+      count: snap.count,
+      limit: MAX_MEMBERS,
+      board: { myRank: 0, me: snap.me, list: [] },
+      cheers: null,
+    };
+  }
+  const cheers = await lightCheers(db, openid, snap.ids, now);
+  const list = snap.ranked.map((u) => ({
+    memberId: memberId(u.id),
+    nick: u.nick,
+    rank: u.rank,
+    weekDays: u.weekDays,
+    tierName: u.tierName,
+    tierLevel: u.tierLevel,
+    todayDone: u.todayDone,
+    isMe: u.id === openid,
+  }));
+  return {
+    version: 1,
+    serverTime: now,
+    joined: true,
+    count: snap.count,
+    limit: MAX_MEMBERS,
+    board: {
+      myRank: snap.ranked.find((u) => u.id === openid)?.rank || 0,
+      me: snap.me,
+      list,
+    },
+    cheers,
+  };
+}
+
+// 轻量轮询接口：只确认成员资格与好运签状态（角标/额度/未读）+ 当前榜单成员集合，
+// 不读一起蹲场次、不重算排名；客户端发现成员集合变化后再拉一次首屏。
+export async function cheersState(db, openid, now = Date.now()) {
+  // 资格与成员集合同样取自同一次有效成员读取，避免跨时点拼装
+  const rows = await db.pkActiveMembers();
+  const joined = rows.some((r) => r.openid === openid);
+  if (!joined) {
+    return { version: 1, serverTime: now, joined: false, cheers: null };
+  }
+  const ids = rows.slice(0, MAX_MEMBERS).map((r) => r.openid);
+  if (!ids.includes(openid)) {
+    ids.push(openid);
+  }
+  const cheers = await lightCheers(db, openid, ids, now);
+  return { version: 1, serverTime: now, joined: true, cheers };
 }
 
 // 有人打卡 → 通知榜上其他人：每人每天最多一条，触发者自己每天只触发一次

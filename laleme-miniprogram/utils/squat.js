@@ -623,16 +623,34 @@ function readAck() {
 /* ---------------- 退榜 / 关闭云同步 / 待确认清理 ---------------- */
 
 let cleanupListener = null;
+const cleanupSubs = [];
 let notifyCleanupListener = null;
 
 function setCleanupListener(fn) {
     cleanupListener = fn || null;
 }
 
+// 追加式监听（可多个页面/模块各自订阅清理完成），返回解绑函数；与 setCleanupListener 并存不冲突
+function addCleanupListener(fn) {
+    if (typeof fn !== 'function') {
+        return function () {};
+    }
+    cleanupSubs.push(fn);
+    return function () {
+        const i = cleanupSubs.indexOf(fn);
+        if (i >= 0) {
+            cleanupSubs.splice(i, 1);
+        }
+    };
+}
+
 function notifyCleanupListenerImpl(kind) {
     if (cleanupListener) {
         try { cleanupListener(kind); } catch (e) { /* ignore */ }
     }
+    cleanupSubs.slice().forEach(function (fn) {
+        try { fn(kind); } catch (e) { /* ignore */ }
+    });
 }
 notifyCleanupListener = notifyCleanupListenerImpl;
 
@@ -1144,5 +1162,6 @@ module.exports = {
     onAppHide: onAppHide,
     setSummaryListener: setSummaryListener,
     setCleanupListener: setCleanupListener,
+    addCleanupListener: addCleanupListener,
     clearLocalSession: clearLocalSession,
 };

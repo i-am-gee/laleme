@@ -3,7 +3,7 @@
 > 一款极度克制的肠道健康记录小程序。
 > 记录默认同步到云端，也可随时关闭；不上 PK 榜，就没有人看得到你的数据。
 
-[![Version](https://img.shields.io/badge/version-1.25.2-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
+[![Version](https://img.shields.io/badge/version-1.25.5-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
 
 > **接手开发请先读 [CLAUDE.md](./CLAUDE.md)** —— 项目结构、数据层、设计令牌、踩坑清单与发布流程都在那里，读完即可上手。
 
@@ -97,7 +97,7 @@ laleme-miniprogram/       微信小程序（原生框架，零依赖）
     └── haptics.js        触感反馈三档封装
 ```
 
-- **原生小程序框架**，无第三方依赖，源码约 416KB（含 78KB 图片资产），上传包体约 154KB
+- **原生小程序框架**，无第三方依赖，源码约 1.6MB（含约 927KB 图片资产），体验版上传包体约 1.26MB
 - **canvas 2d** 动态绘制分享海报（500×400，5:4 与微信缩略图比例一致，dpr 适配，`canvas.createImage` 预加载徽章）
 - **隐私合规三层设计**：首启弹窗（`open-type="agreePrivacyAuthorization"`）→ 指引全文页 → 常驻入口，配合 `wx.onNeedPrivacyAuthorization` 动态应答
 - 上线回归清单：**[docs/上线回归清单.md](./docs/上线回归清单.md)**（域名打通后照单跑一遍）

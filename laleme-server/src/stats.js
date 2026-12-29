@@ -86,6 +86,41 @@ export function summarize(rows, now = Date.now()) {
   return { todayDone, streak, tier: tierOf(streak), weekDays, avgMin, total: rows.length };
 }
 
+// 按「日聚合」计算与 summarize() 完全同口径的统计：rows 为
+// [{ day, n, durSum, durCount }]（由 SQL 按日分组得到），避免把 90 天全部明细行拉进 Node。
+export function summarizeDaily(rows, now = Date.now()) {
+  const days = new Set();
+  let total = 0;
+  let durSum = 0;
+  let durCount = 0;
+  (rows || []).forEach((r) => {
+    days.add(Number(r.day));
+    total += Number(r.n || 0);
+    durSum += Number(r.durSum || 0);
+    durCount += Number(r.durCount || 0);
+  });
+
+  const today = dayIndex(now);
+  const todayDone = days.has(today);
+  let cursor = todayDone ? today : today - 1;
+  let streak = 0;
+  while (days.has(cursor)) {
+    streak += 1;
+    cursor -= 1;
+  }
+
+  const weekFrom = today - 6;
+  let weekDays = 0;
+  days.forEach((d) => {
+    if (d >= weekFrom) {
+      weekDays += 1;
+    }
+  });
+
+  const avgMin = durCount > 0 ? Math.round(durSum / durCount) : 0;
+  return { todayDone, streak, tier: tierOf(streak), weekDays, avgMin, total };
+}
+
 // 时长得分：以 5.5 分钟为峰的倒 U，久蹲不加分
 export function durationScore(avgMin) {
   if (!avgMin) {

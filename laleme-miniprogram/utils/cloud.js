@@ -171,6 +171,14 @@ function reloginThen(path, method, data, send, aborted, usedToken) {
                 resolve();
             }).catch(function (e) {
                 relogin = null;
+                // 自动重登失败（wx.login 失败/登录接口失败）保留认证失效语义，页面据此清空旧数据并提示重试，
+                // 不能只抛普通 Error 让轮询/静默刷新继续显示旧榜
+                if (e && typeof e === 'object') {
+                    e.authFail = true;
+                    if (!e.httpStatus) {
+                        e.httpStatus = 401;
+                    }
+                }
                 reject(e);
             });
         });

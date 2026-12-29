@@ -55,7 +55,7 @@
                 <text class="sec-title">近七天排名</text>
                 <text class="sec-hint">{{count}}/{{limit}} 人</text>
             </view>
-            <view class="rank-row {{item.isMe ? 'me' : ''}}" wx:for="{{list}}" wx:key="id">
+            <view class="rank-row {{item.isMe ? 'me' : ''}}" wx:for="{{list}}" wx:key="memberId">
                 <text class="rank-no">{{item.rank}}</text>
                 <image class="pk-tier" src="{{item.tierIcon}}" mode="aspectFit" />
                 <view class="rank-main">

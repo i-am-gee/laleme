@@ -3,7 +3,7 @@
 > 这份文档是给**后续接手的 AI 或开发者**看的。
 > 目标：读完这一份，不需要翻历史对话，就能安全地继续改这个项目。
 >
-> 最后更新：2026-11-17 · 对应版本 v1.16.0
+> 最后更新：2026-12-29 · 对应版本 v1.25.5
 
 ---
 
@@ -15,7 +15,7 @@
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
 | 当前版本 | **1.16.0**（必填校验 + 历史图形化） |
-| 包体 | 上传 361215B ≈ 352.7KB |
+| 包体 | 上传 1316117B ≈ 1.26MB（体验版 1.25.5） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -318,7 +318,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
-- [ ] 后台提审 1.16.0（体验版已上传 2026-11-17 22:53，361215B）
+- [ ] 后台提审 1.25.5（体验版已上传 2026-12-29 20:48，1316117B）
 - [ ] `assets/actions/share.png` 已无人引用，可清理（省几 KB）
 - [ ] 首页纵向已满，若要继续加功能，建议先做一次信息架构减法
 
@@ -339,8 +339,9 @@ wechatide -c ide auto_preview --project $P
 | 1.23.3 | 段位改为按全部记录确定性重算（跨设备一致）；后台同步拉取到新数据后通知当前页面刷新；打卡/编辑/删除/导入后立即补推云端，打开 PK 榜前先完成同步，修复「打卡后 PK 榜仍显示今天还未打卡」 |
 | 1.24.0 | PK 榜移除顺气池（一起蹲/隐身/收工/小结界面），行尾「签」保留并显示每人近 7 天收到数量角标（送签后即时 +1，未读红色/已读灰色），点自己的签看收件箱明细（单收起入口、显式已读、回赠）；榜单首屏不再等待全量同步并后台补同步；新增好运签开屏动画（平面风图标背景水印、每日首次弹出），取消圣诞弹屏 |
 | 1.24.1 | 优化运行速度，改善体验（体验版发布说明） |
-| 1.25.5（开发中） | 接入羊年顺顺年报（2026）：首页入口按 12-30 前有效记录显隐，授权后才读本机记录生成四屏年报（月历只展示上线后 11–12 月，不再铺整年）；Codex 设计的「我的顺顺盖章卡」单张九宫格分享图（称号居中、三维利益点/扫码转化，布局对象统一 Canvas 渲染，预览与保存复用同一张 960×960 PNG，次数默认关闭可开关）；5:4 通用海报保持 v5 九宫格 |
-| 1.25.3（待发布） | 启动动画改为「每天第一次打开小程序展示一次」：`components/launch-intro` 在 `maybeShow()` 里比对 `laleme_launch_intro_day` 与本地日期，同一天再次打开/回前台只消费待播标记不弹出；当日标记只在关闭开屏（`close` / `goPk` / `onPrimary`）时写入，避免开屏未渲染就被吞；跨自然日后首次打开重新展示；隐私未同意仍不消费、同意后补播 |
+| 1.25.5 | 接入羊年顺顺年报（2026）：首页入口按 12-30 前有效记录显隐，授权后才读本机记录生成四屏年报（月历只展示上线后 11–12 月，不再铺整年）；Codex 设计的「我的顺顺盖章卡」单张九宫格分享图（称号居中、三维利益点/扫码转化，布局对象统一 Canvas 渲染，预览与保存复用同一张 960×960 PNG，次数默认关闭可开关）；5:4 通用海报保持 v5 九宫格 |
+| 1.25.4 | PK 榜与服务器交互提速：新增 `GET /api/pk/view`（首屏一次返回成员资格 + 榜单 + 好运签角标/额度）与 `GET /api/pk/cheers/status`（轻量轮询，只查角标/额度/未读 + 成员集合），旧 `/api/pk/board`、`/api/pk/squat/state` 完全兼容；`friends.js` 接入新接口并在 404/未知结构时按服务端会话自动降级旧接口，加入/退榜/清理/登录失效统一按代次作废旧回包；`profilesOf` 改 SQL 日聚合（`recordsDailyAgg` + `summarizeDaily`），新增 `records(openid,deleted,ts)`、`pk_cheers(receiver_openid,created_at)` 索引；`boardSnapshot`/`cheersState` 单次读有效成员快照；`pkJoinWithLimit` 容量判断与写入在 DB 层串行（MySQL `mysqlNamedTx` 命名锁覆盖 COMMIT/ROLLBACK 后释放）；轮询节奏 20s/8s/30s、提醒额度 60s 缓存、同步完成通知替代 PK 页独立全量同步 |
+| 1.25.3 | 启动动画改为「每天第一次打开小程序展示一次」：`components/launch-intro` 在 `maybeShow()` 里比对 `laleme_launch_intro_day` 与本地日期，同一天再次打开/回前台只消费待播标记不弹出；当日标记只在关闭开屏（`close` / `goPk` / `onPrimary`）时写入，避免开屏未渲染就被吞；跨自然日后首次打开重新展示；隐私未同意仍不消费、同意后补播 |
 | 1.25.2 | 段位页分析数据区卡片间距统一为 `--gap-card`（24rpx）：指标卡到首张分布卡、三张分布卡彼此之间一致（原为指标卡下 16rpx、分布卡之间 0）；羊年首页打卡按钮改为「沿用原段位按钮配色 + 段位图标叠加金色羊角」（`assets/goat-new-year/rank/*.png`，由 `gen-rank-icons.py` 生成），不再统一替换为朱砂红卷角便便；羊年窗口结束后自动切回原 `rankIcon` |
 | 1.25.1 | 打卡与编辑记录时可改本次记录的日期和时间：记录时间行拆为日期、时间两个胶囊 picker（`record-form.wxml/wxss`），日期上限今天、提交校验非法值与晚于当前时刻；保存与编辑均以所选时刻生成 `timestamp`，草稿会记住手动改过的日期时间；历史/日历/今日次数按新时间展示 |
 | 1.25.0 | 羊年限定主题「羊年顺顺」（12-26 至 2027-02-20，覆盖春节到元宵）：首页米纸底 + 朱砂红圆钮 + 165rpx 卷角便便 + 8 个静态装饰；普通打卡庆祝深枣红全屏 + 微笑版 360rpx 主视觉 + 36 个分层随机、大小错落（16–60rpx）无限循环粒子（4.6–5.0s 线性匀速、7.2s 自动收起/轻触关闭）；好运签 6 条祝福语换羊年新签（羊眉吐气/三羊开泰/羊羊得意/多晒羊光/喜气羊羊/羊年吉祥如意）；新启动动画（深枣红米白卡、每次打开一次、顺势记一笔开记录、先沾沾喜气跳 PK 榜）替代旧好运签开屏；移除旧 `components/sign-intro` |
@@ -385,7 +386,25 @@ wechatide -c ide auto_preview --project $P
 - 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。每天第一次打开小程序（冷启动或从后台回到前台）由 `app.onShow` 置 `globalData.launchIntroPending=true`，当前 tab 延迟 450ms 由 `maybeShow()` 消费后置 false 并展示；同一次打开内切换 tab、返回子页不重复；是否当天首次通过 storage `laleme_launch_intro_day`（YYYY-MM-DD 本地日期）比对，**当日标记只在用户关闭开屏时写入**（`close`/`goPk`/`onPrimary` → `_markShown()`），同一天再次打开只清 pending 不再弹出，跨过零点后的第一次打开重新展示；不依赖羊年主题窗口。隐私未同意时不消费 pending、不写标记，首页同意后经 `#launchIntro` 补播。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮「顺势记一笔」在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）；次按钮「先沾沾喜气」`goPk()` 关闭开屏并 `switchTab` 到 PK 榜（已在 PK 榜则只关闭）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
 - 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.68` 计算，约走完七成屏高后淡出。
 
-## 羊年顺顺年报（2026，v1.25.5 开发中）
+## PK 榜性能优化（v1.25.4）
+
+- 服务端新接口：`GET /api/pk/view` → `{version:1, serverTime, joined, count, limit, board:{myRank, me, list}, cheers}`（未加入 `list:[]`、`cheers:null`；列表行只含 `memberId,nick,rank,weekDays,tierName,tierLevel,todayDone,isMe`，不回 openid/avatar/avgMin）；`GET /api/pk/cheers/status` → `{version:1, serverTime, joined, cheers:{members:[{memberId,receivedCount,cheersRemaining,nextCheerAt}], me:{memberId,receivedCount,unreadCount}}}`。旧路由字段与行为保持不变，供旧客户端与降级使用。
+- 一致性：`boardSnapshot`（`view`/`board` 共用）与 `cheersState` 都只调一次 `db.pkActiveMembers()` 同时得出资格、人数与成员集合，避免跨退榜时点拼装快照；`pkJoinWithLimit` 满员判断与写入在 DB 层同一事务内（SQLite 单连接串行；MySQL 用 `mysqlNamedTx('laleme_pk_join')`：锁名按实际库名哈希隔离，`GET_LOCK` 覆盖到同一连接 `COMMIT/ROLLBACK` 之后才 `RELEASE_LOCK`，拿锁结果不确定/提交失败/回滚失败/解锁失败一律销毁连接，避免脏连接回池）。MySQL 索引迁移用 `ensureIndex` 捕获并发建索引的 `ER_DUP_KEYNAME(1061)` 并复核后继续启动。
+- 统计：`db.recordsDailyAgg(ids, sinceTs)` 按 `openid + FLOOR((ts+28800000)/86400000)` 聚合（只 `deleted=0` 且 `ts>=sinceTs`），`stats.summarizeDaily` 与旧 `summarize` 同口径（对拍见 `test/pkview.test.js`）；`profilesOf` 并行查资料与日聚合。`users`/`records` 索引：`records(openid, deleted, ts)`、`pk_cheers(receiver_openid, created_at)`（SQLite 新库/迁移与 MySQL 新库/启动检测迁移均补）。
+- 客户端：`pages/friends/friends.js` 的 `load()` 先走 `/api/pk/view`，404/畸形结构时落回 `/api/pk/board` + `/api/pk/squat/state`（`pkCapability()` 按 baseUrl+token 记忆 5 分钟）；`refreshState()` 走 `/api/pk/cheers/status`，返回结构不合法或 404 时同次请求降级旧 `/api/pk/squat/state`，成员集合与榜单不一致时合并触发一次 `refreshBoardQuiet()`；新旧响应均有完整契约校验 `isViewResponse`/`isStatusResponse`/`isLegacyBoardResponse`/`isLegacyStateResponse`（serverTime/人数/本人字段/数组元素逐项校验），只有通过校验且 `joined === false` 才清榜；静默榜畸形同次请求回退旧榜；`applyView`/`refreshState` 以 `_lastStateTime` 做 `serverTime` 时间门，晚到的旧快照整包丢弃（含未加入与成员变更副作用）。
+- 认证与生命周期：登录失效/账号重建（401/`session_stale`/`reauth_required`/`account_deleted`）在首屏、状态轮询、静默榜三条路径统一 `invalidateBoard()` 并显示带「重试」按钮的失败页；首屏确认普通网络失败同样清空旧榜进入失败页，不再恢复未确认旧数据；`onShow` 先收起送签/收件箱/飞签（`_closeOverlaysForConfirm()`），清理挂起时由清理完成监听自动恢复；`invalidateBoard()` 统一清榜单/好运签/提醒缓存/弹层/代次/会话缓存。代次与归属：`_boardEpoch`/`_boardQuietSeq`/`_stateSeq`/`_inboxGen`/`_inboxReadSeq`；送签/已读 ACK 后 `_invalidateStateReads()` 同时作废状态读与写前静默榜读（`_boardQuietSeq++`、清 busy/dirty），需强刷（加入/退榜）走 `_reloadFresh()`；`refreshBoardQuiet()` 返回 `Promise<boolean>`，成功/失败均在 token 归属校验下释放 busy，异常也被 catch 收口，不可能永久 busy。
+- 收件箱与同步：收件箱首批/增量/翻页/ACK 串行化（`_inboxBusy`+读代次）；ACK 回包先按账号/榜单代次与清理状态对账页面级已读（`_invalidateStateReads()+refreshState()`，即使抽屉已关闭/回赠仍执行），抽屉内容更新才受 `_inboxGen`/`inboxSheet` 归属检查；`sync.pendingWrite` 改为待补推计数，同步轮次开始时消费、清理中止/失败时回补、清理挂起/未登录保留不丢，`sync.onSyncDone` 通知后 `_needBoardAfterSync` 保持到 `refreshBoardQuiet()` 成功且期间无新同步通知才清除（轮询成功也会继续补拉；`_applyLegacyBoardResult` 首屏后同样调度）；`friends.wxml` 榜单 `wx:key` 改为 `memberId`。
+- 轮询：`pollBase()` 空闲 20s、送签浮层 8s、收件箱 30s（收件箱明细仍 10s 增量）；`refreshRemind` 成功缓存 60s（`invalidateBoard` 清 `_remindAt`）。
+- 验证：`laleme-server` `npm test` 共 8 个测试文件 194 项全过（其中新增 `test/pkview.test.js` 36 项：接口契约/字段白名单/排名一致/固定东八区边界与 `profilesOf` 对拍/并列名次/SQL 次数预算/SQLite 第 100 席并发只放行一人；测试时刻全部显式按 UTC+8 构造，`TZ=UTC` 下也通过）；100 人×90 天×每日 1–2 条合成数据（`npm run bench:pk`，`test/bench-pk.mjs`，预热旧 state 稳态）：`17e5604` 基线 board(7)+state(11)=18 条 SQL / 37,001B；新 `view` 7 条 SQL / 24,304B（-34.3%），`cheers/status` 5 条 SQL / 8,950B（较旧 state 11 条 SQL/10,542B 轮询 SQL 与字节均下降）；当前兼容路由 `board`(3)+`state`(11) 14 条 / 37,001B。SQLite 单机在进程内测耗时（无网络 RTT）基线 p50 ≈6.0ms、view ≈7.1ms，本地毫秒级不占优，收益来自 SQL 往返次数、payload 与生产 MySQL 不再逐条拉明细。
+- 模拟器：首版实现已验证首屏单请求 `/api/pk/view`、送签计数/额度/冷却、远端入榜轻量 status → 静默补榜、迟到回包被 invalidate 丢弃、退出立即未加入/重新加入、收件箱加载、旧服务端 404 自动降级；CLAUDE 该段为首版记录。**第二次/第三次整改后的客户端回归待开发者工具 automation 授权后补做**（`automation` 客户端调用一直返回 `toolCall:auth pending`）。注意模拟器联调本地服务需临时 `urlCheck:false`，测后恢复 `project.private.config.json` 与原云配置。
+- 审查整改（Codex 共三轮，均「需整改」，已按三轮意见完成三轮整改）：
+  - 第一轮后：MySQL 命名锁提交顺序、资格/成员同快照、401 清会话、旧回包代次、收件箱 ACK 串行、同步标记绑定轮次、读路径降级统一。
+  - 第二轮后：MySQL 命名锁连接销毁与锁名按库隔离、索引并发迁移 `ensureIndex`（不含补列）、401 全路径清榜与失败页重试（删除旧榜恢复分支）、`_invalidateStateReads` 作废写前静默榜读、`refreshBoardQuiet` 返回 Promise 且归属释放 busy、收件箱关闭后 ACK 页面级对账、`pendingWrite` 计数 + `_syncNotifySeq` 成功才清待刷新、新旧协议严格校验与同次降级、测试显式 UTC+8、基准加入 17e5604 基线（7+11=18 SQL / 37,001B）。
+  - 第三轮后：`GET_LOCK` 仅明确 0 才算 busy（NULL/缺行/异常销毁连接）、`ensureColumn` 处理多实例补列 1060 竞争、`cloud.js` 自动重登失败保留 `authFail/httpStatus=401` 语义、`invalidateBoard`/回前台同时关闭昵称弹层并清 `_afterProfile`、旧 `/board` 无 serverTime 的未加入先由旧 state 复核资格、迟到 404 不再 `degradeCheers`、`onShow` 重置时间门且首屏被时间门拒绝时进入失败重试、ACK 成功/畸形/失败统一 `_reconcileInboxAfterAck()`（作废在途收件箱读并重取当前抽屉）、同步补拉失败按 3s→60s 退避独立重试（仅榜单兼容模式也可补）、校验补榜单/签成员集合一致 + 唯一本人行 + myRank 一致 + `cheers.members` 非空含本人。
+  - **审查状态**：三轮审查均未给出「通过」。剩余未验证/阻塞：MySQL 实库双连接抢位与锁/提交/回滚/解锁故障注入、MySQL 索引/分桶实际执行计划；整改后模拟器回归（开发者工具 `automation` 客户端始终 `toolCall:auth pending`，需用户点击授权）；真机网络 p95/弱网/长轮询退避。`1.25.5` 发布时已随版本提交并上传体验版（新接口未部署到生产前，客户端按 404 自动降级旧接口）。
+- 未做（P2，按实测决定）：服务端共享榜单快照、条件请求/304、boardVersion、delta。
+
+## 羊年顺顺年报（2026，v1.25.5）
 
 - 首页入口：`pages/index/index.wxml` 的 `.annual-entry`（主打卡区上方、标题状态行与提示横幅之后）。`index.js` 的 `refresh()` 用 `annualReport.hasEligibleRecord(records)` 只扫描已有记录 `timestamp` 是否存在 [2026-01-01 00:00, 2026-12-31 00:00) 本地时间；命中即提前返回。首次载入/读取失败隐藏且不占位（`annualEntry` 默认 false），onShow/保存/同步落地后沿用现有 `refresh()` 重算。样式为米金卡渐变 `#f8e4c8 → #f9d6ac` + 羊角便便（复用 `assets/goat-new-year/poop-horns-home.png`），不依赖主题窗口。
 - 年报页 `pages/annual/annual`（`navigationStyle:custom`，`app.json` 已注册）：状态机 consent → loading → report(stage 0..3) → share，另有 declined/empty/error。**onLoad/onShow 不读记录**；只有点「同意并生成」（`onAgree`）后经 240ms 定时器才 `store.list()`，`_genToken` + `_generating` 防重复/离开丢弃；`onRetry` 仅用于已授权后的读失败重试。暂不生成/返回/离开不触发读取与汇总。统计窗口是完整 2026 自然年 [2026-01-01, 2027-01-01)，含 12 月 31 日；按本地自然日去重计有记录天数、连续天数按相邻日历日、时段 00-05/06-11/12-17/18-23、并列取稳定先出现者。空记录显示 empty 可回首页。**月历只展示上线后日期**：小程序 2026 年 11 月上线，`annual-report.js` 的 `LAUNCH_MONTH=10`（0 基）/`CALENDAR_START_MONTH=11`，`monthCalendar` 只生成 11、12 月，`report.months` 固定 2 项；页面 `.annual-months` 改 2 列大格（`.annual-days` 252rpx、`.annual-day` 24rpx），文案改为「上线以来记录」「上线以来 X% 的记录…」「上线以来最长连续记录」「仅展示上线后的 11–12 月」。

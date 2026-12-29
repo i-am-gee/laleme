@@ -1,6 +1,6 @@
 // 好友与排名：只对外暴露聚合值，任何单条记录明细都不出现在这里。
 
-import { rankList, summarize, todayKey } from './stats.js';
+import { rankList, summarize, summarizeDaily, todayKey } from './stats.js';
 
 // 必须覆盖最高段位（最强王者 60 天）所需的连续天数，
 // 否则连续天数会被窗口截断在 30，段位永远到不了顶，且与客户端本地统计对不上。
@@ -15,18 +15,29 @@ function displayNick(user, openid) {
   return '拉友' + openid.slice(-4);
 }
 
-export async function profilesOf(db, ids) {
-  const users = await db.usersByIds(ids);
+export async function profilesOf(db, ids, now = Date.now()) {
+  // 两路读取互不依赖：资料与日聚合统计并行发出，减少一次串行等待（MySQL 可用多连接）
+  const [users, aggRows] = await Promise.all([
+    db.usersByIds(ids),
+    ids.length ? db.recordsDailyAgg(ids, now - WINDOW_DAYS * DAY) : Promise.resolve([]),
+  ]);
   const byId = new Map(users.map((u) => [u.openid, u]));
-  const rows = await db.recordsSince(ids, Date.now() - WINDOW_DAYS * DAY);
+  // 统计用记录按「日」聚合返回（DB 端 GROUP BY 日序号），避免把近 90 天明细全部拉进 Node；
+  // 排名口径与 summarize() 保持一致（见 stats.summarizeDaily 对拍测试）。
   const grouped = new Map(ids.map((id) => [id, []]));
-  rows.forEach((r) => {
-    if (grouped.has(r.openid)) {
-      grouped.get(r.openid).push(r);
+  aggRows.forEach((r) => {
+    const id = String(r.openid);
+    if (grouped.has(id)) {
+      grouped.get(id).push({
+        day: Number(r.day_idx),
+        n: Number(r.n || 0),
+        durSum: Number(r.dur_sum || 0),
+        durCount: Number(r.dur_count || 0),
+      });
     }
   });
   return ids.map((id) => {
-    const s = summarize(grouped.get(id) || []);
+    const s = summarizeDaily(grouped.get(id) || [], now);
     return {
       id,
       nick: displayNick(byId.get(id), id),

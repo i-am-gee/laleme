@@ -2,7 +2,7 @@
 // 生产走 MySQL（云托管挂载的腾讯云数据库），本地与测试走 node:sqlite（零依赖）。
 // SQL 里有少量方言差异（upsert 语法），集中在 ensureRecord() 里分支，其余语句保持可移植。
 
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 
 const DRIVER = process.env.DB_DRIVER || 'mysql';
 
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS records (
   UNIQUE (openid, client_id)
 );
 CREATE INDEX IF NOT EXISTS idx_records_pull ON records (openid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_records_pk ON records (openid, deleted, ts);
 CREATE TABLE IF NOT EXISTS seq_counters (
   openid     TEXT PRIMARY KEY,
   val        INTEGER NOT NULL
@@ -118,6 +119,7 @@ CREATE TABLE IF NOT EXISTS pk_cheers (
   UNIQUE (sender_openid, request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cheer_inbox ON pk_cheers (receiver_openid, receiver_seq);
+CREATE INDEX IF NOT EXISTS idx_cheer_receiver_time ON pk_cheers (receiver_openid, created_at);
 CREATE INDEX IF NOT EXISTS idx_cheer_session ON pk_cheers (session_id, receiver_seq);
 CREATE TABLE IF NOT EXISTS pk_cheer_counters (
   openid TEXT PRIMARY KEY,
@@ -163,7 +165,8 @@ const MYSQL_SCHEMA = [
     updated_at   BIGINT NOT NULL,
     UNIQUE KEY uk_openid_client (openid, client_id),
     KEY idx_records_pull (openid, updated_at),
-    KEY idx_records_seq (openid, seq, client_id)
+    KEY idx_records_seq (openid, seq, client_id),
+    KEY idx_records_pk (openid, deleted, ts)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS seq_counters (
     openid VARCHAR(64) PRIMARY KEY,
@@ -246,6 +249,7 @@ const MYSQL_SCHEMA = [
     created_at      BIGINT NOT NULL,
     UNIQUE KEY uk_cheer_req (sender_openid, request_id),
     KEY idx_cheer_inbox (receiver_openid, receiver_seq),
+    KEY idx_cheer_receiver_time (receiver_openid, created_at),
     KEY idx_cheer_session (session_id, receiver_seq)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS pk_cheer_counters (
@@ -288,6 +292,8 @@ async function createSqlite() {
     }
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_records_seq ON records (openid, seq, client_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_records_pk ON records (openid, deleted, ts)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_cheer_receiver_time ON pk_cheers (receiver_openid, created_at)');
   // 计数器初始化/对齐：老库升级或曾有 seq 数据的库，从已有最大值继续，不让序号从 1 重来
   db.exec(`INSERT INTO seq_counters (openid, val)
     SELECT openid, MAX(seq) FROM records GROUP BY openid
@@ -357,6 +363,15 @@ async function createMysql() {
     timezone: 'Z',
   });
 
+  // 实际数据库名（用于命名锁隔离）；取不到时退回配置的库名
+  let dbLabel = String(process.env.DB_NAME || 'laleme');
+  try {
+    const [dbRows] = await pool.query('SELECT DATABASE() AS db');
+    if (dbRows && dbRows[0] && dbRows[0].db) {
+      dbLabel = String(dbRows[0].db);
+    }
+  } catch (e) { /* 保留配置库名 */ }
+
   for (const stmt of MYSQL_SCHEMA) {
     await pool.query(stmt);
   }
@@ -368,22 +383,60 @@ async function createMysql() {
     { name: 'aux', ddl: 'ALTER TABLE records ADD COLUMN aux VARCHAR(16) NULL AFTER smell' },
     { name: 'seq', ddl: 'ALTER TABLE records ADD COLUMN seq BIGINT NOT NULL DEFAULT 0 AFTER aux' },
   ];
-  for (const col of wantColumns) {
-    const [rows] = await pool.query(
-      'SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
-      ['records', col.name]
-    );
-    if (!rows.length) {
-      await pool.query(col.ddl);
+  // 多实例同时升级同一老库时，先查后 ALTER 可能同时判定缺列：后到者收到 ER_DUP_FIELDNAME（1060）
+  // 时复核该列已存在后继续启动，其余错误照常抛出
+  const ensureColumn = async (table, columnName, ddl) => {
+    const exists = async () => {
+      const [rows] = await pool.query(
+        'SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
+        [table, columnName]
+      );
+      return rows.length > 0;
+    };
+    if (await exists()) {
+      return;
     }
+    try {
+      await pool.query(ddl);
+    } catch (err) {
+      const code = err && (err.errno || err.code);
+      const dup = code === 1060 || code === 'ER_DUP_FIELDNAME' || /Duplicate column name/i.test(String(err && err.message || ''));
+      if (!dup || !(await exists())) {
+        throw err;
+      }
+    }
+  };
+  for (const col of wantColumns) {
+    await ensureColumn('records', col.name, col.ddl);
   }
-  // seq 索引：老库补列后补索引（重复建索引会报错，所以先查）
-  const [idx] = await pool.query(
-    "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'records' AND index_name = 'idx_records_seq'"
-  );
-  if (!idx.length) {
-    await pool.query('ALTER TABLE records ADD INDEX idx_records_seq (openid, seq, client_id)');
-  }
+  // 索引迁移：先查后 ALTER。多实例同时启动可能同时判定缺失并同时建索引，
+  // 后到者会收到 ER_DUP_KEYNAME（1061）：复核索引已存在后继续启动，避免实例启动失败。
+  const ensureIndex = async (table, indexName, ddl) => {
+    const exists = async () => {
+      const [rows] = await pool.query(
+        'SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?',
+        [table, indexName]
+      );
+      return rows.length > 0;
+    };
+    if (await exists()) {
+      return;
+    }
+    try {
+      await pool.query(ddl);
+    } catch (err) {
+      const code = err && (err.errno || err.code);
+      const dup = code === 1061 || code === 'ER_DUP_KEYNAME' || /Duplicate key name/i.test(String(err && err.message || ''));
+      if (!dup || !(await exists())) {
+        throw err;
+      }
+    }
+  };
+  // seq 索引：老库补列后补索引
+  await ensureIndex('records', 'idx_records_seq', 'ALTER TABLE records ADD INDEX idx_records_seq (openid, seq, client_id)');
+  // PK 榜统计范围索引：按 openid + 有效位 + 时间窗取聚合日统计
+  await ensureIndex('records', 'idx_records_pk', 'ALTER TABLE records ADD INDEX idx_records_pk (openid, deleted, ts)');
+  await ensureIndex('pk_cheers', 'idx_cheer_receiver_time', 'ALTER TABLE pk_cheers ADD INDEX idx_cheer_receiver_time (receiver_openid, created_at)');
   // 计数器初始化/对齐（同 SQLite 迁移）：从已有 seq 最大值继续
   await pool.query(`INSERT INTO seq_counters (openid, val)
     SELECT openid, MAX(seq) FROM records GROUP BY openid
@@ -420,6 +473,78 @@ async function createMysql() {
         throw err;
       } finally {
         conn.release();
+      }
+    },
+    // 命名锁事务：GET_LOCK 与 COMMIT/ROLLBACK 在同一连接上按「拿锁 → 开启事务 → 提交/回滚 → 解锁」顺序执行，
+    // 解锁永远发生在提交之后。任何让事务/锁状态不确定的异常（拿锁结果未知、提交失败、回滚失败、解锁失败）
+    // 都销毁连接（断连自动释放命名锁），绝不把状态未知的连接归还连接池。
+    // 锁名按数据库实例内的库名隔离（同一 MySQL 实例的不同库共用锁名会互相阻塞）。
+    async mysqlNamedTx(name, fn) {
+      const lockName = 'laleme_' + createHash('sha1').update(dbLabel + '|' + String(name)).digest('hex').slice(0, 40);
+      const conn = await pool.getConnection();
+      let locked = false;
+      let broken = false;
+      let destroy = false;
+      try {
+        let lk;
+        try {
+          [lk] = await conn.query('SELECT GET_LOCK(?, 5) AS ok', [lockName]);
+        } catch (err) {
+          destroy = true; // 拿锁结果未知：连接状态不可信
+          throw err;
+        }
+        // 只认驱动明确返回的 0/1（数字或数字字符串）：
+        // 0=等待超时未拿到锁；1=已持有锁；NULL/缺行/异常值表示结果不确定（可能已持有锁），必须销毁连接
+        const raw = lk && lk[0] ? lk[0].ok : undefined;
+        if (raw === 0 || raw === '0') {
+          return { busy: true };
+        }
+        if (raw !== 1 && raw !== '1') {
+          destroy = true;
+          throw Object.assign(new Error('PK 加入锁状态异常'), { status: 503 });
+        }
+        locked = true;
+        try {
+          await conn.beginTransaction();
+          const q = {
+            all: async (sql, params = []) => { const [rows] = await conn.execute(sql, params); return rows; },
+            one: async (sql, params = []) => { const [rows] = await conn.execute(sql, params); return rows[0] || null; },
+            run: async (sql, params = []) => { const [res] = await conn.execute(sql, params); return res; },
+          };
+          const out = await fn(q);
+          try {
+            await conn.commit();
+          } catch (commitErr) {
+            broken = true; // 提交结果未知：不得回滚/复用该连接
+            throw commitErr;
+          }
+          return out;
+        } catch (err) {
+          if (!broken) {
+            try {
+              await conn.rollback();
+            } catch (rbErr) {
+              broken = true; // 回滚失败：事务状态未知
+            }
+          }
+          throw err;
+        }
+      } finally {
+        if (locked && !broken) {
+          try {
+            const [rel] = await conn.query('SELECT RELEASE_LOCK(?) AS ok', [lockName]);
+            if (!rel || !rel[0] || Number(rel[0].ok) !== 1) {
+              broken = true;
+            }
+          } catch (e) {
+            broken = true;
+          }
+        }
+        if (destroy || broken) {
+          try { conn.destroy(); } catch (e) { /* ignore */ }
+        } else {
+          try { conn.release(); } catch (e) { /* ignore */ }
+        }
       }
     },
     async close() {
@@ -1017,6 +1142,61 @@ export async function openDb() {
        ORDER BY ts DESC`,
       [...ids, sinceTs]
     );
+  };
+
+  // 榜单统计专用：按成员 + 东八区自然日聚合，避免把 90 天明细全部拉回 Node。
+  // 与 recordsSince + summarize 口径一致：仅未删除、ts >= sinceTs；正时长计入平均时长。
+  // 日序号公式：FLOOR((ts + 28800000) / 86400000)，与 stats.dayIndex 等价。
+  base.recordsDailyAgg = async function recordsDailyAgg(ids, sinceTs) {
+    if (!ids.length) {
+      return [];
+    }
+    const marks = ids.map(() => '?').join(',');
+    return base.all(
+      `SELECT openid,
+              FLOOR((ts + 28800000) / 86400000) AS day_idx,
+              COUNT(*) AS n,
+              SUM(CASE WHEN duration_min > 0 THEN duration_min ELSE 0 END) AS dur_sum,
+              SUM(CASE WHEN duration_min > 0 THEN 1 ELSE 0 END) AS dur_count
+       FROM records
+       WHERE openid IN (${marks}) AND deleted = 0 AND ts >= ?
+       GROUP BY openid, FLOOR((ts + 28800000) / 86400000)`,
+      [...ids, sinceTs]
+    );
+  };
+
+  // 加入 PK 榜：容量判断与写入在同一串行区间内，避免最后一位被并发超卖。
+  // MySQL 用命名锁跨连接串行（短临界区，不锁记录表）；SQLite 本身全连接串行事务。
+  base.pkJoinWithLimit = async function pkJoinWithLimit(openid, limit) {
+    const doJoin = async (q) => {
+      const existing = await q.one('SELECT active FROM pk_members WHERE openid = ?', [openid]);
+      if (existing && Number(existing.active) === 1) {
+        return { joined: true, already: true };
+      }
+      const cnt = await q.one('SELECT COUNT(*) AS n FROM pk_members WHERE active = 1', []);
+      if (Number(cnt?.n || 0) >= limit) {
+        return { joined: false, full: true };
+      }
+      const now = Date.now();
+      if (base.driver === 'mysql') {
+        await q.run(
+          'INSERT INTO pk_members (openid, joined_at, active) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE active = 1, joined_at = VALUES(joined_at)',
+          [openid, now]
+        );
+      } else {
+        await q.run(
+          'INSERT INTO pk_members (openid, joined_at, active) VALUES (?, ?, 1) ON CONFLICT (openid) DO UPDATE SET active = 1, joined_at = excluded.joined_at',
+          [openid, now]
+        );
+      }
+      return { joined: true, already: false };
+    };
+    if (base.driver === 'mysql') {
+      // 命名锁覆盖到事务 COMMIT 之后才释放，避免下一连接读到未提交的 99 人快照而超卖
+      return base.mysqlNamedTx('laleme_pk_join', doJoin);
+    }
+    // SQLite 为单连接串行事务，天然互斥
+    return base.tx(doJoin);
   };
 
   // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）

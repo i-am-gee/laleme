@@ -25,6 +25,181 @@ function cheerOptionsOf(selected) {
     });
 }
 
+// 服务端能力记忆：新聚合接口（/api/pk/view、/api/pk/cheers/status）明确 404 时，
+// 本次会话（同一服务地址 + 令牌，5 分钟内）改走旧接口，避免旧服务端上每次请求都先吃一次 404。
+let pkApiCap = { key: '', legacyBoard: false, legacyCheer: false, at: 0 };
+
+function pkCapability() {
+    let cfg = {};
+    try {
+        cfg = cloud.readConfig() || {};
+    } catch (e) {
+        cfg = {};
+    }
+    const key = String(cfg.baseUrl || '') + '|' + String(cfg.token || '');
+    const now = Date.now();
+    if (pkApiCap.key !== key || now - pkApiCap.at > 5 * 60 * 1000) {
+        pkApiCap = { key: key, legacyBoard: false, legacyCheer: false, at: now };
+    }
+    return pkApiCap;
+}
+
+function sessionKeyOf() {
+    try {
+        const cfg = cloud.readConfig() || {};
+        return String(cfg.baseUrl || '') + '|' + String(cfg.mode || '') + '|' + String(cfg.token || '') + '|' + (cfg.enabled ? '1' : '0');
+    } catch (e) {
+        return '';
+    }
+}
+
+// 响应结构校验：只有完整合约才按新接口/旧接口处理；畸形响应走降级或报错，不再被误当成空榜/未加入
+function isFiniteNum(n) {
+    return typeof n === 'number' && isFinite(n);
+}
+function isCountNum(n) {
+    return isFiniteNum(n) && n >= 0;
+}
+function isNonEmptyStr(s) {
+    return typeof s === 'string' && s.length > 0;
+}
+function validServerTime(t) {
+    return isFiniteNum(t) && t > 0;
+}
+function isBoardMe(me) {
+    return !!me && typeof me === 'object'
+        && isNonEmptyStr(me.memberId)
+        && typeof me.nick === 'string'
+        && typeof me.tierName === 'string'
+        && isFiniteNum(me.tierLevel)
+        && isFiniteNum(me.streak)
+        && typeof me.todayDone === 'boolean';
+}
+function isBoardRow(u) {
+    return !!u && typeof u === 'object'
+        && isNonEmptyStr(u.memberId)
+        && typeof u.nick === 'string'
+        && isFiniteNum(u.rank) && u.rank >= 0
+        && isFiniteNum(u.weekDays) && u.weekDays >= 0
+        && typeof u.tierName === 'string'
+        && isFiniteNum(u.tierLevel)
+        && typeof u.todayDone === 'boolean'
+        && typeof u.isMe === 'boolean';
+}
+function isCheerMember(m) {
+    return !!m && typeof m === 'object'
+        && isNonEmptyStr(m.memberId)
+        && isFiniteNum(m.receivedCount) && m.receivedCount >= 0
+        && isFiniteNum(m.cheersRemaining)
+        && isFiniteNum(m.nextCheerAt) && m.nextCheerAt >= 0;
+}
+function isCheerMe(me) {
+    return !!me && typeof me === 'object'
+        && isNonEmptyStr(me.memberId)
+        && isFiniteNum(me.receivedCount) && me.receivedCount >= 0
+        && isFiniteNum(me.unreadCount) && me.unreadCount >= 0;
+}
+function isCheersState(ch) {
+    if (!ch || typeof ch !== 'object' || !Array.isArray(ch.members) || !isCheerMe(ch.me)) {
+        return false;
+    }
+    if (ch.members.length === 0 || !ch.members.every(isCheerMember)) {
+        return false;
+    }
+    const seen = {};
+    for (let i = 0; i < ch.members.length; i += 1) {
+        const id = ch.members[i].memberId;
+        if (seen[id]) {
+            return false;
+        }
+        seen[id] = true;
+    }
+    return !!seen[ch.me.memberId];
+}
+// 榜单行一致性：非空、成员唯一、恰好一行 isMe 且与 me.memberId 一致、myRank 与该行 rank 一致、count 不小于展示行数
+function isConsistentBoardRows(list, me, myRank, count) {
+    if (!Array.isArray(list) || list.length === 0 || !list.every(isBoardRow) || count < list.length) {
+        return false;
+    }
+    const seen = {};
+    let meRow = null;
+    for (let i = 0; i < list.length; i += 1) {
+        const u = list[i];
+        if (seen[u.memberId]) {
+            return false;
+        }
+        seen[u.memberId] = u;
+        if (u.isMe) {
+            if (meRow) {
+                return false;
+            }
+            meRow = u;
+        }
+    }
+    if (!meRow || !isBoardMe(me) || meRow.memberId !== me.memberId) {
+        return false;
+    }
+    return myRank === meRow.rank;
+}
+function isViewResponse(res) {
+    if (!res || res.version !== 1 || typeof res.joined !== 'boolean' || !validServerTime(res.serverTime)
+        || !isCountNum(res.count) || !isCountNum(res.limit) || res.limit <= 0
+        || !res.board || !isCountNum(res.board.myRank) || !isBoardMe(res.board.me)
+        || !Array.isArray(res.board.list)) {
+        return false;
+    }
+    if (!res.joined) {
+        return res.board.myRank === 0 && res.board.list.length === 0 && res.cheers === null;
+    }
+    if (!isConsistentBoardRows(res.board.list, res.board.me, res.board.myRank, res.count)) {
+        return false;
+    }
+    if (!isCheersState(res.cheers) || res.cheers.members.length !== res.board.list.length) {
+        return false;
+    }
+    const boardIds = {};
+    for (let i = 0; i < res.board.list.length; i += 1) {
+        boardIds[res.board.list[i].memberId] = true;
+    }
+    return res.cheers.members.every(function (m) { return !!boardIds[m.memberId]; });
+}
+function isStatusResponse(res) {
+    if (!res || res.version !== 1 || typeof res.joined !== 'boolean' || !validServerTime(res.serverTime)) {
+        return false;
+    }
+    if (!res.joined) {
+        return res.cheers === null;
+    }
+    return isCheersState(res.cheers);
+}
+function isLegacyBoardResponse(res) {
+    if (!res || typeof res.joined !== 'boolean' || !isCountNum(res.count) || !isCountNum(res.limit) || res.limit <= 0
+        || !isCountNum(res.myRank) || !Array.isArray(res.list) || !isBoardMe(res.me)) {
+        return false;
+    }
+    if (!res.joined) {
+        return res.myRank === 0 && res.list.length === 0;
+    }
+    return isConsistentBoardRows(res.list, res.me, res.myRank, res.count);
+}
+function isLegacyStateResponse(st) {
+    if (!st || typeof st !== 'object' || typeof st.joined !== 'boolean' || !validServerTime(st.serverTime)) {
+        return false;
+    }
+    if (!st.joined) {
+        return true;
+    }
+    // 很旧的服务端没有一起蹲状态字段：保留「榜单可用、签不可用」的降级路径
+    if (st.boardSquatVersion === undefined) {
+        return true;
+    }
+    return isCheersState({ members: st.members, me: st.me });
+}
+function isAuthFailure(err) {
+    return !!(err && (err.authFail || err.httpStatus === 401 || err.serverCode === 'session_stale'
+        || err.serverCode === 'reauth_required' || err.serverCode === 'account_deleted'));
+}
+
 Page({
     data: {
         xmas: false,
@@ -101,6 +276,109 @@ Page({
         this._inboxGen = 0;
         this._inboxAcked = 0;
         this._stateEpoch = undefined;
+        // 页面数据代次：退出/清理/确认未加入/重新进入时递增，用来作废在途榜单与状态回包
+        this._boardEpoch = 0;
+        this._boardQuietBusy = false;
+        this._boardQuietDirty = false;
+        this._boardQuietSeq = 0;
+        this._stateSeq = 0;
+        this._lastStateTime = 0;
+        this._inboxReadSeq = 0;
+        this._inboxBusy = false;
+        this._remindAt = 0;
+        this._sessionKey = '';
+        this._leaving = false;
+        this._needBoardAfterSync = false;
+        this._syncNotifySeq = 0;
+        this._syncRetryMs = 0;
+        this._syncRefreshTimer = null;
+        try {
+            const that = this;
+            this._syncOff = sync.onSyncDone(function (info) {
+                if (!info || !that._visible) {
+                    return;
+                }
+                // 只在确有本机写入或拉取变更时补一次榜单校验，普通前台同步不触发整榜重拉
+                if (!(info.fromWrite || info.added || info.updated || info.removed)) {
+                    return;
+                }
+                // 首屏确认期间先记待刷新，确认已加入后合并补拉
+                that._syncNotifySeq = (that._syncNotifySeq || 0) + 1;
+                that._needBoardAfterSync = true;
+                that._syncRetryMs = 0;
+                that._scheduleSyncRefresh();
+            });
+        } catch (e) {
+            this._syncOff = null;
+        }
+        try {
+            const that = this;
+            this._cleanupOff = squat.addCleanupListener(function () {
+                if (!that._visible || that._leaving) {
+                    return;
+                }
+                that.invalidateBoard();
+                that.onShow();
+            });
+        } catch (e) {
+            this._cleanupOff = null;
+        }
+    },
+
+    _scheduleSyncRefresh(delay) {
+        const that = this;
+        if (this._syncRefreshTimer) {
+            clearTimeout(this._syncRefreshTimer);
+            this._syncRefreshTimer = null;
+        }
+        if (!this._needBoardAfterSync || !this._visible || !this.data.joined || !this.data.ready || !this.data.cloudEnabled) {
+            return;
+        }
+        const wait = typeof delay === 'number' && delay >= 0 ? delay : 260;
+        this._syncRefreshTimer = setTimeout(function () {
+            that._syncRefreshTimer = null;
+            if (!that._needBoardAfterSync || !that._visible || !that.data.joined || !that.data.ready || !that.data.cloudEnabled) {
+                return;
+            }
+            // 不预先清除待刷新标记：由 refreshBoardQuiet 在确认刷新成功且期间没有新同步通知时清除；
+            // 失败时由 refreshBoardQuiet 安排独立退避重试（兼容「仅榜单」模式停轮询后仍有重试来源）
+            that.refreshBoardQuiet();
+        }, wait);
+    },
+
+    // 每次回到 PK 页先收起所有浮层与旧角标，等服务器确认成员资格后再渲染
+    _closeOverlaysForConfirm() {
+        this.stopTimers();
+        this.stopInboxPoll();
+        this._stopWishTimer();
+        this._inboxGen = (this._inboxGen || 0) + 1;
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._statePromise = null;
+        this._stateMap = {};
+        this._cheerMeta = {};
+        this._countMap = {};
+        this._afterProfile = null;
+        this.setData({
+            sheetOpen: false,
+            sheetPending: false,
+            kbHeight: 0,
+            cheerOk: false,
+            cheerUnavailable: false,
+            cheerSheet: false,
+            inboxSheet: false,
+            cheerTarget: null,
+            cheerCode: '',
+            cheerSending: false,
+            inboxItems: [],
+            inboxHasMore: false,
+            inboxCanAck: false,
+            inboxAcking: false,
+            inboxLoading: false,
+            inboxError: '',
+            wishFlight: { show: false, label: '', nick: '' },
+        });
     },
 
     onShow() {
@@ -112,26 +390,21 @@ Page({
         const cfg = cloud.readConfig();
         const cloudOn = !!cfg.enabled;
         this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn });
+        // 回前台 / 切回本页：收起旧浮层并停轮询，先向服务端确认当前成员资格
+        this._closeOverlaysForConfirm();
         if (!cloudOn) {
-            this.stopTimers();
-            this.stopInboxPoll();
-            this._stateMap = {};
-            this._cheerMeta = {};
-            this._countMap = {};
-            this.setData({
-                ready: true,
-                boardError: false,
-                joined: false,
-                list: [],
-                cheerOk: false,
-                cheerUnavailable: false,
-                receivedCount: 0,
-                inboxUnread: 0,
-                cheerSheet: false,
-                inboxSheet: false,
-                cheerTarget: null,
-                cheerCode: '',
-            });
+            this.invalidateBoard();
+            this.setData({ ready: true, boardError: false });
+            return;
+        }
+        const sk = sessionKeyOf();
+        if (this._sessionKey && sk !== this._sessionKey) {
+            this.invalidateBoard();
+        }
+        if (squat.hasPendingCleanup()) {
+            // 清理任务未确认：不展示任何榜单与浮层；清理完成后由监听自动重新进入
+            this.invalidateBoard();
+            this.setData({ ready: false, boardError: false });
             return;
         }
         const pending = wx.getStorageSync('laleme_pk_join_pending');
@@ -139,6 +412,17 @@ Page({
             wx.removeStorageSync('laleme_pk_join_pending');
             this._autoJoin = true;
         }
+        this._boardEpoch = (this._boardEpoch || 0) + 1;
+        this._loadPromise = null;
+        this._statePromise = null;
+        this._boardQuietSeq = (this._boardQuietSeq || 0) + 1;
+        this._boardQuietBusy = false;
+        this._boardQuietDirty = false;
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._lastStateTime = 0;
+        this._needBoardAfterSync = false;
+        this._syncRetryMs = 0;
+        this.setData({ ready: false, boardError: false });
         this.load();
     },
 
@@ -147,6 +431,10 @@ Page({
         this.stopTimers();
         this.stopInboxPoll();
         this._stopWishTimer();
+        if (this._syncRefreshTimer) {
+            clearTimeout(this._syncRefreshTimer);
+            this._syncRefreshTimer = null;
+        }
     },
 
     onUnload() {
@@ -154,6 +442,18 @@ Page({
         this.stopTimers();
         this.stopInboxPoll();
         this._stopWishTimer();
+        if (this._syncRefreshTimer) {
+            clearTimeout(this._syncRefreshTimer);
+            this._syncRefreshTimer = null;
+        }
+        if (typeof this._syncOff === 'function') {
+            this._syncOff();
+            this._syncOff = null;
+        }
+        if (typeof this._cleanupOff === 'function') {
+            this._cleanupOff();
+            this._cleanupOff = null;
+        }
     },
 
     /* ================= 榜单加载 ================= */
@@ -166,46 +466,84 @@ Page({
         if (this._loadPromise) {
             return this._loadPromise;
         }
+        if (squat.hasPendingCleanup()) {
+            return Promise.resolve();
+        }
+        if (this.data.boardError) {
+            // 失败页点「重试」：立即回到读取中状态，避免停留在旧错误页
+            this.setData({ ready: false, boardError: false });
+        }
         const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
         const aborted = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+            return boardEpoch !== that._boardEpoch || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch() || !that._visible;
         };
         const p = cloud.ensureToken(aborted)
             .then(function () {
                 if (aborted()) {
                     return null;
                 }
-                // 先拿榜单首屏：不再等全量记录同步，避免进页转圈很久
-                return cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted });
+                const cap = pkCapability();
+                if (cap.legacyBoard) {
+                    return that._fetchLegacyBoard(aborted).then(function (res) {
+                        return res ? { legacy: true, res: res } : null;
+                    });
+                }
+                // 首屏聚合：一次请求拿回成员资格 + 榜单 + 好运签状态/额度
+                return cloud.call('/api/pk/view', 'GET', undefined, { isCancelled: aborted })
+                    .then(function (res) {
+                        return { legacy: false, res: res };
+                    }, function (err) {
+                        if (err && err.httpStatus === 404) {
+                            cap.legacyBoard = true;
+                            cap.legacyCheer = true;
+                            cap.at = Date.now();
+                            return that._fetchLegacyBoard(aborted).then(function (res) {
+                                return res ? { legacy: true, res: res } : null;
+                            });
+                        }
+                        throw err;
+                    });
             })
-            .then(function (res) {
-                if (!res) {
+            .then(function (out) {
+                if (!out) {
                     return null;
                 }
-                if (aborted() || !that._visible) {
+                if (aborted()) {
                     return null;
                 }
-                that.applyBoard(res);
+                if (out.legacy) {
+                    that._applyLegacyBoardResult(out.res || {}, aborted);
+                    return null;
+                }
+                const res = out.res || {};
+                if (!isViewResponse(res)) {
+                    // 带 version 的畸形响应：按能力不支持走旧接口降级，不误判成未加入/空榜
+                    const cap = pkCapability();
+                    cap.legacyBoard = true;
+                    cap.legacyCheer = true;
+                    cap.at = Date.now();
+                    return that._fetchLegacyBoard(aborted).then(function (lres) {
+                        if (!lres || aborted()) {
+                            return null;
+                        }
+                        that._applyLegacyBoardResult(lres, aborted);
+                        return null;
+                    });
+                }
+                const applied = that.applyView(res);
+                if (!applied) {
+                    // 时间门拒绝（如服务端时钟回拨/换实例）时不能静默停在读取中：清空并给出重试入口
+                    that.invalidateBoard();
+                    that.setData({ ready: true, boardError: true });
+                    wx.showToast({ title: '榜单已更新，请重试', icon: 'none' });
+                    return null;
+                }
                 if (res.joined) {
                     that.refreshRemind();
-                    that.refreshState().catch(function () {});
                     that.startTimers();
-                    that.kickBackgroundSync(myEpoch, aborted);
-                } else {
-                    that.stopTimers();
-                    that._stateMap = {};
-                    that._cheerMeta = {};
-                    that._countMap = {};
-                    that.setData({
-                        cheerOk: false,
-                        cheerUnavailable: false,
-                        receivedCount: 0,
-                        inboxUnread: 0,
-                        cheerSheet: false,
-                        inboxSheet: false,
-                        cheerTarget: null,
-                        cheerCode: '',
-                    });
+                    // 首屏读取期间若已有本机写入/拉取变更通知，首屏确认后补一次榜单
+                    that._scheduleSyncRefresh();
                 }
                 if (that._autoJoin) {
                     that._autoJoin = false;
@@ -222,8 +560,15 @@ Page({
                 if (!that._visible) {
                     return;
                 }
+                // 资格确认失败（含 401/账号重建）：不恢复旧榜、不留旧会话缓存与浮层，
+                // 清空后显示带「重试」按钮的失败页（重试重新走 load 确认资格）
+                const authFail = isAuthFailure(err);
+                that.invalidateBoard();
                 that.setData({ ready: true, boardError: true });
-                wx.showToast({ title: err.message || '加载失败', icon: 'none' });
+                wx.showToast({
+                    title: (err && err.message) || (authFail ? '登录已失效，请重新进入' : '加载失败'),
+                    icon: 'none',
+                });
             });
         this._loadPromise = p;
         const clear = function () {
@@ -233,6 +578,72 @@ Page({
         };
         p.then(clear, clear);
         return p;
+    },
+
+    _fetchLegacyBoard(aborted) {
+        return cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted }).then(function (res) {
+            if (!isLegacyBoardResponse(res)) {
+                const e = new Error('榜单响应格式异常');
+                e.badPayload = true;
+                throw e;
+            }
+            return res;
+        });
+    },
+
+    _applyLegacyBoardResult(res, aborted) {
+        if (aborted && aborted()) {
+            return;
+        }
+        this._sessionKey = sessionKeyOf();
+        this.applyBoard(res);
+        if (res.joined) {
+            this.refreshRemind();
+            this.refreshState().catch(function () {});
+            this.startTimers();
+            this._scheduleSyncRefresh();
+        } else {
+            this._afterUnjoined();
+        }
+        if (this._autoJoin) {
+            this._autoJoin = false;
+            if (!res.joined) {
+                this.onJoin();
+            }
+        }
+    },
+
+    // 新首屏聚合结构 → 页面既有状态：先应用榜单，再把同一响应里带回来的好运签状态铺上
+    // 时间门：任何晚到的旧快照（serverTime 早于已应用状态）都整包丢弃，不能覆盖更新的榜单/好运签计数
+    applyView(res) {
+        if (!isViewResponse(res)) {
+            return false;
+        }
+        const serverTime = Number(res.serverTime);
+        if (this._lastStateTime && serverTime < this._lastStateTime) {
+            return false;
+        }
+        this._sessionKey = sessionKeyOf();
+        const boardRes = {
+            joined: res.joined,
+            count: res.count,
+            limit: res.limit,
+            list: res.board.list,
+            myRank: res.board.myRank,
+            me: res.board.me,
+        };
+        this.applyBoard(boardRes);
+        if (!res.joined) {
+            this._afterUnjoined();
+            return true;
+        }
+        this._stateEpoch = squat.cleanupEpoch();
+        this.applyState({
+            members: res.cheers.members,
+            me: res.cheers.me,
+            serverTime: serverTime,
+        });
+        return true;
     },
 
     applyBoard(res) {
@@ -259,51 +670,245 @@ Page({
             meIcon: me ? iconOf(me) : this.data.meIcon,
             canShare: profileReady(me || this.data.me),
         });
+        if (this.data.cheerSheet) {
+            this.refreshCheerSheet();
+        }
     },
 
-    // 首屏渲染后在后台补一轮同步（本地刚打的卡推上去），完成后静默刷新榜单一次修正「今天已拉」
-    kickBackgroundSync(myEpoch, aborted) {
-        const that = this;
-        const now = Date.now();
-        if (this._bgSyncAt && now - this._bgSyncAt < 12000) {
-            return;
-        }
-        this._bgSyncAt = now;
-        let task;
-        try {
-            task = sync.syncNow();
-        } catch (e) {
-            return;
-        }
-        if (!task || typeof task.then !== 'function') {
-            return;
-        }
-        task.then(function () {
-            if (aborted() || !that._visible || !that.data.joined) {
-                return;
-            }
-            that.refreshBoardQuiet(myEpoch);
-        }, function () {});
+    // 未加入/退榜后的清理：停止轮询、清空好运签状态与他人数据引用
+    _resetCheerState() {
+        this.stopTimers();
+        this.stopInboxPoll();
+        this._stopWishTimer();
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._statePromise = null;
+        this._lastStateTime = 0;
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
+        this._inboxGen = (this._inboxGen || 0) + 1;
+        this._stateMap = {};
+        this._cheerMeta = {};
+        this._countMap = {};
+        this.setData({
+            cheerOk: false,
+            cheerUnavailable: false,
+            receivedCount: 0,
+            inboxUnread: 0,
+            cheerSheet: false,
+            inboxSheet: false,
+            cheerTarget: null,
+            cheerCode: '',
+            cheerSending: false,
+            inboxItems: [],
+            inboxHasMore: false,
+            inboxCanAck: false,
+            inboxAcking: false,
+            inboxLoading: false,
+            inboxError: '',
+            wishFlight: { show: false, label: '', nick: '' },
+        });
     },
 
-    refreshBoardQuiet(myEpoch) {
+    _afterUnjoined() {
+        this._needBoardAfterSync = false;
+        this._resetCheerState();
+    },
+
+    // 服务端明确答复未加入（换设备退出等）：立刻清空榜单与一切派生态
+    _handleServerUnjoined() {
+        if (squat.hasPendingCleanup()) {
+            return;
+        }
+        this._needBoardAfterSync = false;
+        squat.setJoined(false);
+        this.invalidateBoard();
+        this.setData({ ready: true, boardError: false });
+    },
+
+    // 统一失效出口：递增数据代次作废在途回包，清空榜单/好运签/弹层/轮询与会话缓存
+    invalidateBoard() {
+        this._boardEpoch = (this._boardEpoch || 0) + 1;
+        this._loadPromise = null;
+        this._statePromise = null;
+        this._boardQuietSeq = (this._boardQuietSeq || 0) + 1;
+        this._boardQuietBusy = false;
+        this._boardQuietDirty = false;
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._lastStateTime = 0;
+        this._stateEpoch = undefined;
+        this._sessionKey = '';
+        this._remindAt = 0;
+        this._needBoardAfterSync = false;
+        this._syncRetryMs = 0;
+        this._afterProfile = null;
+        this._boardList = [];
+        if (this._syncRefreshTimer) {
+            clearTimeout(this._syncRefreshTimer);
+            this._syncRefreshTimer = null;
+        }
+        this._resetCheerState();
+        this.setData({
+            sheetOpen: false,
+            sheetPending: false,
+            kbHeight: 0,
+            joined: false,
+            list: [],
+            myRank: 0,
+            count: 0,
+            limit: 100,
+            me: { nick: '我', tierName: '未定级', streak: 0, todayDone: false, tierLevel: -1 },
+            meIcon: '/assets/rank/none.png',
+            canShare: false,
+            quota: 0,
+            friendNotify: true,
+            cheerTarget: null,
+            cheerSending: false,
+        });
+    },
+
+    // 加入等写操作成功后强制以新代次重新拉取，避免复用写操作前发出的旧请求
+    _reloadFresh() {
+        this._boardEpoch = (this._boardEpoch || 0) + 1;
+        this._loadPromise = null;
+        this._statePromise = null;
+        this._boardQuietSeq = (this._boardQuietSeq || 0) + 1;
+        this._boardQuietBusy = false;
+        this._boardQuietDirty = false;
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._stateEpoch = undefined;
+        this._lastStateTime = 0;
+        this.setData({ ready: false, boardError: false });
+        return this.load();
+    },
+
+    // 轻量状态发现成员集合与当前榜单不一致 / 同步完成后，合并触发一次榜单校验。
+    // 返回 Promise<boolean>：true 表示本次成功应用了最新榜单（或明确未加入），false 表示未执行/失败/过期。
+    // 有在途校验时只标记脏位，等当前请求成功结束后再补一次。
+    refreshBoardQuiet() {
+        if (!this._visible || !this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
+            return Promise.resolve(false);
+        }
         if (this._boardQuietBusy) {
-            return;
+            this._boardQuietDirty = true;
+            return Promise.resolve(false);
         }
+        const token = (this._boardQuietSeq = (this._boardQuietSeq || 0) + 1);
         this._boardQuietBusy = true;
         const that = this;
+        const boardEpoch = this._boardEpoch;
+        const myEpoch = squat.cleanupEpoch();
+        const syncSeq = this._syncNotifySeq || 0;
         const aborted = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+            return token !== that._boardQuietSeq || boardEpoch !== that._boardEpoch || squat.hasPendingCleanup()
+                || myEpoch !== squat.cleanupEpoch() || !that._visible;
         };
-        cloud.call('/api/pk/board', 'GET', undefined, { isCancelled: aborted }).then(function (res) {
-            that._boardQuietBusy = false;
-            if (!res || aborted() || !that._visible || !that.data.joined || !res.joined) {
-                return;
+        const finish = function (ok) {
+            if (token !== that._boardQuietSeq) {
+                return false;
             }
-            that.applyBoard(res);
-        }, function () {
             that._boardQuietBusy = false;
+            if (ok) {
+                that._syncRetryMs = 0;
+                // 发起请求之后没有新的同步通知才清除待补拉标记；期间有新写入/拉取变更则再补一次
+                if ((that._syncNotifySeq || 0) === syncSeq) {
+                    that._needBoardAfterSync = false;
+                } else {
+                    that._scheduleSyncRefresh();
+                }
+                that._flushQuietDirty();
+            } else {
+                // 失败时保留 _needBoardAfterSync（如有），安排独立退避重试；
+                // 「仅榜单」兼容模式停掉轮询后也仍有重试来源，不依赖下一次 state 轮询
+                that._boardQuietDirty = false;
+                if (that._needBoardAfterSync && that._visible && that.data.joined && that.data.ready
+                    && that.data.cloudEnabled && !squat.hasPendingCleanup()) {
+                    const prev = Number(that._syncRetryMs || 0);
+                    const next = Math.min(60000, prev ? prev * 2 : 3000);
+                    that._syncRetryMs = next;
+                    that._scheduleSyncRefresh(next);
+                }
+            }
+            return ok;
+        };
+        const failAuth = function (err) {
+            if (!isAuthFailure(err) || aborted()) {
+                return false;
+            }
+            that.invalidateBoard();
+            that.setData({ ready: true, boardError: true });
+            wx.showToast({ title: (err && err.message) || '登录已失效，请重新进入', icon: 'none' });
+            return true;
+        };
+        const cap = pkCapability();
+        const callLegacy = function () {
+            return that._fetchLegacyBoard(aborted).then(function (res) {
+                return { legacy: true, res: res };
+            });
+        };
+        let req;
+        if (cap.legacyBoard) {
+            req = callLegacy();
+        } else {
+            req = cloud.call('/api/pk/view', 'GET', undefined, { isCancelled: aborted }).then(function (res) {
+                if (isViewResponse(res)) {
+                    return { legacy: false, res: res };
+                }
+                // 畸形响应：标记能力降级，并在同一次请求内回退旧接口，不误判空榜/未加入
+                cap.legacyBoard = true;
+                cap.legacyCheer = true;
+                cap.at = Date.now();
+                return callLegacy();
+            }, function (err) {
+                if (err && err.httpStatus === 404) {
+                    cap.legacyBoard = true;
+                    cap.legacyCheer = true;
+                    cap.at = Date.now();
+                    return callLegacy();
+                }
+                throw err;
+            });
+        }
+        return req.then(function (out) {
+            if (aborted()) {
+                return finish(false);
+            }
+            if (out.legacy) {
+                const res = out.res;
+                if (res.joined === false) {
+                    // 旧 /board 无 serverTime，不能凭这一次可能过期的未加入直接清榜；
+                    // 交给旧 state 复核资格（确认未加入时由 _handleServerUnjoined 清榜）
+                    that.refreshState().catch(function () {});
+                    return finish(false);
+                }
+                that._sessionKey = sessionKeyOf();
+                that.applyBoard(res);
+                return finish(true);
+            }
+            const res = out.res;
+            if (res.joined === false) {
+                const done = that.applyView(res);
+                finish(!!done);
+                return !!done;
+            }
+            const applied = that.applyView(res);
+            return finish(!!applied);
+        }).catch(function (err) {
+            if (err && (err.cancelled || err.aborted)) {
+                return finish(false);
+            }
+            if (failAuth(err)) {
+                return false;
+            }
+            return finish(false);
         });
+    },
+
+    _flushQuietDirty() {
+        const dirty = this._boardQuietDirty;
+        this._boardQuietDirty = false;
+        if (dirty && this._visible && this.data.joined && !this._boardQuietBusy) {
+            this.refreshBoardQuiet();
+        }
     },
 
     /* ================= 加入 / 昵称 / 提醒 / 退出 ================= */
@@ -325,7 +930,8 @@ Page({
                 haptics.tap();
                 squat.setJoined(true);
                 wx.showToast({ title: '已加入', icon: 'success' });
-                that.load();
+                // 加入成功后强制新代次重新确认，不复用加入前发出的资格响应
+                that._reloadFresh();
             })
             .catch(function (err) {
                 wx.hideLoading();
@@ -379,13 +985,13 @@ Page({
         subscribe.askSync('friend').then(function (r) {
             if (r !== 'accept') {
                 wx.showToast({ title: '未授权，收不到提醒', icon: 'none' });
-                that.refreshRemind();
+                that.refreshRemind(true);
                 return;
             }
             subscribe.setSettings({ friendNotify: true })
                 .then(function () {
                     wx.showToast({ title: '已开启', icon: 'success' });
-                    that.refreshRemind();
+                    that.refreshRemind(true);
                 })
                 .catch(function (err) {
                     wx.showToast({ title: err.message || '开启失败，请重试', icon: 'none' });
@@ -406,18 +1012,26 @@ Page({
                 if (!res.confirm) {
                     return;
                 }
+                that._leaving = true;
                 wx.showLoading({ title: '退出中' });
                 squat.leavePk()
                     .then(function () {
+                        that._leaving = false;
                         wx.hideLoading();
                         haptics.tap();
                         wx.showToast({ title: '已退出', icon: 'none' });
-                        that.resetBoardUi();
+                        squat.setJoined(false);
+                        that.invalidateBoard();
+                        that.setData({ ready: true, boardError: false });
                         that.load();
                     })
                     .catch(function (err) {
+                        that._leaving = false;
                         wx.hideLoading();
                         if (squat.hasPendingCleanup()) {
+                            // 弱网/离线：清理任务待确认，立即收起榜单与浮层，等清理完成后自动重新进入
+                            that.invalidateBoard();
+                            that.setData({ ready: false, boardError: false });
                             wx.showToast({ title: '等待退出确认，联网后自动完成', icon: 'none', duration: 2400 });
                         } else {
                             wx.showToast({ title: (err && err.message) || '退出失败', icon: 'none' });
@@ -428,30 +1042,22 @@ Page({
     },
 
     resetBoardUi() {
-        this.stopTimers();
-        this.stopInboxPoll();
-        this._stateMap = {};
-        this._cheerMeta = {};
-        this._countMap = {};
-        this._inboxGen = (this._inboxGen || 0) + 1;
-        this.setData({
-            cheerOk: false,
-            cheerUnavailable: false,
-            receivedCount: 0,
-            inboxUnread: 0,
-            cheerSheet: false,
-            inboxSheet: false,
-            cheerTarget: null,
-            cheerCode: '',
-            inboxItems: [],
-            inboxHasMore: false,
-            inboxCanAck: false,
-        });
+        this.invalidateBoard();
     },
 
-    refreshRemind() {
+    // 提醒额度不是首屏关键路径：成功结果 60 秒内复用，授权/设置变更后强制刷新
+    refreshRemind(force) {
+        if (!force && this._remindAt && Date.now() - this._remindAt < 60000) {
+            return;
+        }
         const that = this;
+        const boardEpoch = this._boardEpoch;
+        const myEpoch = squat.cleanupEpoch();
         subscribe.status().then(function (res) {
+            if (boardEpoch !== that._boardEpoch || myEpoch !== squat.cleanupEpoch() || squat.hasPendingCleanup()) {
+                return;
+            }
+            that._remindAt = Date.now();
             const q = (res.quota && res.quota.friend) || 0;
             const on = !!(res.settings && res.settings.friendNotify !== false);
             that.setData({
@@ -553,6 +1159,15 @@ Page({
 
     /* ================= 好运签状态：轮询收件数 / 送签额度 ================= */
 
+    _invalidateStateReads() {
+        this._stateSeq = (this._stateSeq || 0) + 1;
+        this._statePromise = null;
+        // 写操作成功后同时作废写前发出的静默榜单读取，避免其写前快照晚到回写计数/额度/资格
+        this._boardQuietSeq = (this._boardQuietSeq || 0) + 1;
+        this._boardQuietBusy = false;
+        this._boardQuietDirty = false;
+    },
+
     refreshState() {
         if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
             return Promise.resolve(null);
@@ -562,44 +1177,157 @@ Page({
         }
         const that = this;
         const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
+        const readSeq = this._stateSeq || 0;
         const aborted = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch();
+            return readSeq !== (that._stateSeq || 0) || boardEpoch !== that._boardEpoch
+                || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch() || !that._visible;
         };
-        this._statePromise = cloud.call('/api/pk/squat/state', 'GET', undefined, { isCancelled: aborted }).then(function (st) {
-            that._statePromise = null;
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return null; // 清理前发出的回包作废，不再落地到页面
+        const cap = pkCapability();
+        const callOldState = function () {
+            return cloud.call('/api/pk/squat/state', 'GET', undefined, { isCancelled: aborted })
+                .then(function (st) {
+                    if (!isLegacyStateResponse(st)) {
+                        const e = new Error('状态响应格式异常');
+                        e.badPayload = true;
+                        throw e;
+                    }
+                    return { legacy: true, st: st };
+                });
+        };
+        const callStatus = function () {
+            if (cap.legacyCheer) {
+                return callOldState();
             }
-            if (!st || st.joined === false) {
-                that._stateMap = {};
-                that._cheerMeta = {};
-                that._countMap = {};
-                that.setData({ cheerOk: false, joined: false, receivedCount: 0, inboxUnread: 0 });
-                squat.setJoined(false);
-                that.stopTimers();
-                return st;
-            }
-            if (st.boardSquatVersion === undefined) {
-                // 旧服务端：保留榜单，只隐藏行尾「签」
-                that.degradeCheers();
-                return st;
-            }
-            that._stateEpoch = myEpoch;
-            that.applyState(st);
-            return st;
-        }, function (err) {
-            that._statePromise = null;
-            if ((err && err.cancelled) || aborted()) {
+            return cloud.call('/api/pk/cheers/status', 'GET', undefined, { isCancelled: aborted })
+                .then(function (res) {
+                    if (!isStatusResponse(res)) {
+                        if (!aborted()) {
+                            cap.legacyCheer = true;
+                            cap.at = Date.now();
+                        }
+                        return callOldState();
+                    }
+                    return { legacy: false, res: res };
+                }, function (err) {
+                    if (err && err.httpStatus === 404) {
+                        if (!aborted()) {
+                            cap.legacyCheer = true;
+                            cap.at = Date.now();
+                        }
+                        return callOldState();
+                    }
+                    throw err;
+                });
+        };
+        const p = callStatus().then(function (out) {
+            if (!out || aborted()) {
                 return null;
             }
-            if (err && err.httpStatus === 404) {
-                // 旧服务端无该路由：降级为只有榜单
-                that.degradeCheers();
+            if (out.legacy) {
+                const st = out.st;
+                const stTime = Number(st.serverTime) || 0;
+                if (stTime && that._lastStateTime && stTime < that._lastStateTime) {
+                    return st;
+                }
+                if (st.joined === false) {
+                    that._handleServerUnjoined();
+                    return st;
+                }
+                if (st.boardSquatVersion === undefined) {
+                    // 旧服务端：保留榜单，只隐藏行尾「签」
+                    that.degradeCheers();
+                    return st;
+                }
+                that._stateEpoch = myEpoch;
+                that.applyState(st);
+                that._checkLegacyMembership(st);
+                return st;
+            }
+            const res = out.res;
+            const serverTime = Number(res.serverTime) || 0;
+            if (serverTime && that._lastStateTime && serverTime < that._lastStateTime) {
+                // 晚到的旧状态：不触发未加入/成员变更等任何副作用
+                return res;
+            }
+            if (res.joined === false) {
+                that._handleServerUnjoined();
+                return res;
+            }
+            that._stateEpoch = myEpoch;
+            that.applyState({
+                members: res.cheers.members,
+                me: res.cheers.me,
+                serverTime: serverTime || Date.now(),
+            });
+            // 成员集合变化（有人加入/退出/被清理）时合并触发一次榜单校验
+            that._checkMembership(res.cheers.members);
+            return res;
+        }).catch(function (err) {
+            if (isAuthFailure(err) && !aborted()) {
+                // 前台轮询/送签对账遇到登录失效或账号重建：与首屏一致，清空榜单并给可重试失败页
+                that.invalidateBoard();
+                that.setData({ ready: true, boardError: true });
+                wx.showToast({ title: (err && err.message) || '登录已失效，请重新进入', icon: 'none' });
                 throw err;
+            }
+            if (err && err.httpStatus === 404 && !aborted()) {
+                // 旧服务端无该路由：仅当前代次的请求才降级为只有榜单；
+                // 过期请求的迟到 404 不得停掉新一轮轮询
+                that.degradeCheers();
             }
             throw err;
         });
-        return this._statePromise;
+        this._statePromise = p;
+        const clear = function () {
+            if (that._statePromise === p) {
+                that._statePromise = null;
+            }
+        };
+        p.then(clear, clear);
+        return p;
+    },
+
+    _checkMembership(members) {
+        const list = this._boardList || this.data.list || [];
+        const cur = list.map(function (u) { return u.memberId; }).sort().join(',');
+        const next = (members || []).map(function (m) { return m.memberId; }).sort().join(',');
+        if (cur !== next) {
+            this.refreshBoardQuiet();
+        }
+    },
+
+    // 旧服务端 state 也能提供成员集合：缺人立即补榜；仅当榜单未满员时把多出的人视为新增
+    _checkLegacyMembership(st) {
+        const list = this._boardList || this.data.list || [];
+        const stateMembers = (st && st.members) || [];
+        if (!stateMembers.length) {
+            return;
+        }
+        const curIds = {};
+        list.forEach(function (u) { curIds[u.memberId] = 1; });
+        const stateIds = {};
+        stateMembers.forEach(function (m) { stateIds[m.memberId] = 1; });
+        let missing = false;
+        for (let i = 0; i < list.length; i += 1) {
+            if (!stateIds[list[i].memberId]) {
+                missing = true;
+                break;
+            }
+        }
+        let extra = false;
+        const limit = Number(this.data.limit || 100);
+        if (list.length < limit) {
+            for (let i = 0; i < stateMembers.length; i += 1) {
+                if (!curIds[stateMembers[i].memberId]) {
+                    extra = true;
+                    break;
+                }
+            }
+        }
+        if (missing || extra) {
+            this.refreshBoardQuiet();
+        }
     },
 
     degradeCheers() {
@@ -630,6 +1358,13 @@ Page({
         }
         const now = Date.now();
         const serverTime = Number(st.serverTime || now);
+        // 旧读取（如送签前发出的轮询）晚到不得覆盖已经更新的状态
+        if (serverTime && this._lastStateTime && serverTime < this._lastStateTime) {
+            return;
+        }
+        if (serverTime) {
+            this._lastStateTime = Math.max(this._lastStateTime || 0, serverTime);
+        }
         const map = {};
         const meta = {};
         const counts = {};
@@ -716,7 +1451,7 @@ Page({
             that.onTick();
         }, 1000);
         this._pollFail = 0;
-        this.schedulePoll(15000);
+        this.schedulePoll(this.pollBase());
     },
 
     stopTimers() {
@@ -730,9 +1465,16 @@ Page({
         }
     },
 
+    // 前台空闲 20 秒一轮轻量状态；送签浮层 8 秒（冷却需及时刷新）；收件箱打开 30 秒
+    //（明细另有 10 秒增量读取，且该轮由各请求自己更新角标）
     pollBase() {
-        const busy = this.data.inboxSheet || this.data.cheerSheet;
-        return busy ? 8000 : 15000;
+        if (this.data.inboxSheet) {
+            return 30000;
+        }
+        if (this.data.cheerSheet) {
+            return 8000;
+        }
+        return 20000;
     },
 
     schedulePoll(delay) {
@@ -751,6 +1493,10 @@ Page({
             }
             that.refreshState().then(function () {
                 that._pollFail = 0;
+                if (that._needBoardAfterSync) {
+                    // 之前被网络错误留下的写入补拉意图：轮询成功后继续补一次榜单
+                    that._scheduleSyncRefresh();
+                }
                 if (that.data.cheerUnavailable) {
                     return;
                 }
@@ -806,6 +1552,9 @@ Page({
             cheerSending: false,
         });
         this.refreshCheerSheet();
+        if (this._visible && this.data.joined) {
+            this.schedulePoll(this.pollBase());
+        }
     },
 
     onInboxBack(e) {
@@ -816,9 +1565,13 @@ Page({
         }
         haptics.light();
         this._inboxGen = (this._inboxGen || 0) + 1;
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
         this.stopInboxPoll();
         this.setData({
             inboxSheet: false,
+            inboxLoading: false,
+            inboxAcking: false,
             cheerSheet: true,
             cheerTarget: { memberId: mid, nick: nick || '拉友' },
             cheerCode: '',
@@ -826,6 +1579,9 @@ Page({
             cheerSending: false,
         });
         this.refreshCheerSheet();
+        if (this._visible && this.data.joined) {
+            this.schedulePoll(this.pollBase());
+        }
     },
 
     onPickCheer(e) {
@@ -875,6 +1631,9 @@ Page({
         }
         haptics.light();
         this.setData({ cheerSheet: false, cheerTarget: null, cheerCode: '' });
+        if (this._visible && this.data.joined) {
+            this.schedulePoll(this.pollBase());
+        }
     },
 
     onSendCheer() {
@@ -902,13 +1661,17 @@ Page({
         const label = squat.cheerLabel(code);
         const nick = target.nick;
         const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
         this.setData({ cheerSending: true });
         this.refreshCheerSheet();
         squat.sendCheer(target.memberId, code).then(function () {
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                that.setData({ cheerSending: false });
+            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch() || boardEpoch !== that._boardEpoch) {
+                if (boardEpoch === that._boardEpoch) {
+                    that.setData({ cheerSending: false });
+                }
                 return;
             }
+            that._stopWishTimer();
             that.setData({
                 cheerSending: false,
                 cheerSheet: false,
@@ -917,14 +1680,21 @@ Page({
                 wishFlight: { show: true, label: label, nick: nick },
             });
             haptics.tap();
-            that._stopWishTimer();
             that._wishTimer = setTimeout(function () {
                 that._wishTimer = null;
                 that.setData({ wishFlight: { show: false, label: '', nick: '' } });
             }, 1500);
+            // 写入已完成：作废发送前发出的状态读取，再以发送成功后新发起的读取对账
+            that._invalidateStateReads();
             that.bumpCheerCount(target.memberId);
             that.refreshState().catch(function () {});
+            if (that._visible) {
+                that.schedulePoll(that.pollBase());
+            }
         }).catch(function (err) {
+            if (boardEpoch !== that._boardEpoch) {
+                return;
+            }
             that.setData({ cheerSending: false });
             if ((err && err.aborted) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                 return;
@@ -944,6 +1714,8 @@ Page({
                 wx.showToast({ title: (err && err.message) || '好运签没送出去，请重试', icon: 'none' });
             }
             that.refreshCheerSheet();
+            // 失败/超时可能已在服务端落库：同样作废旧状态读取后重新对账
+            that._invalidateStateReads();
             that.refreshState().catch(function () {});
         });
     },
@@ -966,6 +1738,8 @@ Page({
         }
         haptics.light();
         this._inboxGen = (this._inboxGen || 0) + 1;
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
         this._inboxAcked = 0;
         this.setData({
             inboxSheet: true,
@@ -982,22 +1756,35 @@ Page({
         });
         this.loadInboxFirst(this._inboxGen);
         this.scheduleInboxPoll();
+        if (this._visible && this.data.joined) {
+            this.schedulePoll(this.pollBase());
+        }
         return Promise.resolve();
     },
 
     loadInboxFirst(gen) {
         const that = this;
         const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
+        const token = (this._inboxReadSeq = (this._inboxReadSeq || 0) + 1);
+        this._inboxBusy = true;
         const guard = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+            return token !== that._inboxReadSeq || boardEpoch !== that._boardEpoch
+                || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
                 || gen !== that._inboxGen || !that.data.inboxSheet;
         };
         squat.fetchInbox(undefined, 50, { isCancelled: guard }).then(function (res) {
-            if (guard()) {
+            if (token === that._inboxReadSeq) {
+                that._inboxBusy = false;
+            }
+            if (guard() || that.data.inboxAcking) {
                 return;
             }
             that.applyInbox(res, false);
         }).catch(function (err) {
+            if (token === that._inboxReadSeq) {
+                that._inboxBusy = false;
+            }
             if (guard() || (err && err.cancelled)) {
                 return;
             }
@@ -1058,31 +1845,43 @@ Page({
     },
 
     onInboxMore() {
-        if (this.data.inboxLoading || !this.data.inboxHasMore || this.data.inboxAcking) {
+        if (this.data.inboxLoading || !this.data.inboxHasMore || this.data.inboxAcking || this._inboxBusy) {
             return;
         }
         const that = this;
         const gen = this._inboxGen;
+        const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
+        const token = (this._inboxReadSeq = (this._inboxReadSeq || 0) + 1);
+        this._inboxBusy = true;
         haptics.light();
         this.setData({ inboxLoading: true });
         const after = Number(this.data.inboxAckSeq) || 0;
-        const myEpoch = squat.cleanupEpoch();
         const guard = function () {
-            return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+            return token !== that._inboxReadSeq || boardEpoch !== that._boardEpoch
+                || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
                 || gen !== that._inboxGen || !that.data.inboxSheet;
         };
         squat.fetchInbox(after, 50, { isCancelled: guard }).then(function (res) {
+            if (token === that._inboxReadSeq) {
+                that._inboxBusy = false;
+            }
             if (guard()) {
-                return; // 抽屉已关闭/重开或清理已开始：丢弃过期回包
+                return; // 抽屉已关闭/重开、ACK 已发起或清理开始：丢弃过期回包
             }
             if (that.data.inboxAcking) {
-                // 确认进行中不追加，避免确认范围与展示列表错位
                 that.setData({ inboxLoading: false });
                 return;
             }
             that.applyInbox(res, true);
         }).catch(function (err) {
+            if (token === that._inboxReadSeq) {
+                that._inboxBusy = false;
+            }
             if (guard() || (err && err.cancelled)) {
+                if (gen === that._inboxGen && that.data.inboxSheet && !that.data.inboxAcking) {
+                    that.setData({ inboxLoading: false });
+                }
                 return;
             }
             that.setData({ inboxLoading: false });
@@ -1101,81 +1900,125 @@ Page({
         const that = this;
         const gen = this._inboxGen;
         const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
         haptics.tap();
-        this.setData({ inboxAcking: true });
+        // 丢弃所有在 ACK 之前发出的收件箱读取，避免旧未读数/旧列表晚到回写
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
+        this.setData({ inboxAcking: true, inboxLoading: false });
         squat.ackInbox(seq).then(function (ar) {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+            // 账号/榜单代次/清理状态失效：丢弃整包（页面级对账也不再做）
+            if (boardEpoch !== that._boardEpoch || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                 return;
             }
-            if (squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
+            const sheetOwned = gen === that._inboxGen && that.data.inboxSheet;
+            if (ar && typeof ar.ackedSeq === 'number') {
+                that._inboxAcked = Math.max(Number(that._inboxAcked || 0), Number(ar.ackedSeq));
+                if (sheetOwned) {
+                    const items = that.data.inboxItems || [];
+                    const lastSeq = items.length ? items[items.length - 1].seq : 0;
+                    const canAck = items.length > 0 && lastSeq > that._inboxAcked;
+                    that.setData({
+                        inboxAcking: false,
+                        inboxCanAck: canAck,
+                        inboxAckText: canAck ? '本页标为已读' : '已标为已读',
+                        inboxUnreadHint: canAck ? '还有新签未标读，再点一次标为已读' : '',
+                    });
+                    wx.showToast({ title: '已标为已读', icon: 'none' });
+                }
+            } else if (sheetOwned) {
+                // 畸形成功回包：结果不明，复位按钮并重新对账
                 that.setData({ inboxAcking: false });
-                return;
             }
-            if (!ar || typeof ar.ackedSeq !== 'number') {
-                // 未拿到服务端确认序号：不更新页面游标、不提示已读
-                that.setData({ inboxAcking: false });
-                return;
-            }
-            const confirmed = Number(ar.ackedSeq);
-            that._inboxAcked = Math.max(Number(that._inboxAcked || 0), confirmed);
-            // 按「服务端实际确认序号」与「当前展示尾序号」重算按钮：
-            // 确认期间若有新页/新签追加超出本次确认范围，按钮保持可点
-            const items = that.data.inboxItems || [];
-            const lastSeq = items.length ? items[items.length - 1].seq : 0;
-            const canAck = items.length > 0 && lastSeq > that._inboxAcked;
-            that.setData({
-                inboxAcking: false,
-                inboxCanAck: canAck,
-                inboxAckText: canAck ? '本页标为已读' : '已标为已读',
-                inboxUnreadHint: canAck ? '还有新签未标读，再点一次标为已读' : '',
-            });
-            wx.showToast({ title: '已标为已读', icon: 'none' });
-            that.refreshState().catch(function () {});
+            // 页面级对账与收件箱重取：即使 ACK 回包前抽屉已关闭/点回赠/重开也执行；
+            // 作废 ACK 结算前发出的收件箱读取（重开抽屉后的首批 GET 可能在 ACK 提交前读到旧未读数）
+            that._reconcileInboxAfterAck();
         }).catch(function (err) {
-            if (gen !== that._inboxGen || !that.data.inboxSheet) {
+            if (boardEpoch !== that._boardEpoch || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
                 return;
             }
-            that.setData({ inboxAcking: false });
-            if ((err && (err.aborted || err.cancelled)) || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()) {
-                return; // 清理任务中止/代次已变：静默收尾，不弹失败提示
+            const sheetOwned = gen === that._inboxGen && that.data.inboxSheet;
+            if (sheetOwned) {
+                that.setData({ inboxAcking: false });
+                if (!(err && (err.aborted || err.cancelled))) {
+                    wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
+                }
             }
-            wx.showToast({ title: (err && err.message) || '标记失败，请重试', icon: 'none' });
+            if (err && (err.aborted || err.cancelled)) {
+                return;
+            }
+            // 超时/网络失败可能已在服务端落库：同样作废在途读数并以服务端为准重新对账
+            that._reconcileInboxAfterAck();
         });
+    },
+
+    // ACK 结算后统一对账：作废此前发出的收件箱读取与状态读取，重新拉取状态与当前抽屉首批
+    _reconcileInboxAfterAck() {
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
+        this._invalidateStateReads();
+        this.refreshState().catch(function () {});
+        if (this._visible) {
+            this.schedulePoll(this.pollBase());
+        }
+        if (this.data.inboxSheet && this.data.joined && this.data.cheerOk && !this.data.cheerUnavailable) {
+            // 当前仍打开收件箱：按当前代次重新取首批，纠正与 ACK 交错读到的旧未读数/旧列表
+            this.loadInboxFirst(this._inboxGen);
+            this.scheduleInboxPoll();
+        }
     },
 
     closeInbox() {
         haptics.light();
         this._inboxGen = (this._inboxGen || 0) + 1;
+        this._inboxReadSeq = (this._inboxReadSeq || 0) + 1;
+        this._inboxBusy = false;
         this.stopInboxPoll();
-        this.setData({ inboxSheet: false });
+        this.setData({ inboxSheet: false, inboxAcking: false, inboxLoading: false });
+        if (this._visible && this.data.joined) {
+            this.schedulePoll(this.pollBase());
+        }
     },
 
     scheduleInboxPoll() {
         const that = this;
         if (this._inboxPollTimer) {
             clearTimeout(this._inboxPollTimer);
+            this._inboxPollTimer = null;
         }
         this._inboxPollTimer = setTimeout(function () {
             that._inboxPollTimer = null;
             if (!that._visible || !that.data.inboxSheet) {
                 return;
             }
-            if (that.data.inboxAcking) {
+            if (that.data.inboxAcking || that._inboxBusy || that.data.inboxLoading) {
                 that.scheduleInboxPoll();
                 return;
             }
-            // 打开收件箱时每 10 秒只把「已展示最后一页之后」的新签追加进来，
-            // 不覆盖已加载分页，也不回退确认范围
+            // 每 10 秒只把「已展示最后一页之后」的新签追加进来，不覆盖已加载分页、不回退确认范围
             const hasItems = (that.data.inboxItems || []).length > 0;
             const after = hasItems ? that.data.inboxAckSeq : undefined;
             const gen = that._inboxGen;
             const myEpoch = squat.cleanupEpoch();
+            const boardEpoch = that._boardEpoch;
+            const token = (that._inboxReadSeq = (that._inboxReadSeq || 0) + 1);
+            that._inboxBusy = true;
             const guard = function () {
-                return squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
+                return token !== that._inboxReadSeq || boardEpoch !== that._boardEpoch
+                    || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
                     || gen !== that._inboxGen || !that.data.inboxSheet;
             };
+            const scheduleNext = function () {
+                if (!that._inboxPollTimer && that._visible && that.data.inboxSheet) {
+                    that.scheduleInboxPoll();
+                }
+            };
             squat.fetchInbox(after, 20, { isCancelled: guard }).then(function (res) {
+                if (token === that._inboxReadSeq) {
+                    that._inboxBusy = false;
+                }
                 if (guard() || that.data.inboxAcking) {
+                    scheduleNext();
                     return;
                 }
                 const rows = (res && res.items) || [];
@@ -1194,8 +2037,13 @@ Page({
                         inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
                     });
                 }
-            }).catch(function () {});
-            that.scheduleInboxPoll();
+                scheduleNext();
+            }).catch(function () {
+                if (token === that._inboxReadSeq) {
+                    that._inboxBusy = false;
+                }
+                scheduleNext();
+            });
         }, 10000);
     },
 

@@ -372,6 +372,43 @@ export async function state(db, openid, now = Date.now()) {
   };
 }
 
+// 轻量好运签状态（PK 榜首屏与轮询专用）：只返回角标、剩余额度、冷却与本人未读，
+// 不查一起蹲场次/公开余波/当日发送总数；冷却、日额度、7 天保留期、未读游标与 state() 共用规则。
+export async function cheersStatus(db, openid, ids, now = Date.now()) {
+  const boardIds = Array.from(new Set(ids || []));
+  const countIds = boardIds.includes(openid) ? boardIds : boardIds.concat(openid);
+  const marks = countIds.map(() => '?').join(',');
+  const [quotas, receivedRows, unread] = await Promise.all([
+    cheerQuotaMap(db, openid, now),
+    db.all(
+      `SELECT receiver_openid, COUNT(*) AS n FROM pk_cheers
+       WHERE receiver_openid IN (${marks}) AND created_at >= ?
+       GROUP BY receiver_openid`,
+      [...countIds, now - CHEER_RETAIN_MS]
+    ),
+    unreadCountQ(db, openid, now),
+  ]);
+  const receivedMap = new Map();
+  receivedRows.forEach((r) => receivedMap.set(String(r.receiver_openid), Number(r.n || 0)));
+  const members = boardIds.map((id) => {
+    const q = quotas.get(id) || { remaining: MAX_CHEERS_PER_DAY, nextAt: 0 };
+    return {
+      memberId: memberId(id),
+      receivedCount: receivedMap.get(id) || 0,
+      cheersRemaining: q.remaining,
+      nextCheerAt: q.nextAt,
+    };
+  });
+  return {
+    members,
+    me: {
+      memberId: memberId(openid),
+      receivedCount: receivedMap.get(openid) || 0,
+      unreadCount: unread,
+    },
+  };
+}
+
 /* ------------------------------ 开蹲 / 隐身 / 心跳 / 结束 ------------------------------ */
 
 function startResult(row, unread, now) {

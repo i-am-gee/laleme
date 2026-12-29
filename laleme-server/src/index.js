@@ -616,6 +616,18 @@ async function handle(req, res) {
     return;
   }
 
+  // 新首屏聚合：成员资格 + 榜单 + 好运签状态一次返回（旧客户端继续走 /api/pk/board + /api/pk/squat/state）
+  if (path === '/api/pk/view' && req.method === 'GET') {
+    send(res, 200, await pk.view(db, openid));
+    return;
+  }
+
+  // 轻量轮询：只返回好运签状态与当前榜单成员集合，不查一起蹲场次
+  if (path === '/api/pk/cheers/status' && req.method === 'GET') {
+    send(res, 200, await pk.cheersState(db, openid));
+    return;
+  }
+
   if (path === '/api/pk/join' && req.method === 'POST') {
     send(res, 200, await pk.join(db, openid));
     return;
