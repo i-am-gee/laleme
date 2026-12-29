@@ -149,7 +149,7 @@ function createRecordStore() {
         // 判重按全部可恢复字段的多重集合（同一份备份里两条完全相同的行按出现次数保留；库里已有的同签名先抵扣），
         // 在真正写入时对最新库重算，确认框期间同步合入的相同记录不会被重复写入。
         // 任一写入异常整体报错（不部分成功、不吞错），由调用方如实提示
-        mergeMany(rows) {
+        mergeMany(rows, expect) {
             return safely(function () {
                 const items = readRecords();
                 const bag = {};
@@ -157,10 +157,11 @@ function createRecordStore() {
                     const sig = recordSignature(it);
                     bag[sig] = (bag[sig] || 0) + 1;
                 });
-                let added = 0;
                 let skipped = 0;
                 let failed = 0;
                 const now = Date.now();
+                const newItems = [];
+                const addedSigs = [];
                 (rows || []).forEach(function (payload, index) {
                     const row = toRow(payload);
                     if (row.timestamp === undefined || row.durationMin === undefined) {
@@ -183,17 +184,30 @@ function createRecordStore() {
                         skipped += 1;
                         return;
                     }
-                    items.unshift(Object.assign({
+                    addedSigs.push(sig);
+                    newItems.unshift(Object.assign({
                         id: createItemId(now) + '-' + index,
                         createdAt: now,
                         updatedAt: now,
                     }, entry));
-                    added += 1;
                 });
-                if (added > 0) {
-                    writeRecords(items);
+                // 确认前快照核对（与判重、写入同一同步片段完成）：实际新增集合或页面侧状态不在确认范围内时不写入，交由页面重新确认
+                if (expect) {
+                    if (typeof expect.isCurrent === 'function' && !expect.isCurrent()) {
+                        return { data: { stale: true, added: 0, skipped: 0, failed: 0 }, error: null };
+                    }
+                    if (Array.isArray(expect.addedSigs)) {
+                        const want = expect.addedSigs.slice().sort();
+                        const got = addedSigs.slice().sort();
+                        if (want.length !== got.length || want.some(function (v, i) { return v !== got[i]; })) {
+                            return { data: { stale: true, added: 0, skipped: 0, failed: 0 }, error: null };
+                        }
+                    }
                 }
-                return { data: { added: added, skipped: skipped, failed: failed }, error: null };
+                if (newItems.length > 0) {
+                    writeRecords(newItems.concat(items));
+                }
+                return { data: { added: newItems.length, skipped: skipped, failed: failed }, error: null };
             });
         },
     };

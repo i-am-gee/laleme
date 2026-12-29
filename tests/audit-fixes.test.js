@@ -278,6 +278,72 @@ async function main() {
         assert.strictEqual(cloud.isEnabling(), false);
         assert.strictEqual(requests.filter(function (r) { return r.url.indexOf('/api/login') !== -1; }).length, 1);
     });
+    await checkAsync('enable：首轮同步拉取在途时删云完成 → 旧 skipped 不写回旧凭据/游标，保持删云后的清空配置', async () => {
+        resetStore({
+            laleme_cloud: { choice: 'off', mode: 'http', token: 'oldtok', cursor: 5, seqCursor: 7, seqCursorId: 'x', lastSync: 111 },
+            laleme_records: [{ id: 'r1', timestamp: 100, durationMin: 5 }],
+        });
+        const squat = require(path.join(ROOT, 'utils', 'squat.js'));
+        let purgeDone = false;
+        mode.requestFns = [
+            function (opt) { opt.success({ statusCode: 200, data: { token: 'newtok' } }); }, // /api/login
+            function (opt) {
+                const recs = (opt.data && opt.data.records) || [];
+                opt.success({ statusCode: 200, data: { accepted: recs.map(function (r) { return r.clientId; }) } });
+            }, // push
+            function (opt) {
+                // 首轮拉取在途：删云清理跑完（服务端 DELETE → 本机清凭据/游标 → 写 off → 移除任务），再回拉取
+                mode.requestFns.push(function (o2) { o2.success({ statusCode: 200, data: { ok: true } }); });
+                squat.purgeAccount().then(function () {
+                    purgeDone = true;
+                    opt.success({ statusCode: 200, data: { seqCursor: 9, seqCursorId: 's', hasMore: false, records: [] } });
+                });
+            },
+        ];
+        let failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed, '清理接管后 enable 应失败且不报已开启');
+        assert.strictEqual(purgeDone, true);
+        assert.strictEqual(squat.hasPendingCleanup(), false);
+        const cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cfg.token, '', '删云后的空凭据不得被旧值写回');
+        assert.strictEqual(cfg.cursor, 0);
+        assert.strictEqual(cfg.seqCursor, 0);
+        assert.strictEqual(cfg.lastSync, 0);
+        assert.strictEqual(cloud.isEnabling(), false);
+        assert.strictEqual(cloud.syncState().state, 'off');
+    });
+    await checkAsync('enable：普通失败按 prev 精确回滚，原空凭据不被本轮新令牌填回', async () => {
+        resetStore({
+            laleme_cloud: { choice: 'off', mode: 'http', token: '', cursor: 5, seqCursor: 7, seqCursorId: 'x', lastSync: 111 },
+            laleme_records: [{ id: 'r1', timestamp: 100, durationMin: 5 }],
+        });
+        mode.requestFns = [
+            function (opt) { opt.success({ statusCode: 200, data: { token: 'newtok' } }); }, // login 成功
+            function (opt) { opt.fail({ errMsg: 'request:fail mock push' }); }, // push 失败
+        ];
+        let failed = null;
+        try {
+            await sync.enable({});
+        } catch (e) {
+            failed = e;
+        }
+        assert.ok(failed);
+        const cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cfg.token, '', '原凭据为空时不得保留本轮新令牌');
+        assert.strictEqual(cfg.cursor, 5);
+        assert.strictEqual(cfg.seqCursor, 7);
+        assert.strictEqual(cfg.seqCursorId, 'x');
+        assert.strictEqual(cfg.lastSync, 111);
+    });
     await checkAsync('在途拉取迟到 + 本机清空：旧回包不写回记录、不落游标', async () => {
         resetStore({ laleme_cloud: { choice: 'on', enabled: true, token: 't', mode: 'http' }, laleme_records: [{ id: 'r1', timestamp: local(2026, 6, 1, 10), durationMin: 5 }] });
         let releasePull = null;
@@ -408,6 +474,28 @@ async function main() {
         const r3 = await s.mergeMany([{ timestamp: local(2026, 6, 2, 9), durationMin: 5 }]);
         global.wx.setStorageSync = orig;
         assert.ok(r3.error && r3.error.code === 'CLIENT_EXCEPTION');
+    });
+
+    await checkAsync('record-store.mergeMany：确认后实际新增集合/资格变化 → 返回 stale 且不写入，重新确认后可写入', async () => {
+        resetStore({});
+        const s = createRecordStore();
+        const row = { timestamp: local(2026, 6, 4, 9), durationMin: 6, bristol: 4, mood: 'good' };
+        const sig = [row.timestamp, row.durationMin, row.bristol, row.mood, '', '', '', ''].join('|');
+        // 确认时以为没有新增（空数组），但写入时发现该行将成为新增（如确认期远端删掉了本机相同行）→ stale 不写入
+        let r = await s.mergeMany([row], { addedSigs: [] });
+        assert.strictEqual(r.data.stale, true);
+        assert.strictEqual(store.laleme_records, undefined);
+        // 页面侧状态（分享进度/同步资格）在确认后变化 → stale 不写入
+        r = await s.mergeMany([row], { addedSigs: [sig], isCurrent: function () { return false; } });
+        assert.strictEqual(r.data.stale, true);
+        assert.strictEqual(store.laleme_records, undefined);
+        // 重新确认后新增集合与当时一致 → 正常写入
+        r = await s.mergeMany([row], { addedSigs: [sig], isCurrent: function () { return true; } });
+        assert.deepStrictEqual(r.data, { added: 1, skipped: 0, failed: 0 });
+        assert.strictEqual(store.laleme_records.length, 1);
+        // 再次导入同一行：确认快照为重复（空新增）→ 写入时仍为重复 → 不 stale，skipped=1
+        r = await s.mergeMany([row], { addedSigs: [] });
+        assert.deepStrictEqual(r.data, { added: 0, skipped: 1, failed: 0 });
     });
 
     console.log('== R06 自然日范围 ==');

@@ -544,13 +544,17 @@ function enable(profile) {
             if (prev && hadCleared) {
                 wx.setStorageSync(LOCAL_CLEARED_KEY, Date.now());
             }
-            const cleanupTookOver = !!(err && err.code === 'cleanup_pending') || cleanupPending();
-            if (cleanupTookOver && prev && prev.choice !== 'on') {
-                // 清理任务接管开启（或开启途中清理已开始/完成）：保持关闭待确认，不恢复成其他状态也不落回已开启
-                cloud.writeConfig({ enabled: false, choice: 'off' });
+            // 清理代次变化（含清理在开启途中已完成并移除任务）、清理挂起或明确清理接管：都不能按开启前旧值回滚，
+            // 尤其「首轮同步期间删云成功」后不得把旧 token/游标/lastSync 写回；只确保保持关闭选择。
+            const cleanupTookOver = !!(err && err.code === 'cleanup_pending')
+                || cleanupPending()
+                || cleanupGen() !== cleanupEp;
+            if (cleanupTookOver) {
+                if (prev) {
+                    cloud.writeConfig({ enabled: false, choice: 'off' });
+                }
             } else if (prev) {
-                // 登录失败 / 首轮同步被跳过 / 其他取消：按 prev 原样回滚（含原 token、游标与 lastSync）
-                const cur = cloud.readConfig();
+                // 登录失败 / 首轮同步被跳过（非清理原因）/ 其他取消：按 prev 精确回滚（含原空 token、游标与 lastSync）
                 cloud.writeConfig({
                     enabled: prev.choice === 'on',
                     choice: prev.choice,
@@ -558,7 +562,7 @@ function enable(profile) {
                     cursorId: prev.cursorId || '',
                     seqCursor: prev.seqCursor || 0,
                     seqCursorId: prev.seqCursorId || '',
-                    token: prev.token || cur.token || '',
+                    token: prev.token || '',
                     lastSync: prev.lastSync || 0,
                 });
             }

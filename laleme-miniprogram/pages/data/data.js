@@ -32,7 +32,7 @@ function syncWillUpload() {
             return true;
         }
         const cfg = cloud.readConfig();
-        if (!cloud.isSyncOn(cfg)) {
+        if (!cloud.isSyncOn(cfg) || !cfg.token) {
             return false;
         }
         if (require('../../utils/sync.js').isLocalCleared()) {
@@ -105,7 +105,7 @@ const def = {
             kind = '';
         }
         this.setData({
-            cloudOn: syncWillUpload() && !!cloud.readConfig().token,
+            cloudOn: syncWillUpload(),
             // 曾经上过云（还有 token 或有过同步记录）：即使关了同步也要留删除入口
             cloudEver: sut.hasCloudData,
             cleanupPending: sut.pendingCleanup,
@@ -391,6 +391,12 @@ const def = {
             }
 
             const willUpload = syncWillUpload();
+            const confirmed = {
+                addedSigs: fresh.map(rowSig),
+                shareCount: curMeta.shareCount,
+                shareBadge: !!curMeta.shareBadge,
+                willUpload: willUpload,
+            };
             const syncNote = fresh.length
                 ? (willUpload ? '新增记录会同步到云端备份。' : '新增记录只保存在本机。')
                 : '';
@@ -406,13 +412,19 @@ const def = {
                         that.setStatus('已取消，数据没有变化。', 'info');
                         return;
                     }
-                    // 确认期间同步资格发生变化（开启/关闭/清空/清理接管）：按最新状态重新核对后再确认
-                    if (syncWillUpload() !== willUpload) {
-                        that._importing = false;
-                        that.importText(text, sourceLabel);
-                        return;
-                    }
-                    that.doImport(rows, invalid, meta);
+                    // 提交时在存储层同一同步片段内核对：实际新增集合（含确认期同步删除导致的未披露新增）、分享进度与同步资格
+                    // 任一超出确认范围则拒绝写入并重新导入流程（重新列差异与云端去向，让用户再次确认）
+                    const expect = {
+                        addedSigs: confirmed.addedSigs,
+                        isCurrent: function () {
+                            const cm = share.shareMeta();
+                            if (cm.shareCount !== confirmed.shareCount || !!cm.shareBadge !== confirmed.shareBadge) {
+                                return false;
+                            }
+                            return syncWillUpload() === confirmed.willUpload;
+                        },
+                    };
+                    that.doImport(rows, invalid, meta, expect, text, sourceLabel);
                 },
                 fail() {
                     that._importing = false;
@@ -427,14 +439,20 @@ const def = {
 
     // 用户确认后才落地：对最新库重新按全字段签名判重并一次性写入（确认期间同步合入的相同记录不会重复写入）；
     // 写入成功后才合并分享进度并触发同步；分享进度写入异常也解除导入锁并如实报告已完成的部分
-    doImport(rows, invalid, meta) {
+    doImport(rows, invalid, meta, expect, text, sourceLabel) {
         const that = this;
-        store.mergeMany(rows).then(function (r) {
+        store.mergeMany(rows, expect).then(function (r) {
             if (r.error) {
                 // 写盘失败：不报成功、不合并分享进度、不触发同步
                 that._importing = false;
                 that.setStatus('导入失败：本机存储写入失败，请重试。', 'warn');
                 wx.showToast({ title: '导入失败，请重试', icon: 'none' });
+                return;
+            }
+            if (r.data && r.data.stale) {
+                // 确认后数据/资格发生变化：不写入，重新走导入流程展示最新差异与去向
+                that._importing = false;
+                that.importText(text, sourceLabel);
                 return;
             }
             const added = (r.data && r.data.added) || 0;
