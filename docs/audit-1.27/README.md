@@ -8,8 +8,8 @@
 ## 验收命令与结果（第二轮）
 
 ```bash
-node tests/audit-fixes.test.js                     # 29 通过（Asia/Shanghai）
-TZ=America/New_York node tests/audit-fixes.test.js # 29 通过
+node tests/audit-fixes.test.js                     # 31 通过（Asia/Shanghai）
+TZ=America/New_York node tests/audit-fixes.test.js # 31 通过
 node tests/annual-poster.test.js                   # 20 通过，0 失败
 TZ=Asia/Shanghai node tests/annual-report.test.js  # 15 通过，0 失败
 TZ=America/New_York node tests/annual-report.test.js # 15 通过，0 失败
@@ -87,3 +87,24 @@ node --check <全部改动 JS> / WXSS 括号 / JSON      # 通过 / 无异常
 | R01 | 首轮同步在途时删云成功（任务移除、凭据/游标清空、写 off），旧拉取随后 skipped 被转成 enable_skipped，catch 只看错误码/当前挂起状态，会把开启前旧 token/游标/lastSync 写回；普通失败回滚用 `prev.token \|\| cur.token`，原凭据为空时会保留本轮新令牌 | `utils/sync.js`：`cleanupTookOver = err.code==='cleanup_pending' \|\| cleanupPending() \|\| cleanupGen() !== cleanupEp`；命中时只写 `{enabled:false, choice:'off'}`（readConfig 合并当前存储，保留删云后的空 token/游标/0 lastSync 与清理最终配置，绝不恢复旧值）；普通失败按 prev 精确回滚，`token: prev.token \|\| ''`（原凭据为空就保持空） | 单测新增「首轮拉取在途删云完成」：enable 登录成功 token `newtok` → commit on → push 成功 → 拉取请求被扣住期间跑完 `squat.purgeAccount()`（DELETE /api/account 成功 → 本机 token/cursor/seqCursor/lastSync 清空并写 off → 任务移除）→ 释放拉取回包（seqCursor 9）→ enable 抛错；断言最终 `choice:'off'`、`token:''`、`cursor:0`、`seqCursor:0`、`lastSync:0`、任务已移除、state=off。单测新增「普通失败精确回滚」：prev `{choice:'off', token:'', cursor:5, seqCursor:7, seqCursorId:'x', lastSync:111}`，登录成功 `newtok` 后 push 失败 → 断言 token 仍为 `''`（不保留 newtok）、cursor 5、seqCursor 7、seqCursorId 'x'、lastSync 111。既有「登录回包前清理完成」「先拒绝挂起清理/未完成清空」保持通过 |
 | R05 | 备份记录全为重复项仅分享进度变化时确认框无新增/上传提示；确认时远端拉取删掉本机重复行后同步资格仍 true，mergeMany 会新增并上传未披露记录；数据页 `cloudOn` 额外要求 token 与确认文案口径不一致 | `utils/record-store.js`：`mergeMany(rows, expect)` 在与判重写入同一同步片段内核对 `expect.addedSigs`（排序后多重集）与 `expect.isCurrent()`，不匹配则返回 `{stale:true}` 且不写盘；`pages/data/data.js`：确认时记录 `confirmed={addedSigs, shareCount, shareBadge, willUpload}`，`doImport` 透传 expect；stale 时解除锁并重新 `importText` 重新列差异并重新确认；`syncWillUpload()` 纳入 `cfg.token`，数据页 `cloudOn` 直接等于 `syncWillUpload()`（不再额外判 token），tip/导入文案共用同一口径 | 单测新增：`mergeMany` 确认新增集合为空但实际将新增 → stale 且未写入；`isCurrent=false` → stale 且未写入；重新确认一致后写入 added=1；再次导入重复行 added=0/skipped=1 不 stale。模拟器数据页真实入口：本机已有 2026-12-09 10:00 记录、CSV 为同签名 1 行 + `# 分享次数,5`（本地分享 0）→ 首次确认框「跳过 1 条重复记录；分享进度 0 → 5 次。导入后不可撤销，确定继续？」（无新增/上传提示）；确认框打开期间删除 storage 中该相同记录（模拟远端拉取删除，云同步保持开启）→ 点击确认后未写入（records=0、_importing=true），自动弹出第二框「新增 1 条记录；分享进度 0 → 5 次。新增记录会同步到云端备份。导入后不可撤销，确定继续？」；确认第二框 → resultShow=true、added=1、skipped=0、records=1、shareCount=5、_importing=false。另：`choice:'on'` 但 token 为空时 refreshCloud → cloudOn=false，导入确认弹窗「新增记录只保存在本机」，两处一致。首轮同步在途提示与资格 true→false 重新确认的第三轮实测保持通过 |
 | R11 | 首屏样本 `limit=50` 返回 2 条且 `hasMore:true` 与服务端 `hasMore = rows.length === limit` 契约不符；ACK 成功后对账重取未展示结果 | 无客户端改动（服务端契约按 `rows.length===limit`）；重做接口级实测 | 模拟器不 mock `fetchInbox`，在 `wx.request` 层按服务端契约返回：准备 51 条可见签 seq1..51。① `openInbox()` → `GET /api/pk/squat/cheers/inbox?limit=50` 返回 50 条（seq1..50）`hasMore:true, ackedSeq:0, unreadCount:51, receivedCount:51` → 页面 items=50、首 seq1、末 seq50、`ackSeq=50, hasMore=true, canAck=true, unread=51`；② `onInboxMore()` → `GET …/inbox?afterSeq=50&limit=50` 返回 1 条（seq51）`hasMore:false` → items=51、末 seq51、`ackSeq=51, hasMore=false, canAck=true`；③ 真实 10 秒轮询 → `GET …/inbox?afterSeq=51&limit=20` 返回空 items → 列表仍 51 条、`ackSeq=51`、`hasMore=false`、`canAck=true`、unread=51、提示「还有 51 张未读，看完再一起标为已读」、error=''、loading=false；④ ACK 交错：下一轮 `?afterSeq=51&limit=20` 被扣住 → `onInboxAck()` 发出 `POST /api/pk/squat/cheers/ack {"throughSeq":51}` 并扣住回包（`inboxAcking=true`）→ 释放在途轮询回包（含 seq52 新签、unreadCount 52）→ 被丢弃：items 仍 51、末 seq51、ackSeq=51、unread=51、acking=true；⑤ 释放 ACK 成功 `{ok:true,ackedSeq:51}` → 对账 `GET /api/pk/cheers/status` 与重取 `GET …/inbox?limit=50`（服务端以 acked=51 返回边界之后的 1 条未读签 seq52、ackedSeq:51、unreadCount:1、receivedCount:52）→ 最终 items `[52:签52]`、`ackSeq=52`、`canAck=true`、`ackText='本页标为已读'`、`inboxAcking=false`、本地 `laleme_squat_ack=51`、unread=1、error=''、loading=false；完整请求日志按序为：GET ?limit=50 → GET ?afterSeq=50&limit=50 → GET ?afterSeq=51&limit=20 → GET ?afterSeq=51&limit=20 → GET /api/pk/cheers/status → POST ack {"throughSeq":51} → GET /api/pk/cheers/status → GET ?limit=50 |
+
+
+---
+
+## 最后一处收口：R05 导入归一化与落库共用规则（针对第四轮复核）
+
+第四轮复核结论：R01 通过、R11 通过；R05 发现预览按 CSV 解析值生成签名、落库按 `toRow()` 归一化（`timestamp > 0`）生成签名，例如 `1970-01-01T00:00:00Z,5` 预览为新增但落库丢弃，`addedSigs` 永远不一致 → 每次确认都 stale 重弹同一确认框。
+
+修复：
+- `utils/record-store.js` 新增并导出 `normalizeImportRow(payload)`：与 `mergeMany` 落库共用同一 `toRow()` 校验/截断/白名单/空值归一化；无法落库（时间戳非正、时长非法等）返回 `null`。新增并导出 `recordSignature(row)` 作为唯一签名函数；`mergeMany` 内部也调用这两个函数。
+- `pages/data/data.js`：`parseCsv` 后先逐行 `normalizeImportRow`，归一化失败的行计入 `dropped` 并累加到 `invalid`；预览 `fresh/dup`、`rowSig`、`confirmed.addedSigs`、`doImport` 全部使用归一化后的行与 `recordSignature`。`resultTotal` 为可导入有效行数，`resultInvalid` 含解析无效 + 归一化丢弃。
+- 这样同一输入在预览与落库得到相同的新增集合：不会 stale 循环；若确认期发生同步删除/分享/资格变化导致新增集合超出确认，仍由 `mergeMany` 返回 stale 重新确认。
+
+实测：
+- 单测（`tests/audit-fixes.test.js`，双时区各 31 通过）：
+  * `1970-01-01T00:00:00Z,5`（时间戳 0）与 `1970-01-01T00:30:00+01:00,5`（偏移后为负）经 `parseCsv` 解析后 `normalizeImportRow` 均为 `null`，有效行归一化后签名与 `recordSignature` 手算一致；用该签名传入 `mergeMany(rows,{addedSigs})` → `{added:1,skipped:0,failed:0}` 不 stale。
+  * 混合备份（1 行归一化丢弃 + 1 行有效）：`dropped=1`，有效行合并 `{added:1,skipped:0,failed:0}`，再次导入 `{added:0,skipped:1,failed:0}` 不 stale。
+  * 既有 stale 测试（空新增集合但实际新增、isCurrent=false、重新确认一致、重复行）、首导/多重集/缺字段/存储异常保持通过。
+- 模拟器数据页真实粘贴入口：CSV 含 2 行非法（`1970-01-01T00:00:00Z`、`1970-01-01T00:30:00+01:00`）+ 2 行相同有效（2026-12-11 10:00）+ `# 分享次数,2`，空库 → 只弹出 **1 次** 确认框「新增 2 条记录；忽略 2 行格式不完整的记录；分享进度 0 → 2 次。新增记录只保存在本机。导入后不可撤销，确定继续？」；确认后 `resultShow=true、added=2、skipped=0、invalid=2、failed=0、records=2、shareCount=2、_importing=false`，无重复确认循环。
+- 既有第三轮模拟器场景保持通过：全重复仅分享变化确认 → 确认期删行 → 第二次确认新增+同步 → 写入 1 条；开启中/缺凭据/清理挂起口径一致。
+- 模拟器已恢复原始存储（112 条 / 17 key）与 iPhone 17。

@@ -1,5 +1,5 @@
 const { pad2 } = require('../../utils/constants.js');
-const { createRecordStore } = require('../../utils/record-store.js');
+const { createRecordStore, normalizeImportRow, recordSignature } = require('../../utils/record-store.js');
 const { buildCsv, parseCsv } = require('../../utils/csv.js');
 const haptics = require('../../utils/haptics.js');
 const share = require('../../utils/share.js');
@@ -11,18 +11,9 @@ const privacyPopup = require('../../utils/privacy-popup.js');
 
 const store = createRecordStore();
 
-// 导入去重签名：覆盖全部可恢复字段（同刻同时长但性状/感受不同的两条记录不能互相顶掉）
+// 导入签名/归一化与落库共用 record-store 的同一套规则：预览判定为「新增」的行落库时一定可写、签名一致
 function rowSig(r) {
-    return [
-        r.timestamp,
-        r.durationMin,
-        r.bristol === null || r.bristol === undefined ? '' : r.bristol,
-        r.mood || '',
-        r.color || '',
-        r.amount || '',
-        r.smell || '',
-        r.aux || '',
-    ].join('|');
+    return recordSignature(r);
 }
 
 // 新增记录在写后同步时是否真的会上传：统一按同步资格判断（开启中/已开启且无清空封锁与挂起清理）
@@ -317,9 +308,19 @@ const def = {
             return;
         }
         const parsed = parseCsv(text);
-        const rows = parsed.rows;
         const meta = parsed.meta;
-        const invalid = Number(parsed.invalidCount) || 0;
+        // 预览即按落库同一归一化规则过滤：无法落库的行直接计入无效，避免「预览新增、落库失败/新增集合不一致」反复确认
+        const rows = [];
+        let dropped = 0;
+        (parsed.rows || []).forEach(function (r) {
+            const normalized = normalizeImportRow(r);
+            if (normalized) {
+                rows.push(normalized);
+            } else {
+                dropped += 1;
+            }
+        });
+        const invalid = (Number(parsed.invalidCount) || 0) + dropped;
         if (!rows.length && !invalid && !meta.shareCount && !meta.shareBadge) {
             this.setStatus('没识别到有效记录：首行应为「时间,时长(分钟),布里斯托类型,感觉」，每行一条。', 'warn');
             return;

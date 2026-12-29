@@ -61,7 +61,7 @@ const sync = require(path.join(ROOT, 'utils', 'sync.js'));
 const rank = require(path.join(ROOT, 'utils', 'rank.js'));
 const csv = require(path.join(ROOT, 'utils', 'csv.js'));
 const dateRange = require(path.join(ROOT, 'utils', 'date-range.js'));
-const { createRecordStore } = require(path.join(ROOT, 'utils', 'record-store.js'));
+const { createRecordStore, normalizeImportRow, recordSignature } = require(path.join(ROOT, 'utils', 'record-store.js'));
 const share = require(path.join(ROOT, 'utils', 'share.js'));
 const privacyAuth = require(path.join(ROOT, 'utils', 'privacy-auth.js'));
 const privacyPopup = require(path.join(ROOT, 'utils', 'privacy-popup.js'));
@@ -476,6 +476,40 @@ async function main() {
         assert.ok(r3.error && r3.error.code === 'CLIENT_EXCEPTION');
     });
 
+    await checkAsync('导入归一化与落库共用规则：时间戳 0 / 时区偏移早于纪元的行在预览即判无效，有效行签名一致不反复 stale', async () => {
+        const p = csv.parseCsv('时间,时长(分钟),布里斯托类型,感觉\n'
+            + '1970-01-01T00:00:00Z,5,4 型,良好\n'
+            + '1970-01-01T00:30:00+01:00,5,4 型,良好\n'
+            + '2026-12-11 10:00,6,4 型,良好\n');
+        assert.strictEqual(p.rows.length, 3);
+        assert.strictEqual(p.invalidCount, 0);
+        const norm = p.rows.map(normalizeImportRow);
+        assert.strictEqual(norm[0], null, 'timestamp 0 在落库规则下非法，预览应同样判无效');
+        assert.strictEqual(norm[1], null, '偏移后为负时间戳同样非法');
+        assert.ok(norm[2] && norm[2].timestamp > 0);
+        // 预览签名与落库签名同源
+        assert.strictEqual(recordSignature(norm[2]), [norm[2].timestamp, 6, 4, '', '', '', '', ''].join('|'));
+        // 有效行进入 mergeMany 时新增集合与预览一致（不会 stale）
+        const sig = recordSignature(norm[2]);
+        resetStore({});
+        const r = await createRecordStore().mergeMany([norm[2]], { addedSigs: [sig] });
+        assert.deepStrictEqual(r.data, { added: 1, skipped: 0, failed: 0 });
+    });
+    await checkAsync('CSV 混合备份（2 行归一化无效 + 1 行有效）：解析的无效/归一化丢弃分别计数可合并且落库一致', async () => {
+        resetStore({});
+        const parsed = csv.parseCsv('时间,时长(分钟),布里斯托类型,感觉\n1970-01-01T00:00:00Z,5,4 型,良好\n2026-12-11 10:00,6,4 型,良好\n');
+        const rows = [];
+        let dropped = 0;
+        parsed.rows.forEach(function (r) { const n = normalizeImportRow(r); if (n) rows.push(n); else dropped += 1; });
+        assert.strictEqual(dropped, 1);
+        assert.strictEqual(rows.length, 1);
+        const s = createRecordStore();
+        const expected = rows.map(recordSignature);
+        const r1 = await s.mergeMany(rows, { addedSigs: expected });
+        assert.deepStrictEqual(r1.data, { added: 1, skipped: 0, failed: 0 });
+        const r2 = await s.mergeMany(rows, { addedSigs: [] });
+        assert.deepStrictEqual(r2.data, { added: 0, skipped: 1, failed: 0 });
+    });
     await checkAsync('record-store.mergeMany：确认后实际新增集合/资格变化 → 返回 stale 且不写入，重新确认后可写入', async () => {
         resetStore({});
         const s = createRecordStore();

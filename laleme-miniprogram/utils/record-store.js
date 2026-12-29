@@ -163,21 +163,11 @@ function createRecordStore() {
                 const newItems = [];
                 const addedSigs = [];
                 (rows || []).forEach(function (payload, index) {
-                    const row = toRow(payload);
-                    if (row.timestamp === undefined || row.durationMin === undefined) {
+                    const entry = normalizeImportRow(payload);
+                    if (!entry) {
                         failed += 1;
                         return;
                     }
-                    const entry = {
-                        timestamp: row.timestamp,
-                        durationMin: row.durationMin,
-                        bristol: row.bristol === undefined ? null : row.bristol,
-                        mood: row.mood === undefined ? null : row.mood,
-                        color: row.color === undefined ? null : row.color,
-                        amount: row.amount === undefined ? null : row.amount,
-                        smell: row.smell === undefined ? null : row.smell,
-                        aux: row.aux === undefined ? null : row.aux,
-                    };
                     const sig = recordSignature(entry);
                     if (bag[sig] > 0) {
                         bag[sig] -= 1;
@@ -341,7 +331,25 @@ function isStoredRecord(item) {
         && typeof item.durationMin === 'number';
 }
 
-// 全字段签名：与页面导入预览的去重口径一致（缺失与 null 等价）
+// 导入字段的唯一归一化入口（CSV 预览与落库共用）：无法落库（时间戳非正、时长非法等）返回 null
+function normalizeImportRow(payload) {
+    const row = toRow(payload);
+    if (row.timestamp === undefined || row.durationMin === undefined) {
+        return null;
+    }
+    return {
+        timestamp: row.timestamp,
+        durationMin: row.durationMin,
+        bristol: row.bristol === undefined ? null : row.bristol,
+        mood: row.mood === undefined ? null : row.mood,
+        color: row.color === undefined ? null : row.color,
+        amount: row.amount === undefined ? null : row.amount,
+        smell: row.smell === undefined ? null : row.smell,
+        aux: row.aux === undefined ? null : row.aux,
+    };
+}
+
+// 全字段签名：与导入预览、落库判重共用同一份归一化结果（缺失与 null 等价）
 function recordSignature(r) {
     return [
         r.timestamp,
@@ -357,4 +365,6 @@ function recordSignature(r) {
 
 module.exports = {
     createRecordStore: createRecordStore,
+    normalizeImportRow: normalizeImportRow,
+    recordSignature: recordSignature,
 };
