@@ -16,25 +16,6 @@ const BRAND = '拉了么 · 羊年称号卡';
 const LAUNCH_MONTH = 10; // 0 基下标，10 = 11 月
 const CALENDAR_START_MONTH = LAUNCH_MONTH + 1;
 
-// 「我的顺顺盖章卡」九宫格固定文案（不含任何用户数据；预览与导出台同一个布局模块）
-const SHARE_COPY = {
-    brandName: '拉了么',
-    brandTagline: '肠道记录小程序',
-    yearNumber: '2026',
-    yearLabel: '羊年顺顺年报',
-    stampDefault: '已盖章',
-    mascotCheer: '咩，顺啦！',
-    lineKicker: '我的顺顺宣言',
-    titleKicker: '我的羊年称号',
-    benefitKicker: '10 秒记一次',
-    benefitMain: '记下肠道小信号',
-    benefitSub: '看看自己的节律',
-    invitePrimary: '先记一笔',
-    inviteSub: '给日常盖个章',
-    qrCaption: '微信扫码或长按识别',
-    qrSub: '免费 · 不用下载',
-};
-
 function localYearStart(year) {
     return new Date(year, 0, 1, 0, 0, 0, 0).getTime();
 }
@@ -260,7 +241,6 @@ module.exports = {
     GREETING: GREETING,
     QUESTION: QUESTION,
     CALENDAR_START_MONTH: CALENDAR_START_MONTH,
-    SHARE_COPY: SHARE_COPY,
     entryWindow: entryWindow,
     reportWindow: reportWindow,
     hasEligibleRecord: hasEligibleRecord,

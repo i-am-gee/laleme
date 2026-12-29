@@ -1,16 +1,16 @@
-<template name="annualNineGrid">
-    <view class="annual-grid-card" aria-label="羊年顺顺盖章卡">
+<template name="annualPoster">
+    <view class="annual-poster-card" aria-label="羊年顺顺朋友圈海报">
         <block wx:if="{{src}}">
-            <image class="annual-grid-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" />
+            <image class="annual-poster-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" />
         </block>
         <block wx:elif="{{error}}">
-            <view class="annual-grid-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview">
-                <text class="annual-grid-placeholder-text">{{error}}</text>
+            <view class="annual-poster-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview">
+                <text class="annual-poster-placeholder-text">{{error}}</text>
             </view>
         </block>
         <block wx:else>
-            <view class="annual-grid-placeholder">
-                <text class="annual-grid-placeholder-text">正在生成盖章卡…</text>
+            <view class="annual-poster-placeholder">
+                <text class="annual-poster-placeholder-text">正在生成海报…</text>
             </view>
         </block>
     </view>
@@ -199,7 +199,7 @@
 
             <!-- 第 4 屏：称号揭晓 -->
             <block wx:if="{{stage === 3}}">
-                <template is="annualNineGrid" data="{{src: reportPreview, error: reportPreviewError, slot: 'report'}}" />
+                <template is="annualPoster" data="{{src: reportPreview, error: reportPreviewError, slot: 'report'}}" />
                 <view class="annual-chips" aria-label="可选称号">
                     <view class="annual-chip" wx:for="{{themeOptions}}" wx:key="key">{{item.title}}</view>
                 </view>
@@ -213,11 +213,11 @@
         <!-- 分享卡预览 -->
         <view class="annual-view annual-share" wx:if="{{view === 'share'}}">
             <view class="annual-share-head">
-                <view class="annual-overline">好友视角</view>
-                <view class="annual-h2">预览分享卡</view>
-                <view class="annual-intro">选一只羊，保存成九宫格盖章卡，发朋友圈晒晒你的称号。</view>
+                <view class="annual-overline">朋友圈视角</view>
+                <view class="annual-h2">预览分享海报</view>
+                <view class="annual-intro">选一只羊，保存成朋友圈海报；便便颜色跟着你的段位走，发朋友圈晒晒你的称号。</view>
             </view>
-            <template is="annualNineGrid" data="{{src: sharePreview, error: sharePreviewError, slot: 'share'}}" />
+            <template is="annualPoster" data="{{src: sharePreview, error: sharePreviewError, slot: 'share'}}" />
             <view class="annual-choices">
                 <view class="annual-choices-legend">选择一个称号</view>
                 <view class="annual-choice-row">
@@ -225,17 +225,17 @@
                 </view>
             </view>
             <view class="annual-switch-row" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}">
-                <text class="annual-switch-label">在贺卡上显示我的年度记录次数</text>
+                <text class="annual-switch-label">在海报上显示我的年度记录次数</text>
                 <view class="annual-switch {{includeCount ? 'on' : ''}}"><view class="annual-switch-knob"></view></view>
             </view>
             <view class="annual-actions annual-actions-report">
-                <button class="annual-btn annual-btn-primary {{saving || !sharePreviewReady ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : (sharePreviewError ? '请先重试预览' : (sharePreviewReady ? '保存九宫格贺卡' : (sharePreview ? '正在加载预览…' : '正在生成预览…')))}}</button>
+                <button class="annual-btn annual-btn-primary {{saving || !sharePreviewReady ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onSaveCard">{{saving ? '正在保存…' : (sharePreviewError ? '请先重试预览' : (sharePreviewReady ? '保存海报到相册' : (sharePreview ? '正在加载预览…' : '正在生成预览…')))}}</button>
                 <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
                 <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
             </view>
         </view>
     </view>
 
-    <!-- 导出用离屏画布：固定 960 × 960（单张九宫格），保证导出不是屏幕截图 -->
+    <!-- 导出用离屏画布：固定 1080 × 1440（朋友圈海报 3:4），保证导出不是屏幕截图 -->
     <canvas type="2d" id="annualCardCanvas" class="annual-canvas"></canvas>
 </view>

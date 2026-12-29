@@ -646,26 +646,27 @@
     color: var(--an-muted);
 }
 
-/* 第 4 屏与九宫格分享卡：节点样式极简，坐标/字号/颜色由布局对象的 css 字段提供 */
-.annual-grid-card {
+/* 第 4 屏与朋友圈海报：预览直接显示 Canvas 导出的同一张 1080×1440 PNG（3:4），
+   尺寸 686 × 915rpx，与 utils/annual-poster.js 的 PREVIEW_WIDTH_RPX / PREVIEW_HEIGHT_RPX 对齐 */
+.annual-poster-card {
     position: relative;
     width: 686rpx;
-    height: 686rpx;
+    height: 915rpx;
     overflow: hidden;
-    border-radius: 0;
-    background: #f7ecdc;
-    color: #35251d;
+    border-radius: 12rpx;
+    background: #8f3529;
+    color: #fff1d4;
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    box-shadow: 0 12rpx 32rpx rgba(96, 34, 26, 0.16);
 }
 
-/* 预览直接使用 Canvas 导出的同一张 PNG，避免两套文字排版产生差异 */
-.annual-grid-img {
+.annual-poster-img {
     width: 100%;
     height: 100%;
     display: block;
 }
 
-.annual-grid-placeholder {
+.annual-poster-placeholder {
     position: absolute;
     left: 0;
     top: 0;
@@ -679,10 +680,10 @@
     text-align: center;
 }
 
-.annual-grid-placeholder-text {
+.annual-poster-placeholder-text {
     font-size: 24rpx;
     line-height: 1.6;
-    color: #8a6b58;
+    color: #ffe1b1;
 }
 
 .annual-chips {
@@ -788,12 +789,12 @@
     transform: translateX(32rpx);
 }
 
-/* 离屏导出画布：固定 960 × 960 CSS 像素（单张九宫格），导出时按同尺寸 1:1 输出 PNG */
+/* 离屏导出画布：固定 1080 × 1440 CSS 像素（朋友圈海报 3:4），导出时按同尺寸 1:1 输出 PNG */
 .annual-canvas {
     position: fixed;
     left: -9999px;
     top: 0;
-    width: 960px;
-    height: 960px;
+    width: 1080px;
+    height: 1440px;
     pointer-events: none;
 }

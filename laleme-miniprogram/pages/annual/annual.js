@@ -1,6 +1,8 @@
 const { createRecordStore } = require('../../utils/record-store.js');
 const annual = require('../../utils/annual-report.js');
-const shareCard = require('../../utils/annual-share-card.js');
+const poster = require('../../utils/annual-poster.js');
+const posterDraw = require('../../utils/annual-poster-draw.js');
+const rank = require('../../utils/rank.js');
 const { getNavTop } = require('../../utils/nav.js');
 const haptics = require('../../utils/haptics.js');
 
@@ -35,7 +37,7 @@ function stageMeta(stage, report) {
         overline: '年度报告 · 4 / 4',
         pageTitle: '你的羊年称号揭晓',
         pageIntro: '挑一只最像你的羊，把这份新年祝福带走。',
-        nextLabel: '选一张拜年贺卡',
+        nextLabel: '生成朋友圈海报',
     };
 }
 
@@ -49,31 +51,17 @@ function themeOptions(themes, selectedKey) {
     });
 }
 
-const FONT_SANS = shareCard.FONT_SANS;
-const FONT_SERIF = shareCard.FONT_SERIF;
-
-function roundRectPath(ctx, x, y, w, h, r) {
-    const rr = Math.max(0, Math.min(r || 0, w / 2, h / 2));
-    ctx.beginPath();
-    if (rr <= 0) {
-        ctx.rect(x, y, w, h);
-        return;
+// 从本机记录计算当前段位（与首页同一套 rank.sync 规则）：海报里的便便颜色与段位铭牌都取自这里
+function rankFromRecords(records) {
+    try {
+        const r = rank.sync(records || []);
+        return {
+            level: r && typeof r.level === 'number' ? r.level : -1,
+            days: r && typeof r.days === 'number' ? r.days : 0,
+        };
+    } catch (e) {
+        return { level: -1, days: 0 };
     }
-    if (w === h && Math.abs(rr - w / 2) < 0.001) {
-        // 正圆：直接用 arc，避免二次曲线近似造成约 5px 的轮廓偏差
-        ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2);
-        return;
-    }
-    ctx.moveTo(x + rr, y);
-    ctx.lineTo(x + w - rr, y);
-    ctx.arc(x + w - rr, y + rr, rr, -Math.PI / 2, 0);
-    ctx.lineTo(x + w, y + h - rr);
-    ctx.arc(x + w - rr, y + h - rr, rr, 0, Math.PI / 2);
-    ctx.lineTo(x + rr, y + h);
-    ctx.arc(x + rr, y + h - rr, rr, Math.PI / 2, Math.PI);
-    ctx.lineTo(x, y + rr);
-    ctx.arc(x + rr, y + rr, rr, Math.PI, Math.PI * 1.5);
-    ctx.closePath();
 }
 
 Page({
@@ -127,6 +115,7 @@ Page({
         this._themeKey = '';
         this._includeCount = false;
         this._shareModel = null;
+        this._rank = { level: -1, days: 0 };
         this._themeBg = '#963b31';
         this._saving = false;
         this._saveToken = 0;
@@ -151,7 +140,7 @@ Page({
         this._hideNativeShare();
     },
 
-    // 年报页包含私人统计，统一隐藏原生转发入口；分享只走「保存九宫格贺卡」后的公开图片
+    // 年报页包含私人统计，统一隐藏原生转发入口；分享只走「保存朋友圈海报」后的公开图片
     _hideNativeShare() {
         if (typeof wx.hideShareMenu === 'function') {
             wx.hideShareMenu({
@@ -270,6 +259,7 @@ Page({
                     that._setSimpleView('empty');
                     return;
                 }
+                that._rank = rankFromRecords(res.data);
                 that._applyReport(report);
             }).catch(function () {
                 if (that._destroyed || token !== that._genToken) {
@@ -315,6 +305,7 @@ Page({
                     that._setSimpleView('empty');
                     return;
                 }
+                that._rank = rankFromRecords(res.data);
                 that._applyReport(report);
             }).catch(function () {
                 if (that._destroyed || token !== that._genToken) {
@@ -335,7 +326,7 @@ Page({
         // 每次新生成报告：分享卡次数开关默认关闭
         this._includeCount = false;
         const firstModel = annual.buildShareModel(report, first, false);
-        const firstLayout = shareCard.buildCardLayout(firstModel, first.key);
+        const firstLayout = poster.buildPosterLayout(firstModel, first.key, this._rank);
         this._shareModel = firstModel;
         this._reportLayout = firstLayout;
         this._shareLayout = firstLayout;
@@ -433,8 +424,8 @@ Page({
         const theme = themeByKey(this._themes, this._themeKey);
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
         const reportModel = annual.buildShareModel(this._report, theme, false);
-        const reportLayout = shareCard.buildCardLayout(reportModel, theme.key);
-        const shareLayout = shareCard.buildCardLayout(model, theme.key);
+        const reportLayout = poster.buildPosterLayout(reportModel, theme.key, this._rank);
+        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
         this._shareModel = model;
         this._reportLayout = reportLayout;
         this._shareLayout = shareLayout;
@@ -477,8 +468,8 @@ Page({
         this._themeBg = theme.color;
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
         const reportModel = annual.buildShareModel(this._report, theme, false);
-        const reportLayout = shareCard.buildCardLayout(reportModel, theme.key);
-        const shareLayout = shareCard.buildCardLayout(model, theme.key);
+        const reportLayout = poster.buildPosterLayout(reportModel, theme.key, this._rank);
+        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
         this._shareModel = model;
         this._reportLayout = reportLayout;
         this._shareLayout = shareLayout;
@@ -503,7 +494,7 @@ Page({
         const theme = themeByKey(this._themes, this._themeKey);
         this._includeCount = !this._includeCount;
         const model = annual.buildShareModel(this._report, theme, this._includeCount);
-        const shareLayout = shareCard.buildCardLayout(model, theme.key);
+        const shareLayout = poster.buildPosterLayout(model, theme.key, this._rank);
         this._shareModel = model;
         this._shareLayout = shareLayout;
         this._sharePreviewKey = '';
@@ -518,7 +509,7 @@ Page({
     },
 
     _layoutKey(layout) {
-        return (layout.themeKey || '') + '|' + (layout.texts || []).map(function (t) {
+        return 'v' + (layout.version || 0) + '|' + (layout.themeKey || '') + '|' + (layout.rankKey || '') + '|' + (layout.texts || []).map(function (t) {
             return t.key + '=' + t.value;
         }).join('|');
     },
@@ -549,12 +540,12 @@ Page({
             return '小程序码未加载，请重试。';
         }
         if (code === 'asset_card') {
-            return '贺卡素材加载失败，请重试。';
+            return '海报素材加载失败，请重试。';
         }
         if (code === 'canvas_timeout' || code === 'export_timeout') {
-            return '贺卡生成超时，请重试。';
+            return '海报生成超时，请重试。';
         }
-        return '贺卡预览生成失败，请重试。';
+        return '海报预览生成失败，请重试。';
     },
 
     _clearPreviewLoadTimer(slot) {
@@ -575,7 +566,7 @@ Page({
             if (that._destroyed || src !== that.data[slot + 'Preview'] || that.data[slot + 'PreviewReady']) {
                 return;
             }
-            that._failPreview(slot, src, '贺卡预览加载超时，请点击重试。');
+            that._failPreview(slot, src, '海报预览加载超时，请点击重试。');
         }, 4000);
     },
 
@@ -718,7 +709,7 @@ Page({
         if (!ds.src || ds.src !== this.data[slot + 'Preview']) {
             return; // 旧图或旧槽位的迟到错误事件，忽略
         }
-        this._failPreview(slot, ds.src, '贺卡预览加载失败，请点击重试。');
+        this._failPreview(slot, ds.src, '海报预览加载失败，请点击重试。');
     },
 
     onRetryPreview(e) {
@@ -857,69 +848,7 @@ Page({
         }
         ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, W, H);
-
-        // 底：整张图直角实底
-        ctx.fillStyle = layout.background;
-        ctx.fillRect(0, 0, W, H);
-
-        // 1) 九格底色
-        layout.tiles.forEach(function (t) {
-            ctx.fillStyle = t.fill;
-            roundRectPath(ctx, t.x, t.y, t.w, t.h, t.r);
-            ctx.fill();
-        });
-
-        // 2) 形状：圆 / 胶囊 / 短线 / 内框 / 旋转箭头条
-        layout.shapes.forEach(function (s) {
-            if (s.kind === 'frame') {
-                const sw = s.lineWidth || 2;
-                ctx.strokeStyle = s.stroke;
-                ctx.lineWidth = sw;
-                // 线画在框内：路径内缩线宽一半
-                roundRectPath(ctx, s.x + sw / 2, s.y + sw / 2, s.w - sw, s.h - sw, Math.max(0, s.r - sw / 2));
-                ctx.stroke();
-                return;
-            }
-            ctx.save();
-            if (s.rot) {
-                ctx.translate(s.x + s.w / 2, s.y + s.h / 2);
-                ctx.rotate(s.rot * Math.PI / 180);
-                roundRectPath(ctx, -s.w / 2, -s.h / 2, s.w, s.h, s.r);
-            } else {
-                roundRectPath(ctx, s.x, s.y, s.w, s.h, s.r);
-            }
-            ctx.fillStyle = s.fill;
-            ctx.fill();
-            ctx.restore();
-        });
-
-        // 3) 图片：在框内等比居中（与预览 aspectFit 一致）
-        layout.images.forEach(function (im) {
-            const img = images && images[im.key];
-            if (!img) {
-                return;
-            }
-            const ratio = im.ratio || 1;
-            let dw = im.w;
-            let dh = dw / ratio;
-            if (dh > im.h) {
-                dh = im.h;
-                dw = dh * ratio;
-            }
-            ctx.drawImage(img, im.x + (im.w - dw) / 2, im.y + (im.h - dh) / 2, dw, dh);
-        });
-
-        // 4) 单行文字：使用与预览行盒一致的基线规则（top + h/2 + size × 0.36）
-        layout.texts.forEach(function (t) {
-            ctx.save();
-            ctx.textAlign = t.align === 'center' ? 'center' : (t.align === 'right' ? 'right' : 'left');
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillStyle = t.color;
-            ctx.font = (t.weight || 500) + ' ' + t.size + 'px ' + (t.serif ? FONT_SERIF : FONT_SANS);
-            const ax = t.align === 'center' ? t.x + t.w / 2 : (t.align === 'right' ? t.x + t.w : t.x);
-            ctx.fillText(t.value, ax, shareCard.baselineY(t));
-            ctx.restore();
-        });
+        posterDraw.drawPoster(ctx, layout, images);
         return ctx;
     },
 
@@ -1031,7 +960,7 @@ Page({
         const that = this;
         haptics.tap && haptics.tap();
         this._lastExportPath = filePath;
-        this.setData({ saving: true, saveFeedback: '正在保存贺卡…', saveFeedbackError: false });
+        this.setData({ saving: true, saveFeedback: '正在保存海报…', saveFeedbackError: false });
         // 保存复用当前预览对应的 Canvas PNG；写入期间禁止切称号、次数开关、返回与回首页
         this._saveToAlbum(filePath).then(function () {
             if (that._destroyed || token !== that._saveToken) {
@@ -1053,7 +982,7 @@ Page({
             // errno 112：小程序隐私协议未声明相册（仅写入）权限，属于平台配置问题而非用户拒绝
             const scopeNotDeclared = !!(err && (Number(err.errno) === 112 || /privacy agreement/i.test(raw)));
             const denied = !scopeNotDeclared && /auth|authorize|permission|deny|refuse|privacy/i.test(raw);
-            let message = '贺卡保存失败，请再试一次。';
+            let message = '海报保存失败，请再试一次。';
             if (code === 'album_timeout') {
                 message = '相册写入结果未知，请先到相册确认后再试。';
             } else if (denied) {
@@ -1069,7 +998,7 @@ Page({
             if (denied) {
                 wx.showModal({
                     title: '需要相册权限',
-                    content: '保存九宫格贺卡需要「添加到相册」权限，开启后回来点保存即可重试。',
+                    content: '保存海报需要「添加到相册」权限，开启后回来点保存即可重试。',
                     confirmText: '去设置',
                     cancelText: '稍后',
                     success: function (res) {
