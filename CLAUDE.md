@@ -334,6 +334,8 @@ wechatide -c ide auto_preview --project $P
 
 **服务端改动必须同步部署到生产**（历史上曾只发布小程序端，导致生产停在 12-19 旧代码、`/api/pk/view` 404）：部署后验证 `/api/health` 与 `/api/pk/view`（带真实令牌应返回 200 与 `joined`），并优先在非生产账号上联调；**严禁对生产账号执行退榜（`POST /api/pk/leave`）、关闭云同步或注销等清理调用**。
 
+**生产备份**：`laleme-backup.timer` 每天 03:30 备份 `/opt/laleme-server` 全量代码与 MySQL 全库到独立目录 `/var/backups/laleme/YYYY-MM-DD/`（`code.tar.gz` / `db.sql.gz` / `SHA256SUMS`，root 700，保留 30 天），成功后经 `/etc/laleme-alert.env` 的 `WEBHOOK_URL` 推送 WorkBuddy/企业微信消息；脚本与 systemd 单元在 `laleme-server/deploy/backup.sh`、`laleme-backup.{service,timer}`，手动触发 `systemctl start laleme-backup.service`。旧的 `/etc/cron.daily/laleme-backup`（`/root/backup-*.sql.gz`，14 天，无推送）已停用。
+
 注意事项：类目建议选「工具」而非「医疗」（后者可能要资质）；2023 年 9 月后新小程序需先完成备案才能发布。
 
 ---

@@ -158,19 +158,28 @@ env STATE_FILE=/tmp/t.state ALERT_LOG=/tmp/t.log HEALTH_DRY_RUN=1 \
 | 重启 | `systemctl restart laleme-server` |
 | 看日志 | `tail -f /var/log/laleme-server.log` |
 | 改配置 | 编辑 `/etc/laleme-server.env` 后重启 |
-| 备份数据库 | `mysqldump -u laleme -p laleme > /root/backup-$(date +%F).sql` |
+| 手动立即备份 | `systemctl start laleme-backup.service`（日志 `/var/log/laleme-backup.log`） |
+| 查看备份 | `ls -la /var/backups/laleme/`（最近 30 天） |
 | 续证书 | 无需手工：`acme.sh` 已装 cron（每天 4 次检查），到期前自动续；续期会先停 nginx 独占 443，签完自动拉起 |
 
-**建议加一条每日备份**：
+## 每日全量备份（`laleme-backup.timer`，每天 03:30 Asia/Shanghai）
+
+- 独立备份区：`/var/backups/laleme/YYYY-MM-DD/`（root 700，和 `/opt`、`/root` 分开），每天一份：
+  - `code.tar.gz`：`/opt/laleme-server` 全量代码（src / test / deploy / package 等，排除 `node_modules`）
+  - `db.sql.gz`：MySQL 全库一致性快照（`mysqldump --single-transaction --no-tablespaces --routines --triggers`，gzip）
+  - `SHA256SUMS`：上面两个文件的校验和
+- 保留最近 **30 天**（按日期目录清理，先校验成功再替换当天目录，失败不会破坏已有备份）。
+- 备份成功后通过 `/etc/laleme-alert.env` 的 `WEBHOOK_URL`（现有企业微信/WorkBuddy 机器人通道）推送一条成功消息；失败也会推送原因。推送失败只记日志，不影响备份。
+- 体检脚本检查该目录最新 `db.sql.gz` 是否超过 36 小时，并把缺代码包记为警告。
+- 旧的 `/etc/cron.daily/laleme-backup`（只备份数据库到 `/root`、保留 14 天、不推送）已停用，避免重复备份。
+
+安装/恢复定时器（新服务器）：
 
 ```bash
-cat > /etc/cron.daily/laleme-backup <<'EOF'
-#!/bin/sh
-source /etc/laleme-server.env
-mysqldump -h127.0.0.1 -u$DB_USER -p$DB_PASSWORD $DB_NAME | gzip > /root/backup-$(date +%F).sql.gz
-find /root -name 'backup-*.sql.gz' -mtime +14 -delete
-EOF
-chmod +x /etc/cron.daily/laleme-backup
+install -m 755 /opt/laleme-server/deploy/backup.sh /usr/local/bin/laleme-backup.sh
+cp /opt/laleme-server/deploy/laleme-backup.service /opt/laleme-server/deploy/laleme-backup.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now laleme-backup.timer
+systemctl list-timers laleme-backup.timer
 ```
 
 ---

@@ -22,6 +22,7 @@ WEBHOOK_URL="${WEBHOOK_URL:-}"
 
 # 可调项（也用于自测：改指向一个关闭的端口即可造出 error 状态，不必真停服务）
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3000/api/health}"
+BACKUP_ROOT="${BACKUP_ROOT:-/var/backups/laleme}"
 HEALTH_REPEAT_SECONDS="${HEALTH_REPEAT_SECONDS:-3600}"   # 持续故障的重提醒间隔
 HEALTH_DRY_RUN="${HEALTH_DRY_RUN:-0}"                    # 1 = 只写日志，不推群
 
@@ -98,12 +99,13 @@ if [[ -f "$APP_LOG" ]]; then
 fi
 
 # ---------- 6. 备份 ----------
-latest=$(ls -t /root/backup-*.sql.gz 2>/dev/null | head -1)
+latest=$(ls -t "$BACKUP_ROOT"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/db.sql.gz 2>/dev/null | head -1)
 if [[ -z "$latest" ]]; then
   add_warn "尚无数据库备份"
 else
   age_h=$(( ( $(date +%s) - $(stat -c %Y "$latest") ) / 3600 ))
   [[ "$age_h" -gt 36 ]] && add_problem "最近备份已是 ${age_h} 小时前"
+  [[ ! -f "$(dirname "$latest")/code.tar.gz" ]] && add_warn "最近备份缺少代码包"
 fi
 
 # ---------- 汇总 ----------

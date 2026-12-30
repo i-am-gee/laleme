@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily laleme backup at 03:30 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=30
+Unit=laleme-backup.service
+
+[Install]
+WantedBy=timers.target

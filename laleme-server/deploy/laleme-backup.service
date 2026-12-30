@@ -1,0 +1,11 @@
+[Unit]
+Description=laleme daily full backup (code + database)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/laleme-backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+TimeoutStartSec=600
