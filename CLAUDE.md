@@ -332,6 +332,8 @@ wechatide -c ide auto_preview --project $P
 
 **正式发布只能在 [mp.weixin.qq.com](https://mp.weixin.qq.com) 后台操作**：管理 → 版本管理 → 开发版本 → 提交审核 → 审核通过后点发布。命令行工具没有提审能力。
 
+**服务端改动必须同步部署到生产**（历史上曾只发布小程序端，导致生产停在 12-19 旧代码、`/api/pk/view` 404）：部署后验证 `/api/health` 与 `/api/pk/view`（带真实令牌应返回 200 与 `joined`），并优先在非生产账号上联调；**严禁对生产账号执行退榜（`POST /api/pk/leave`）、关闭云同步或注销等清理调用**。
+
 注意事项：类目建议选「工具」而非「医疗」（后者可能要资质）；2023 年 9 月后新小程序需先完成备案才能发布。
 
 ---
@@ -428,7 +430,8 @@ wechatide -c ide auto_preview --project $P
   - 第一轮后：MySQL 命名锁提交顺序、资格/成员同快照、401 清会话、旧回包代次、收件箱 ACK 串行、同步标记绑定轮次、读路径降级统一。
   - 第二轮后：MySQL 命名锁连接销毁与锁名按库隔离、索引并发迁移 `ensureIndex`（不含补列）、401 全路径清榜与失败页重试（删除旧榜恢复分支）、`_invalidateStateReads` 作废写前静默榜读、`refreshBoardQuiet` 返回 Promise 且归属释放 busy、收件箱关闭后 ACK 页面级对账、`pendingWrite` 计数 + `_syncNotifySeq` 成功才清待刷新、新旧协议严格校验与同次降级、测试显式 UTC+8、基准加入 17e5604 基线（7+11=18 SQL / 37,001B）。
   - 第三轮后：`GET_LOCK` 仅明确 0 才算 busy（NULL/缺行/异常销毁连接）、`ensureColumn` 处理多实例补列 1060 竞争、`cloud.js` 自动重登失败保留 `authFail/httpStatus=401` 语义、`invalidateBoard`/回前台同时关闭昵称弹层并清 `_afterProfile`、旧 `/board` 无 serverTime 的未加入先由旧 state 复核资格、迟到 404 不再 `degradeCheers`、`onShow` 重置时间门且首屏被时间门拒绝时进入失败重试、ACK 成功/畸形/失败统一 `_reconcileInboxAfterAck()`（作废在途收件箱读并重取当前抽屉）、同步补拉失败按 3s→60s 退避独立重试（仅榜单兼容模式也可补）、校验补榜单/签成员集合一致 + 唯一本人行 + myRank 一致 + `cheers.members` 非空含本人。
-  - **审查状态**：三轮审查均未给出「通过」。剩余未验证/阻塞：MySQL 实库双连接抢位与锁/提交/回滚/解锁故障注入、MySQL 索引/分桶实际执行计划；整改后模拟器回归（开发者工具 `automation` 客户端始终 `toolCall:auth pending`，需用户点击授权）；真机网络 p95/弱网/长轮询退避。`1.25.5` 发布时已随版本提交并上传体验版（新接口未部署到生产前，客户端按 404 自动降级旧接口）。
+  - **审查状态**：三轮审查均未给出「通过」。剩余未验证/阻塞：MySQL 实库双连接抢位与锁/提交/回滚/解锁故障注入、MySQL 索引/分桶实际执行计划；整改后模拟器回归（开发者工具 `automation` 客户端始终 `toolCall:auth pending`，需用户点击授权）；真机网络 p95/弱网/长轮询退避。`1.25.5` 发布时已随版本提交并上传体验版；**服务端已于 2026-12-30 同步部署到生产**（`/api/pk/view`、`/api/pk/cheers/status` 均返回 200，`records(openid,deleted,ts)` 与 `pk_cheers(receiver_openid,created_at)` 索引已迁移），此前生产停在 12-19 旧代码、新客户端走 404 自动降级。
+  - **2026-12-30 生产 PK 榜单为空事故与恢复**：12-30 00:10:46 一条来自开发者工具的 `POST /api/pk/leave`（真实账号）将主账号 `pk_members.active` 由 1 置 0，并在同一事务删除其 29 条 `pk_cheers` 与 `pk_cheer_cursors(acked_seq=14)`；未加入账号请求 `/api/pk/board` 返回 `list:[]`（180B），真机页面表现为空榜。恢复：`/root/backup-before-pk-restore-20261230.sql.gz` 全库备份后，按 `binlog.000049` 精确回放 29 条好运签与游标、将成员恢复为 `active=1`；结果 12 名活跃成员、`pk_cheers` 60 条；生产 HTTPS `GET /api/pk/view` 验证 `joined:true,count:12,list:12,myRank:1`、`cheers.members=12`。教训：联调/测试不得命中生产账号的清理路径。
 - 未做（P2，按实测决定）：服务端共享榜单快照、条件请求/304、boardVersion、delta。
 
 ## 羊年顺顺年报（2026，v1.26.0）

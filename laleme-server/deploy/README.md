@@ -175,6 +175,22 @@ chmod +x /etc/cron.daily/laleme-backup
 
 ---
 
+## 五、更新服务端代码（必做，别只发小程序端）
+
+小程序端发新版后，如果 `laleme-server/src` 也有改动，必须同步更新生产，否则新接口会 404（2026-12-30 曾因生产停在 12-19 旧代码导致 `/api/pk/view` 404 降级、PK 榜排查绕路）。
+
+```bash
+# 本机：备份线上源码后覆盖 src 与 package.json，再重启
+ssh -i ~/.ssh/<DEPLOY_KEY> root@<SERVER_IP> 'mkdir -p /root/laleme-backup-$(date +%Y%m%d-%H%M%S) && cp -a /opt/laleme-server/src /opt/laleme-server/package.json /root/laleme-backup-$(date +%Y%m%d-%H%M%S)/'
+scp -i ~/.ssh/<DEPLOY_KEY> laleme-server/src/*.js laleme-server/package.json root@<SERVER_IP>:/tmp/ 
+ssh -i ~/.ssh/<DEPLOY_KEY> root@<SERVER_IP> 'cp /tmp/*.js /opt/laleme-server/src/ && cp /tmp/package.json /opt/laleme-server/ && chown -R www-data:www-data /opt/laleme-server/src /opt/laleme-server/package.json && systemctl restart laleme-server && sleep 2 && systemctl is-active laleme-server && curl -sS http://127.0.0.1:3000/api/health'
+
+# 验证新接口不是 404（用真实令牌，避免对生产账号做任何写操作）
+curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <TOKEN>" https://api.laleme.ariel.today/api/pk/view
+```
+
+> 注意：测试/联调不要用生产账号调用 `/api/pk/leave`、自动推进清理任务或 `/api/account`；这些会真实修改生产数据。
+
 ## 六、已知限制
 
 - 服务端是单机部署，没有做高可用；挂了会影响同步，但**不影响本地记录**（本地优先）
