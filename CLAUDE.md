@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.3**（PK 榜加入时拉起微信昵称授权；云备份默认开启、已参与过 PK 的用户默认启用云同步） |
-| 包体 | 上传 1422309B ≈ 1.36MB（体验版 1.28.3；预览 1421847B） |
+| 当前版本 | **1.28.4**（PK 榜加入前弹出授权确认弹窗 + 微信昵称填写；云备份默认开启、已参与过 PK 的用户默认启用云同步） |
+| 包体 | 上传 1422831B ≈ 1.36MB（体验版 1.28.4；预览 1422369B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -347,7 +347,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
-- [ ] 后台提审 1.28.3（体验版已上传 1422309B、真机预览已推 1421847B；真机需验证：点「加入 PK 榜」自动弹出键盘且上方展示微信昵称建议，点选后「授权并加入 PK 榜」可入榜、昵称正确）
+- [ ] 后台提审 1.28.4（体验版已上传 1422831B、真机预览已推 1422369B；真机需验证：点「加入 PK 榜」先弹微信原生授权确认弹窗「申请使用你的微信昵称」→ 允许 → 底部弹层自动聚焦、键盘上方出现微信昵称候选条 → 点选 → 「授权并加入 PK 榜」入榜且昵称正确；若自动聚焦未弹键盘，点「授权并加入 PK 榜」应再次拉起键盘并提示「请在键盘上方点选微信昵称」）
 - [ ] 后台提审 1.28.2（体验版已上传 1420963B、真机预览已推 1420501B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
 - [x] 1.28.0 分享页三风格海报改版完成，Codex 四轮复核「通过」，体验版已上传（见版本历史 1.28.0）；体验版阶段需真机验证：长按微信图片菜单（好友/群聊/保存后发朋友圈）、接收侧扫码落到普通首页、Android 字体回退与离屏 canvas、系统大字体与 VoiceOver
 - [x] 1.27.0 Codex 审查整改已获 Codex 最终复核「通过」（commit 195ffb2），证据见 `docs/audit-1.27/README.md`；体验版阶段需补验：首次真实隐私授权、真机相册落盘、真实云端清理、短屏大字号/读屏/三页分享 Canvas、iOS/Android 海报字体与 9999 次
@@ -367,6 +367,7 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
+| 1.28.4 | 加入 PK 榜先弹微信原生授权确认弹窗：`onJoin()` 在无可用昵称时先 `wx.showModal({title:'申请使用你的微信昵称', confirmText:'允许', cancelText:'暂不加入'})`，说明用途（仅展示昵称/段位/打卡天数）后进入微信昵称填写弹层；已有可用昵称仍直接进弹层确认。弹层说明写明「微信已不再提供昵称授权弹窗，只能由你点选确认」；空昵称点「授权并加入 PK 榜」改为先复位再置 `sheetFocus` 重新拉起键盘并提示「请在键盘上方点选微信昵称」。平台限制：`wx.getUserProfile` 已无授权弹窗，微信无任何 API 可再次拉起「获取昵称头像」官方授权弹窗，因此用原生 showModal 确认 + 官方昵称填写替代，不仿冒官方授权界面 |
 | 1.28.3 | PK 榜加入改为微信昵称授权：`pages/friends` 昵称弹层改用微信官方头像昵称填写能力 `<input type="nickname">`（不再让用户手打昵称），首次无可用昵称时自动聚焦并拉起键盘上方的微信昵称建议，点选一键填入；弹层改为 `<form bindsubmit>` + `<button form-type="submit">` 收集昵称（规避昵称安全检测异步清空），失焦兜底读值并复位 focus；文案改为「授权并加入 PK 榜」，隐私条款同步为「通过微信昵称选择并确认加入 PK 榜时保存」；`wx.getUserProfile` 已回收真实昵称，不采用 |
 | 1.28.2 | 云备份默认开启、已参与过 PK 的用户默认启用云同步：`utils/cloud.js` DEFAULTS 改 `enabled:true, choice:'on'`；`normalizeChoice(raw, pkJoined)` 中明确关闭（`choice:'off'` 或旧版 `enabled:false` 无 choice）优先保留关闭，`laleme_pk_joined===1` 且非明确关闭强制 `'on'`，旧默认 `enabled:true`/旧同步历史/1.27–1.28 `choice:''` → `'on'`，`choice:'enabling'` 中断有历史 → `'suspended'`、无历史 → `'off'`；`readConfig()` 读取 `laleme_pk_joined`；默认开启后 app 后台 `ensureToken→syncNow` 自动登录同步（隐私指引同意前仍不上传），本机清空/关闭仍写 `choice:'off'` 且不被旧 PK 标记拉回。隐私与页面文案同步：`constants.js` 隐私指引（云备份默认开启/已参与 PK 默认保持开启，更新日期 2026-12-31）、`privacy-popup.js` 摘要、`me.wxml` 关于文案、`me.js` 云同步提示、`data.wxml` 导入提示、`friends.wxml` 关闭态文案、`README.md`。测试 `tests/audit-fixes.test.js` R01 重写（默认开启/PK 默认启用/明确关闭优先/enabling 中断/空库 syncNow 返回 not_logged_in），三时区 31 项 + 其余全过 |
 | 1.28.1 | 修复体验版 PK 榜提示开启云同步：`pages/friends/friends` 云同步关闭卡片新增主按钮「开启云同步并查看 PK 榜 / 继续使用云同步并查看 PK 榜」——复用与「我的」相同的确认弹窗与 `sync.enable({})` 流程（默认关闭，必须明确确认；开启只代表允许上传/恢复，不自动加入 PK 榜），成功后 `onShow()` 重载榜单；`onShow` 增加 `cloudSuspended`（旧版 enabled:true 无 choice 的账号 normalizeChoice→suspended），卡片标题/说明/按钮改为「继续使用云同步…」并说明已暂停自动同步、确认后合并本机与云端备份；保留「也可以到「我的」开启云同步」次级入口。模拟器验证：临时切 cloudOff 渲染出卡片与按钮，取消弹窗文案正确，云同步恢复后原配置未改 |
@@ -424,12 +425,13 @@ wechatide -c ide auto_preview --project $P
 - 启动动画：`components/launch-intro` 替代旧「好运签（PK）」开屏（`components/sign-intro` 已删除），挂载于首页/段位/PK 榜/我的四个 tab 页。每天第一次打开小程序（冷启动或从后台回到前台）由 `app.onShow` 置 `globalData.launchIntroPending=true`，当前 tab 延迟 450ms 由 `maybeShow()` 消费后置 false 并展示；同一次打开内切换 tab、返回子页不重复；是否当天首次通过 storage `laleme_launch_intro_day`（YYYY-MM-DD 本地日期）比对，**当日标记只在用户关闭开屏时写入**（`close`/`goPk`/`onPrimary` → `_markShown()`），同一天再次打开只清 pending 不再弹出，跨过零点后的第一次打开重新展示；不依赖羊年主题窗口。隐私未同意时不消费 pending、不写标记，首页同意后经 `#launchIntro` 补播。文案：标题「羊年顺顺」/ `LALEME · YEAR OF THE GOAT` /「羊年到，福气到。愿你羊眉吐气，三羊开泰，羊羊得意，喜气羊羊，多晒羊光，羊年吉祥如意。」（六句与好运签新签面逐字一致）/ 主按钮「顺势记一笔」/ 次按钮「先沾沾喜气」。好运签六签：FLOW 羊眉吐气·顺气上上签 / SMOOTH 三羊开泰·开泰上上签 / BREEZE 羊羊得意·得意上上签 / WATER 多晒羊光·暖羊上上签 / REST 喜气羊羊·喜乐上上签 / RELIEF 羊年吉祥如意·吉祥上上签。主按钮「顺势记一笔」在首页直接 `openRecordSheet()`，其他 tab 写 `app.globalData.openTimer=true` 后切首页（首页 onShow 会先隐藏 tabBar 再弹抽屉）；次按钮「先沾沾喜气」`goPk()` 关闭开屏并 `switchTab` 到 PK 榜（已在 PK 榜则只关闭）。隐私未同意时不展示，首页同意后通过 `#launchIntro` 补播。
 - 首页装饰以 `.hero-stage`（宽 686rpx × 高 300rpx；羊年下 `.chips` margin-top 归零以保持原高度预算）为定位基准；粒子下落距离按 `windowHeight × 750 / windowWidth × 0.68` 计算，约走完七成屏高后淡出。
 
-## PK 榜加入：微信昵称授权（v1.28.3）
+## PK 榜加入：微信昵称授权（v1.28.3 / v1.28.4）
 
 - 平台限制：`wx.getUserProfile` / `wx.getUserInfo` 已回收真实昵称头像（真机返回匿名「微信用户」+ 灰头像），唯一合规方式为微信「头像昵称填写能力」：`<input type="nickname">` 聚焦后键盘上方展示微信昵称，用户点选即填入（基础库 ≥ 2.21.2，项目要求 ≥ 2.30.0）。
 - 客户端实现：`friends.wxml` 的昵称弹层（`sheetOpen`）改为 `<form bindsubmit="onSheetSubmit">`，输入框 `type="nickname"`、`maxlength="20"`、`placeholder="点击获取微信昵称"`，按钮 `<button class="sheet-btn" form-type="submit">`（待加入时文案「授权并加入 PK 榜」）；`openNickSheet()` 在无可用昵称（空 / 「我」/「拉友」开头）时延迟 260ms 置 `sheetFocus=true` 自动聚焦拉起微信昵称建议；`onSheetNick`（input）与 `onSheetNickBlur`（失焦）同步 `sheetNick/sheetReady`，失焦复位 `sheetFocus` 防重复弹键盘；`onSheetSubmit(e)` 优先取 `e.detail.value.nick`，空昵称提示「点击输入框，选择微信昵称」，`拉友` 开头拒绝。
 - 头像仍不采集（榜单用段位图标）；`sheetAvatar` 旧字段已移除。隐私文案（`utils/constants.js` 1.2）改为「昵称仅在你通过微信昵称选择并确认加入 PK 榜时保存」。
-- 验证：模拟器（云同步临时关闭）打开昵称弹层，标题「加入 PK 榜」、说明、`微信昵称 / 点击获取微信昵称` 输入行、「授权并加入 PK 榜」按钮、以后再说齐全，页面无报错；**微信昵称建议条与自动弹键盘只能在真机验证**（开发者工具为 web 模拟输入框）。已上传 1.28.3 体验版 1422309B、真机预览 1421847B，待真机确认后后台提审。
+- v1.28.4 授权确认弹窗：`onJoin()` 无可用昵称时先 `wx.showModal`（标题「申请使用你的微信昵称」，正文说明用于 PK 榜展示昵称/段位/打卡天数、记录明细不展示，允许后请在键盘上方点选微信昵称），允许后走 `openNickSheet`；弹层说明注明微信已无昵称授权弹窗；空昵称提交时切换 `sheetFocus` 重新拉起键盘并 toast 引导。
+- 验证：模拟器（云同步临时关闭）打开昵称弹层，标题「加入 PK 榜」、说明、`微信昵称 / 点击获取微信昵称` 输入行、「授权并加入 PK 榜」按钮、以后再说齐全，页面无报错；**微信昵称建议条与自动弹键盘只能在真机验证**（开发者工具为 web 模拟输入框）。已上传 1.28.3 体验版 1422309B、真机预览 1421847B；v1.28.4 已上传体验版 1422831B、真机预览 1422369B，待真机确认后后台提审。
 
 ## PK 榜性能优化（v1.25.4）
 

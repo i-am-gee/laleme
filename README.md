@@ -3,7 +3,7 @@
 > 一款极度克制的肠道健康记录小程序。
 > 记录先保存在本机，云备份默认开启（用于换机/清缓存恢复，可在「我的」随时关闭）；不上 PK 榜，就没有人看得到你的数据。
 
-[![Version](https://img.shields.io/badge/version-1.28.3-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
+[![Version](https://img.shields.io/badge/version-1.28.4-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
 
 > **接手开发请先读 [CLAUDE.md](./CLAUDE.md)** —— 项目结构、数据层、设计令牌、踩坑清单与发布流程都在那里，读完即可上手。
 
@@ -43,7 +43,7 @@
 - **分享海报**：canvas 生成 5:4 专属海报，单张九宫格造型——品牌、本月打卡、连续记录、成就徽章、本月日历、利益点与小程序码各占一格，有趣好认、扫码即用；首页/统计/我的三处发出内容完全一致（纯分享机制，不读取任何好友数据）；缓存键覆盖逐格日历与年月，快照未就绪时使用固定通用图，不会把旧日历配给新分享
 - **数据可携带**：CSV 导出成文件 / 复制到剪贴板，备份里连分享进度和称号一起带走；**导入前先列出差异（新增、重复、格式无效、写入失败分列，进度变化），确认后才真正写入**；按全部可恢复字段去重，严格校验日期与时长
 - **云同步**：云备份默认开启（已参与 PK 榜的用户默认启用），只有明确关闭才停止上传——写本地立即反馈，网络失败不影响记录；`(openid, clientId)` 幂等、`updatedAt` 大者胜、删除留墓碑，换手机或清缓存后恢复；区分已开启/已关闭/关闭待确认/开启中断待确认（enabling 有历史→suspended）；明确关闭（choice:off 或旧版 enabled:false）优先于 PK 默认启用；可随时关闭并删除云端数据；本机「清空全部数据」会同步关闭云同步且不会让旧云备份自动复活，再次明确开启才会合并恢复
-- **PK 榜**：主动加入时拉起微信昵称填写授权，点一下键盘上方的微信昵称即可填入（无需手动输入）；加入后榜上所有人互相可见昵称、今日是否记录、连续天数、段位、近七天记录天数与平均时长；上限 100 人；退出立即从榜单消失
+- **PK 榜**：加入前弹出授权确认弹窗，允许后拉起微信昵称填写，点一下键盘上方的微信昵称即可填入（无需手动输入）；加入后榜上所有人互相可见昵称、今日是否记录、连续天数、段位、近七天记录天数与平均时长；上限 100 人；退出立即从榜单消失
 - **订阅提醒**：每日打卡提醒与「榜上有人打卡」提醒，走微信一次性订阅——点一次授权换一条额度，额度不足就不打扰
 - **触感反馈**：全站按钮（含底部导航）均有震动，主操作走设备上限强度，只在手指按下瞬间触发
 - **隐私授权**：符合微信平台规范的隐私告知与同意流程；在触发隐私接口的当前页面就地弹窗应答，拒绝即结束本次操作，绝不静默收集

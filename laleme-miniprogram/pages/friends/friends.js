@@ -939,13 +939,33 @@ Page({
 
     /* ================= 加入 / 昵称 / 提醒 / 退出 ================= */
 
-    // 加入 PK 榜：先拉起微信「昵称填写」授权（input type="nickname" + 自动聚焦，
-    // 键盘上方直接展示微信昵称，一点即填），而不是让用户自己手打昵称。
+    // 加入 PK 榜：先弹出微信原生授权确认弹窗（wx.showModal，申请使用微信昵称），
+    // 用户点「允许」后用微信「昵称填写」能力拉起键盘上方的微信昵称候选条，点选即填入。
+    // 说明：微信已下线「获取昵称/头像」的原生授权弹窗（getUserProfile 不再弹窗），
+    // 这里用系统弹窗确认用途 + 官方昵称填写能力，是当前平台下最接近授权的合规做法。
     onJoin() {
         const that = this;
         haptics.tap();
-        this.openNickSheet(null, function () {
-            that.doJoin();
+        if (profileReady(this.data.me)) {
+            this.openNickSheet(null, function () {
+                that.doJoin();
+            });
+            return;
+        }
+        wx.showModal({
+            title: '申请使用你的微信昵称',
+            content: '用于在 PK 榜展示你的昵称、段位图标与打卡天数，记录明细不会展示。允许后请在键盘上方点选微信昵称。',
+            confirmText: '允许',
+            cancelText: '暂不加入',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                haptics.tap();
+                that.openNickSheet(null, function () {
+                    that.doJoin();
+                });
+            },
         });
     },
 
@@ -1175,7 +1195,11 @@ Page({
         const fromForm = e && e.detail && e.detail.value ? String(e.detail.value.nick || '') : '';
         const nick = String(fromForm || this.data.sheetNick || '').trim();
         if (!nick) {
-            wx.showToast({ title: '点击输入框，选择微信昵称', icon: 'none' });
+            // 还没取到昵称：主动再拉起一次微信昵称键盘（先复位 focus 再置 true，真机才会重新聚焦）
+            this.setData({ sheetFocus: false }, function () {
+                that.setData({ sheetFocus: true });
+            });
+            wx.showToast({ title: '请在键盘上方点选微信昵称', icon: 'none' });
             return;
         }
         if (nick.indexOf('拉友') === 0) {

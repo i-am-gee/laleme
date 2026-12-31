@@ -199,7 +199,7 @@
 <view class="sheet-mask" wx:if="{{sheetOpen}}" bindtap="onSheetCancel">
     <view class="sheet" catchtap="noop" style="transform: translateY(-{{kbHeight}}px);">
         <view class="sheet-title">{{sheetPending ? '加入 PK 榜' : '修改昵称'}}</view>
-        <view class="sheet-desc">{{sheetPending ? '用微信昵称授权加入，榜友只能看到你的昵称、段位图标和打卡天数，记录明细不会展示。' : '点击输入框可重新选择微信昵称；榜上只显示昵称和段位图标，记录明细不会展示。'}}</view>
+        <view class="sheet-desc">{{sheetPending ? '请在键盘上方点选你的微信昵称（微信已不再提供昵称授权弹窗，只能由你点选确认）。榜友只能看到昵称、段位图标和打卡天数，记录明细不会展示。' : '点击输入框可重新选择微信昵称；榜上只显示昵称和段位图标，记录明细不会展示。'}}</view>
 
         <form bindsubmit="onSheetSubmit">
             <view class="sheet-row">
