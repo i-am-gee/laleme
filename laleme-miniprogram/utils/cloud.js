@@ -5,10 +5,10 @@
 const CFG_KEY = 'laleme_cloud';
 
 const DEFAULTS = {
-    // 默认本机模式：新用户只有明确在「我的」里确认开启后才会登录与同步。
-    // choice 是用户选择的唯一真源：'' 未选择 / 'on' 已开启 / 'off' 已关闭 / 'suspended' 旧版有同步历史待确认。
-    enabled: false,
-    choice: '',
+    // 云备份默认开启：新用户与旧默认账号默认登录并同步；只有用户明确关闭才停止上传（记录仍先存本机）。
+    // choice 是用户选择的唯一真源：'on' 已开启 / 'off' 已关闭 / 'suspended' 开启中断且有历史待确认 / 'enabling' 开启中。
+    enabled: true,
+    choice: 'on',
     mode: 'http',           // http（自建服务器）| container（微信云托管）
     env: '',                // 云托管环境 ID
     service: 'laleme-server',
@@ -26,35 +26,40 @@ const DEFAULTS = {
 const LEGACY_HOSTS = ['http://<SERVER_IP>', 'http://127.0.0.1:3100'];
 
 // 从存储原始对象推导出生效选择（纯函数，便于测试）：
-//   新格式带 choice → 直接采信 choice（enabled 由 choice 决定，防旧字段残留造成静默同步）
-//   旧格式无 choice：明确关过（enabled === false）→ 'off'；
-//                    有同步历史（token / lastSync）但无法确认主动开启 → 'suspended'（暂停自动同步，保留恢复入口）；
-//                    其余（新用户 / 从未同步过的旧默认）→ ''（未选择，本机模式）
-function normalizeChoice(raw) {
+//   明确关闭（choice:'off'，或旧格式 enabled:false 且无 choice）始终尊重，不被 PK 默认启用覆盖（本机清空/用户关闭不会被旧 PK 标记拉回开启）。
+//   已参与过 PK（pkJoined 为真）→ 默认 'on'：参与 PK 依赖云同步，即使无配置、旧同步历史或待确认也默认启用。
+//   新格式 choice：'on' / 'suspended' 直接采信；'enabling'（上次开启中断）有同步历史 → 'suspended' 待确认，无历史 → 'off'。
+//   其余（全新空库 / 旧默认 enabled:true / 旧同步历史 / 1.27–1.28 的未选择 ''）→ 'on'（云备份默认开启）。
+function normalizeChoice(raw, pkJoined) {
     const r = raw && typeof raw === 'object' ? raw : {};
-    if (r.choice === 'on' || r.choice === 'off' || r.choice === 'suspended') {
-        return r.choice;
-    }
-    // 上次开启流程被中断（未完成确认）：按是否有同步历史回到待确认或未选择，绝不自动当作已开启
-    if (r.choice === 'enabling') {
-        return (r.token || (Number(r.lastSync) || 0) > 0) ? 'suspended' : '';
-    }
-    if (r.choice === '') {
-        return '';
-    }
-    if (r.enabled === false) {
+    if (r.choice === 'off') {
         return 'off';
     }
-    if (r.token || (Number(r.lastSync) || 0) > 0) {
-        return 'suspended';
+    if (!r.choice && r.enabled === false) {
+        return 'off';
     }
-    return '';
+    if (pkJoined) {
+        return 'on';
+    }
+    if (r.choice === 'on' || r.choice === 'suspended') {
+        return r.choice;
+    }
+    if (r.choice === 'enabling') {
+        return (r.token || (Number(r.lastSync) || 0) > 0) ? 'suspended' : 'off';
+    }
+    return 'on';
 }
 
 function readConfig() {
     const raw = wx.getStorageSync(CFG_KEY);
+    let pkJoined = false;
+    try {
+        pkJoined = Number(wx.getStorageSync('laleme_pk_joined')) === 1;
+    } catch (e) {
+        pkJoined = false;
+    }
     const cfg = Object.assign({}, DEFAULTS, raw && typeof raw === 'object' ? raw : {});
-    cfg.choice = normalizeChoice(raw);
+    cfg.choice = normalizeChoice(raw, pkJoined);
     cfg.enabled = cfg.choice === 'on';
     if (cfg.baseUrl && LEGACY_HOSTS.some(function (h) { return cfg.baseUrl.indexOf(h) === 0; })) {
         cfg.baseUrl = DEFAULTS.baseUrl;
@@ -74,13 +79,13 @@ function writeConfig(patch) {
     return next;
 }
 
-// 统一资格判断：所有自动同步、静默登录、PK 依赖都以「用户明确开启」为前提
+// 统一资格判断：所有自动同步、静默登录、PK 依赖都以当前生效选择为「开启」（默认开启，明确关闭后为关闭）为前提
 function isSyncOn(cfg) {
     const c = cfg || readConfig();
     return !!(c && c.enabled === true && c.choice === 'on');
 }
 
-// 开启流程中的内存态（尚未完成登录/首轮同步前不对外显示为已开启；崩溃后由 normalizeChoice 兜底为待确认/未选择）
+// 开启流程中的内存态（尚未完成登录/首轮同步前不对外显示为已开启；崩溃后由 normalizeChoice 兜底为待确认或关闭）
 let enablingNow = false;
 
 function setEnabling(v) {
@@ -92,7 +97,7 @@ function isEnabling() {
 }
 
 // 云同步当前状态（供「我的」「数据」「PK 榜」等页面统一展示）
-//   'enabling' 开启中 | 'on' 已开启 | 'off' 已关闭 | 'closing' 关闭待确认（有持久清理任务） | 'suspended' 旧版有历史待用户确认 | 'unset' 未选择
+//   'enabling' 开启中 | 'on' 已开启（默认状态） | 'off' 已关闭 | 'closing' 关闭待确认（有持久清理任务） | 'suspended' 开启中断且有历史待用户确认
 function syncState() {
     const cfg = readConfig();
     let pending = false;

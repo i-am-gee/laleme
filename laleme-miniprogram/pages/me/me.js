@@ -85,7 +85,7 @@ Page(Object.assign({
         if (sut.state === 'enabling') {
             cloudHint = '正在开启云同步…';
         } else if (sut.state === 'on') {
-            cloudHint = last ? '最近同步 ' + last : '等待首次同步';
+            cloudHint = last ? '最近同步 ' + last : '云备份已开启，等待首次同步';
         } else if (sut.state === 'suspended') {
             cloudHint = '此前已开启过云同步，点开关确认是否继续';
         } else if (sut.state === 'closing') {
@@ -93,7 +93,7 @@ Page(Object.assign({
         } else if (sut.state === 'off') {
             cloudHint = '已关闭，记录只保存在本机';
         } else {
-            cloudHint = '开启后换手机、清缓存都能找回';
+            cloudHint = '云备份已开启，换手机、清缓存都能找回';
         }
         let kind = '';
         try {

@@ -120,7 +120,7 @@ App({
         }
         const cloud = require('./utils/cloud.js');
         const cfg = cloud.readConfig();
-        // 只有用户在「我的」里明确开启云同步（choice === 'on'）才自动同步；默认本机模式
+        // 云备份默认开启（choice === 'on'，已参与 PK 用户默认启用）；用户明确关闭（choice === 'off'）后不自动同步
         if (!cloud.isSyncOn(cfg)) {
             return;
         }

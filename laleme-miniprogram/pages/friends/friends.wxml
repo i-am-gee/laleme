@@ -22,7 +22,7 @@
     <block wx:elif="{{cloudOff}}">
         <view class="card card-pad join-card">
             <view class="join-t">{{cloudSuspended ? '继续使用云同步后可查看并加入 PK 榜' : '开启云同步后可查看并加入 PK 榜'}}</view>
-            <view class="join-d">{{cloudSuspended ? '检测到此前开启过云同步，出于隐私保护已暂停自动同步。确认后会合并本机与云端备份，并可查看 PK 榜；是否加入 PK 榜由你决定。' : '云同步默认关闭，开启前不会上传任何数据。开启后可与榜友比一比，还能互递好运签；是否加入 PK 榜由你决定。'}}</view>
+            <view class="join-d">{{cloudSuspended ? '检测到此前开启过云同步，出于隐私保护已暂停自动同步。确认后会合并本机与云端备份，并可查看 PK 榜；是否加入 PK 榜由你决定。' : '你已关闭云同步，关闭期间不会上传任何数据。重新开启后可与榜友比一比，还能互递好运签；是否加入 PK 榜由你决定。'}}</view>
             <view class="join-btn" bindtap="onEnableCloud" hover-class="primary-hover" aria-role="button" aria-label="{{cloudSuspended ? '继续使用云同步并查看 PK 榜' : '开启云同步并查看 PK 榜'}}">{{cloudSuspended ? '继续使用云同步并查看 PK 榜' : '开启云同步并查看 PK 榜'}}</view>
             <view class="join-sub" bindtap="goMe" hover-class="join-sub-hover" aria-role="button" aria-label="去我的页面开启云同步">也可以到「我的」开启云同步</view>
         </view>

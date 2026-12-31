@@ -85,7 +85,7 @@ const def = {
         this.refreshCloud();
     },
 
-    // 云同步状态（默认本机模式；未选择/待确认/已开启/已关闭/关闭待确认）
+    // 云同步状态（默认开启；待确认/已开启/已关闭/关闭待确认）
     refreshCloud() {
         const sut = cloud.syncState();
         const squatUtil = require('../../utils/squat.js');

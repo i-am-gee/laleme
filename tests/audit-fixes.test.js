@@ -1,5 +1,5 @@
 // Codex 审查整改（R01–R13）纯逻辑验收：运行 node tests/audit-fixes.test.js
-// 覆盖：云同步默认本机/四态、sync 资格与清空作废在途、段位只读快照、CSV 严格解析与全签名去重、
+// 覆盖：云备份默认开启/已参与 PK 默认启用/状态机、sync 资格与清空作废在途、段位只读快照、CSV 严格解析与全签名去重、
 // 自然日范围、record-store 批量合并、分享缓存键与通用图回退、隐私授权调度。
 const assert = require('assert');
 const path = require('path');
@@ -98,47 +98,72 @@ function resetStore(obj) {
 const local = (y, m, d, hh = 0, mm = 0, ss = 0, ms = 0) => new Date(y, m - 1, d, hh, mm, ss, ms).getTime();
 
 async function main() {
-    console.log('== R01 云同步默认本机 & 状态 ==');
-    check('normalizeChoice：新库/旧默认无历史 → 未选择', () => {
-        assert.strictEqual(cloud.normalizeChoice(undefined), '');
-        assert.strictEqual(cloud.normalizeChoice({}), '');
-        assert.strictEqual(cloud.normalizeChoice({ enabled: true }), '');
-    });
-    check('normalizeChoice：旧版明确关闭 → off；有同步历史 → suspended；choice 优先', () => {
+    console.log('== R01 云备份默认开启 / 已参与 PK 默认启用 & 状态 ==');
+    check('normalizeChoice：新库 / 旧默认 / 旧同步历史 / 未选择 → 默认开启 on；旧版明确关闭 → off；choice 优先', () => {
+        assert.strictEqual(cloud.normalizeChoice(undefined), 'on');
+        assert.strictEqual(cloud.normalizeChoice({}), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ enabled: true }), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ choice: '' }), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ choice: '', enabled: true }), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ enabled: true, token: 't' }), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ enabled: true, lastSync: 123 }), 'on');
         assert.strictEqual(cloud.normalizeChoice({ enabled: false }), 'off');
-        assert.strictEqual(cloud.normalizeChoice({ enabled: true, token: 't' }), 'suspended');
-        assert.strictEqual(cloud.normalizeChoice({ enabled: true, lastSync: 123 }), 'suspended');
         assert.strictEqual(cloud.normalizeChoice({ choice: 'on', enabled: false }), 'on');
         assert.strictEqual(cloud.normalizeChoice({ choice: 'off', enabled: true }), 'off');
     });
-    check('normalizeChoice：开启中断的 enabling 按历史回退为 suspended 或未选择，绝不当作已开启', () => {
+    check('normalizeChoice：已参与过 PK 默认启用（缺配置/待确认/旧同步历史），但明确关闭仍尊重', () => {
+        assert.strictEqual(cloud.normalizeChoice(undefined, true), 'on');
+        assert.strictEqual(cloud.normalizeChoice({}, true), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ enabled: true, token: 't' }, true), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'suspended' }, true), 'on');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', token: 't' }, true), 'on');
+        // 明确关闭（用户关闭云同步 / 本机清空写入 choice:off）不被旧 PK 标记拉回开启
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'off', enabled: false }, true), 'off');
+        assert.strictEqual(cloud.normalizeChoice({ enabled: false }, true), 'off');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'off' }, 0), 'off');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'suspended' }, 0), 'suspended');
+    });
+    check('normalizeChoice：开启中断的 enabling 有历史 → suspended；无历史 → off（不自动开启）', () => {
         assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false, token: 't' }), 'suspended');
         assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false, lastSync: 1 }), 'suspended');
-        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false }), '');
+        assert.strictEqual(cloud.normalizeChoice({ choice: 'enabling', enabled: false }), 'off');
         resetStore({ laleme_cloud: { choice: 'enabling', enabled: false } });
         const cfg = cloud.readConfig();
-        assert.strictEqual(cfg.choice, '');
+        assert.strictEqual(cfg.choice, 'off');
         assert.strictEqual(cfg.enabled, false);
-        assert.strictEqual(cloud.syncState().state, 'unset');
+        assert.strictEqual(cloud.syncState().state, 'off');
     });
-    check('readConfig：空库默认本机、不同步；旧默认 enabled:true 不再视为开启', () => {
+    check('readConfig：空库默认开启并同步；旧默认 enabled:true 视为开启；旧版关闭保持关闭；已参与 PK 默认启用', () => {
         resetStore({});
         let cfg = cloud.readConfig();
-        assert.strictEqual(cfg.enabled, false);
-        assert.strictEqual(cloud.isSyncOn(cfg), false);
-        resetStore({ laleme_cloud: { enabled: true, mode: 'http' } });
-        cfg = cloud.readConfig();
-        assert.strictEqual(cfg.enabled, false);
-        assert.strictEqual(cfg.choice, '');
-        assert.strictEqual(cloud.isSyncOn(cfg), false);
-        resetStore({ laleme_cloud: { choice: 'on' } });
-        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'on');
         assert.strictEqual(cfg.enabled, true);
         assert.strictEqual(cloud.isSyncOn(cfg), true);
+        resetStore({ laleme_cloud: { enabled: true, mode: 'http' } });
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.enabled, true);
+        assert.strictEqual(cfg.choice, 'on');
+        resetStore({ laleme_cloud: { enabled: true, mode: 'http', token: 't', lastSync: 5 } });
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'on');
+        assert.strictEqual(cfg.enabled, true);
+        resetStore({ laleme_cloud: { enabled: false, mode: 'http' } });
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.enabled, false);
+        assert.strictEqual(cfg.choice, 'off');
+        resetStore({ laleme_pk_joined: 1 });
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'on');
+        assert.strictEqual(cloud.isSyncOn(cfg), true);
+        resetStore({ laleme_pk_joined: 1, laleme_cloud: { choice: 'off', enabled: false } });
+        cfg = cloud.readConfig();
+        assert.strictEqual(cfg.choice, 'off');
+        assert.strictEqual(cloud.isSyncOn(cfg), false);
     });
-    check('syncState：unset / on / off / closing / suspended / 退榜 pending 仍为 on', () => {
+    check('syncState：on（默认）/ off / closing / suspended / enabling / 退榜 pending 仍为 on', () => {
         resetStore({});
-        assert.strictEqual(cloud.syncState().state, 'unset');
+        assert.strictEqual(cloud.syncState().state, 'on');
+        assert.strictEqual(cloud.syncState().enabled, true);
         resetStore({ laleme_cloud: { choice: 'on', token: 't' } });
         assert.strictEqual(cloud.syncState().state, 'on');
         resetStore({ laleme_cloud: { choice: 'off' } });
@@ -150,7 +175,7 @@ async function main() {
         assert.strictEqual(cloud.syncState().state, 'closing');
         resetStore({ laleme_cloud: { choice: 'on', token: 't' }, laleme_squat_pending_task: { id: 'a', kind: 'leave', stage: 'server' } });
         assert.strictEqual(cloud.syncState().state, 'on');
-        resetStore({ laleme_cloud: { enabled: true, token: 't' } });
+        resetStore({ laleme_cloud: { choice: 'suspended', enabled: false } });
         assert.strictEqual(cloud.syncState().state, 'suspended');
         resetStore({});
         cloud.setEnabling(true);
@@ -158,18 +183,22 @@ async function main() {
         assert.strictEqual(en.state, 'enabling');
         assert.strictEqual(en.enabled, false);
         cloud.setEnabling(false);
-        assert.strictEqual(cloud.syncState().state, 'unset');
+        assert.strictEqual(cloud.syncState().state, 'on');
     });
 
     console.log('== R01/R03 sync 资格与清空一致性 ==');
-    await checkAsync('syncNow：未选择开启时不登录、不发任何请求', async () => {
+    await checkAsync('syncNow：默认开启但无令牌时不登录不发请求；明确关闭后 not_enabled', async () => {
         resetStore({ laleme_records: [{ id: 'r1', timestamp: 1, durationMin: 5 }] });
         const r1 = await sync.syncNow();
         assert.strictEqual(r1.skipped, true);
-        assert.strictEqual(r1.reason, 'not_enabled');
+        assert.strictEqual(r1.reason, 'not_logged_in');
         resetStore({ laleme_cloud: { enabled: true, mode: 'http' }, laleme_records: [{ id: 'r1', timestamp: 1, durationMin: 5 }] });
         const r2 = await sync.syncNow();
-        assert.strictEqual(r2.reason, 'not_enabled');
+        assert.strictEqual(r2.reason, 'not_logged_in');
+        resetStore({ laleme_cloud: { choice: 'off', enabled: false, mode: 'http' }, laleme_records: [{ id: 'r1', timestamp: 1, durationMin: 5 }] });
+        const r3 = await sync.syncNow();
+        assert.strictEqual(r3.skipped, true);
+        assert.strictEqual(r3.reason, 'not_enabled');
         assert.strictEqual(loginCalls, 0);
         assert.strictEqual(requests.length, 0);
     });
@@ -210,9 +239,11 @@ async function main() {
         assert.ok(failed, '应抛出开启失败');
         assert.strictEqual(cloud.isEnabling(), false);
         const cfg = cloud.readConfig();
-        assert.strictEqual(cfg.choice, '');
-        assert.strictEqual(cfg.enabled, false);
-        assert.strictEqual(cloud.syncState().state, 'unset');
+        // 默认开启：开启前原状态为 on（无令牌），失败后按原状态回滚，不残留 enabling 也不误写成 off
+        assert.strictEqual(cfg.choice, 'on');
+        assert.strictEqual(cfg.enabled, true);
+        assert.strictEqual(cfg.token, '');
+        assert.strictEqual(cloud.syncState().state, 'on');
         assert.strictEqual(sync.isLocalCleared(), true, '开启失败应恢复清空封锁');
     });
     await checkAsync('enable：先检查挂起清理任务与未完成清空，直接拒绝且不改任何配置', async () => {

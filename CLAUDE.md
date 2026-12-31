@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.1**（PK 榜页支持一键开启/继续云同步，修复体验版看不到 PK 榜） |
-| 包体 | 上传 1420737B ≈ 1.36MB（体验版 1.28.1；预览 1420275B） |
+| 当前版本 | **1.28.2**（云备份默认开启；已参与过 PK 的用户默认启用云同步） |
+| 包体 | 上传 1420963B ≈ 1.36MB（体验版 1.28.2；预览 1420501B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -179,18 +179,18 @@ count >= 3  →  badge=1, gold=1  →  金色按钮 + 日历便便镀金 + 「�
 
 备份导出时，分享状态以 `# 分享次数,N` / `# 大屎官,1` 两行附在 CSV 末尾；导入按合并语义取较大值，不会降级。
 
-**云同步（v1.27.0 起默认本机模式）**：
+**云同步（v1.28.2 起云备份默认开启；v1.27.0–1.28.1 曾为默认本机模式）**：
 
-- 新用户默认只存本机（`choice:''`, `enabled:false`），不在后台登录/上传；必须在「我的」点开关并确认后 `sync.enable()` 才写入 `choice:'on'`、登录并同步。
-- 旧存储迁移：`normalizeChoice()` 看到明确 `enabled:false` → `off`；有 `token`/`lastSync` 历史但无 `choice` → `suspended`（`isSyncOn=false`，暂停自动同步，「我的」显示「此前已开启过云同步，点开关确认是否继续」，确认后弹「继续使用云同步」并合并）；旧默认 `enabled:true` 无历史 → 未选择。
+- **云备份默认开启**：全新空库 `readConfig()` → `choice:'on'`, `enabled:true`（`DEFAULTS` 同步改为 on）；记录仍先存本机，已同意隐私指引后 `app.onLaunch/onShow` 的 `syncInBackground()` 会自动 `ensureToken()` 登录并同步；只有用户明确关闭（`choice:'off'` 或旧格式 `enabled:false` 且无 choice）才停止上传。
+- **已参与过 PK 默认启用**：`normalizeChoice(raw, pkJoined)` 中 `laleme_pk_joined === 1` 且非明确关闭时强制 `'on'`（缺配置、旧同步历史、suspended 都默认启用，PK 榜直接可见）。`readConfig()` 读取 `laleme_pk_joined` 传入。迁移规则：明确 `choice:'off'` 或旧版 `enabled:false` 且无 choice → `off`（**明确关闭优先**，本机清空/用户关闭不会被旧 PK 标记拉回开启）；旧默认 `enabled:true`、旧同步历史（`token`/`lastSync`）、1.27–1.28 的 `choice:''` → `on`；`choice:'enabling'` 中断：有历史 → `suspended`，无历史 → `off`。
 - `sync.syncNow()` 三道闸：清理任务挂起 → `not_enabled` → `local_cleared`（且不消耗 pendingWrite、不发请求）。`markLocalCleared()` 持久化封锁并 `invalidate()` 递增 epoch；`pushAll/pullAll` 以 `(gen, epoch)` 复核，迟到回包不写记录/不落游标/不更新 lastSync。
 - 本机「清空全部数据」= `markLocalCleared()` → 云 choice 置 off → `timer.stop()` → `removeAll()` → 清分享/段位/草稿；**不向云端发删除**；再次明确开启（`enable()` 删除封锁标记、作废旧轮次后新开一轮）才会合并旧云备份；云端删除仍走「删除云端数据」持久清理任务。
-- 开启流程 `sync.enable()`：① 先检查挂起清理任务与 `laleme_clear_pending`，命中直接拒绝（错误码 `cleanup_pending`/`clear_pending`，不改任何配置，「我的」页弹窗引导先处理）；② 登录前只写 `{choice:'enabling', enabled:false}`（保留旧 token/游标，内存 `cloud.setEnabling(true)` 使 `syncState().state==='enabling'`）；③ guard = `epoch!==myEp || cleanupPending() || cleanupGen()!==cleanupEp`，贯穿 `cloud.login(profile, guard)` 与 `/api/login` 的 `isCancelled`；④ 登录成功且等旧轮次收尾后再次校验 guard 才提交 `{choice:'on', cursor:0, seqCursor:0…}`；⑤ `syncNow()` 返回 skipped 时抛 `enable_skipped`，不报已开启；⑥ catch：cleanupTookOver（err.code==='cleanup_pending' 或 cleanupPending() 或 cleanupGen()!==cleanupEp，含清理在途中已完成）→ 只写 `{enabled:false,choice:'off'}`（保留清理后的空凭据/游标，不写回旧值），其他失败按 prev 精确回滚（token 取 `prev.token || ''`，原空凭据不保留本轮新令牌）且 cursor/seqCursor/lastSync 原样；`enable()` 不再移除 `laleme_clear_pending`（只由清空流程成功后移除）。持久化的 `choice:'enabling'` 被 `normalizeChoice` 视为中断，按 token/lastSync 回退为 `suspended` 或未选择。
-- 页面状态由 `cloud.syncState()` 统一：`enabling/on/off/closing（choice off 且有任务，或 choice on 且任务为 cloud_off/purge）/suspended/unset`；「我的」「数据」「PK 榜」均有待确认清理展示与重试入口。
+- 开启流程 `sync.enable()`：① 先检查挂起清理任务与 `laleme_clear_pending`，命中直接拒绝（错误码 `cleanup_pending`/`clear_pending`，不改任何配置，「我的」页弹窗引导先处理）；② 登录前只写 `{choice:'enabling', enabled:false}`（保留旧 token/游标，内存 `cloud.setEnabling(true)` 使 `syncState().state==='enabling'`）；③ guard = `epoch!==myEp || cleanupPending() || cleanupGen()!==cleanupEp`，贯穿 `cloud.login(profile, guard)` 与 `/api/login` 的 `isCancelled`；④ 登录成功且等旧轮次收尾后再次校验 guard 才提交 `{choice:'on', cursor:0, seqCursor:0…}`；⑤ `syncNow()` 返回 skipped 时抛 `enable_skipped`，不报已开启；⑥ catch：cleanupTookOver（err.code==='cleanup_pending' 或 cleanupPending() 或 cleanupGen()!==cleanupEp，含清理在途中已完成）→ 只写 `{enabled:false,choice:'off'}`（保留清理后的空凭据/游标，不写回旧值），其他失败按 prev 精确回滚（token 取 `prev.token || ''`，原空凭据不保留本轮新令牌）且 cursor/seqCursor/lastSync 原样；`enable()` 不再移除 `laleme_clear_pending`（只由清空流程成功后移除）。持久化的 `choice:'enabling'` 被 `normalizeChoice` 视为中断，有 token/lastSync 历史回退为 `suspended`，无历史回退为 `off`。
+- 页面状态由 `cloud.syncState()` 统一：`enabling/on（默认）/off/closing（choice off 且有任务，或 choice on 且任务为 cloud_off/purge）/suspended`；「我的」「数据」「PK 榜」均有待确认清理展示与重试入口。
 - 导入同步口径：`pages/data/data.js::syncWillUpload()` = `cloud.isEnabling() || (isSyncOn && cfg.token && !local_cleared && !cleanupPending)`；数据页 tip/cloudOn、导入确认文案都用它（`cloudOn` 不再额外判 token）。**导入归一化/签名唯一来源**：`record-store.js::normalizeImportRow(payload)`（与落库同用 `toRow` 规则，非法时间戳 0/负值、时长非法等返回 null）与 `recordSignature(row)`；`data.js` 解析 CSV 后先用 `normalizeImportRow` 过滤，无法落库的行计入 invalid，`rowSig` 直接用 `recordSignature`。确认时把「已确认新增签名集合 + 分享进度 + 同步资格」传给 `record-store.mergeMany(rows, expect)`，存储层在与判重同一同步片段内核对实际新增签名与 `expect.isCurrent()`；若确认期同步删除导致未披露新增、分享进度或资格变化，返回 `{stale:true}` 不写入，页面重新 `importText` 重新列差异与云端去向再确认。`pages/stats/stats.js` 在 `onLoad` 订阅 `sync.onSyncDone`、`onUnload` 解绑，写后同步/后台拉取合入新记录后立即刷新 `_shareStats` 并重绘分享海报。
 - 本机清空 `pages/data/data.js`：可用性检查覆盖记录/分享进度/计时/草稿/段位/`laleme_clear_pending`；执行顺序 `markLocalCleared` → 写 `laleme_clear_pending` → 云 choice off → `timer.stop()`（异常即失败且不删记录）→ `removeAll` → 分享/段位/草稿逐项 try 收集失败项 → 全部成功才移除 `laleme_clear_pending` 并报成功，失败项提示未完成且解除 `_clearing` 可重试。
 
-**隐私授权调度（v1.27.0 起）**：`app.js` 只调用 `privacy-auth.onNeed(resolve)`。单待办，新请求顶掉旧请求（旧请求以 disagree 结算）；取当前页，若 `typeof page.showPrivacyPopup === 'function'` 就地弹窗，否则立即 disagree。`agree(page)/disagree(page)` 校验 `pending.page === page` 且只结算一次。`privacy-popup.js` 提供共用 `PRIVACY_SUMMARY`（4 条，含本机存储/云同步仅在主动开启后上传、剪贴板仅导入、分享、全文），页面混入 `methods` 并引入 `templates/privacy-popup.wxml` + `styles/privacy-popup.wxss`；数据页、年报页、首页、我的页均已接入；页面 `onUnload` 调 `privacyPopup.onPageUnload(this)` 做 `dropPage`。`onPrivacyAgree` 对 `laleme_privacy_agreed` 写入包 try/catch，写入失败也必须关闭弹窗并 `agree` 结算与执行 `afterPrivacyAgree`；`onPrivacyDecline` 有 `_privacyDeclining` 连点锁与 `fail` 释放。完整隐私指引 `utils/constants.js::PRIVACY_TEXT` 口径为「云同步默认关闭、需主动开启」，并说明清空会关闭云同步但不删云备份、开启云同步后导入新增记录会同步。年报页已移除相册写入调用，海报改为长按图片菜单保存/转发（微信隐私指引的「相册（仅写入）」项可不再申报）。
+**隐私授权调度（v1.27.0 起）**：`app.js` 只调用 `privacy-auth.onNeed(resolve)`。单待办，新请求顶掉旧请求（旧请求以 disagree 结算）；取当前页，若 `typeof page.showPrivacyPopup === 'function'` 就地弹窗，否则立即 disagree。`agree(page)/disagree(page)` 校验 `pending.page === page` 且只结算一次。`privacy-popup.js` 提供共用 `PRIVACY_SUMMARY`（4 条，含本机存储/云同步仅在主动开启后上传、剪贴板仅导入、分享、全文），页面混入 `methods` 并引入 `templates/privacy-popup.wxml` + `styles/privacy-popup.wxss`；数据页、年报页、首页、我的页均已接入；页面 `onUnload` 调 `privacyPopup.onPageUnload(this)` 做 `dropPage`。`onPrivacyAgree` 对 `laleme_privacy_agreed` 写入包 try/catch，写入失败也必须关闭弹窗并 `agree` 结算与执行 `afterPrivacyAgree`；`onPrivacyDecline` 有 `_privacyDeclining` 连点锁与 `fail` 释放。完整隐私指引 `utils/constants.js::PRIVACY_TEXT` 口径为「云备份默认开启、可随时关闭；已参与 PK 榜的用户默认保持开启；关闭后数据仅存本机」，并说明清空会关闭云同步但不删云备份、开启云同步后导入新增记录会同步；`PRIVACY_SUMMARY` 同步改为云备份默认开启。年报页已移除相册写入调用，海报改为长按图片菜单保存/转发（微信隐私指引的「相册（仅写入）」项可不再申报）。
 
 **PK 模块（v1.9.0 新增）**
 
@@ -347,7 +347,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
-- [ ] 后台提审 1.28.1（体验版已上传 1420737B、真机预览已推 1420275B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
+- [ ] 后台提审 1.28.2（体验版已上传 1420963B、真机预览已推 1420501B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
 - [x] 1.28.0 分享页三风格海报改版完成，Codex 四轮复核「通过」，体验版已上传（见版本历史 1.28.0）；体验版阶段需真机验证：长按微信图片菜单（好友/群聊/保存后发朋友圈）、接收侧扫码落到普通首页、Android 字体回退与离屏 canvas、系统大字体与 VoiceOver
 - [x] 1.27.0 Codex 审查整改已获 Codex 最终复核「通过」（commit 195ffb2），证据见 `docs/audit-1.27/README.md`；体验版阶段需补验：首次真实隐私授权、真机相册落盘、真实云端清理、短屏大字号/读屏/三页分享 Canvas、iOS/Android 海报字体与 9999 次
 - [ ] `assets/actions/share.png` 已无人引用，可清理（省几 KB）
@@ -366,6 +366,7 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
+| 1.28.2 | 云备份默认开启、已参与过 PK 的用户默认启用云同步：`utils/cloud.js` DEFAULTS 改 `enabled:true, choice:'on'`；`normalizeChoice(raw, pkJoined)` 中明确关闭（`choice:'off'` 或旧版 `enabled:false` 无 choice）优先保留关闭，`laleme_pk_joined===1` 且非明确关闭强制 `'on'`，旧默认 `enabled:true`/旧同步历史/1.27–1.28 `choice:''` → `'on'`，`choice:'enabling'` 中断有历史 → `'suspended'`、无历史 → `'off'`；`readConfig()` 读取 `laleme_pk_joined`；默认开启后 app 后台 `ensureToken→syncNow` 自动登录同步（隐私指引同意前仍不上传），本机清空/关闭仍写 `choice:'off'` 且不被旧 PK 标记拉回。隐私与页面文案同步：`constants.js` 隐私指引（云备份默认开启/已参与 PK 默认保持开启，更新日期 2026-12-31）、`privacy-popup.js` 摘要、`me.wxml` 关于文案、`me.js` 云同步提示、`data.wxml` 导入提示、`friends.wxml` 关闭态文案、`README.md`。测试 `tests/audit-fixes.test.js` R01 重写（默认开启/PK 默认启用/明确关闭优先/enabling 中断/空库 syncNow 返回 not_logged_in），三时区 31 项 + 其余全过 |
 | 1.28.1 | 修复体验版 PK 榜提示开启云同步：`pages/friends/friends` 云同步关闭卡片新增主按钮「开启云同步并查看 PK 榜 / 继续使用云同步并查看 PK 榜」——复用与「我的」相同的确认弹窗与 `sync.enable({})` 流程（默认关闭，必须明确确认；开启只代表允许上传/恢复，不自动加入 PK 榜），成功后 `onShow()` 重载榜单；`onShow` 增加 `cloudSuspended`（旧版 enabled:true 无 choice 的账号 normalizeChoice→suspended），卡片标题/说明/按钮改为「继续使用云同步…」并说明已暂停自动同步、确认后合并本机与云端备份；保留「也可以到「我的」开启云同步」次级入口。模拟器验证：临时切 cloudOff 渲染出卡片与按钮，取消弹窗文案正确，云同步恢复后原配置未改 |
 | 1.28.0 | 重新设计「预览分享海报」页（Codex 设计方案，待真机验收）：页面强化「告别 2026，迎接顺顺 2027」——标题 + 副标题 + 两行长按分享提示块（生成中/加载中/失败重试原位切换）+ 三等分风格卡（小构图图标 + 风格名 + 场景 + 选中态/勾选 + 无障碍标签）+ 海报 + 底栏次数开关/回首页；海报升级为三套 1080×1440 模板（`morning` 顺风封面/朋友圈 红金中轴、`streak` 顺顺寄语/送好友 暖白信笺+信封折线+朱印、`month` 新年盖章/家庭群 暖杏+静态盖章格），共用扫码区、段位换色/装饰与可选次数行，未定级铭牌简化「段位 · 未定级」；分享入口仅当前海报的微信长按图片菜单（`shareLongPress` 门控：槽位+路径+请求身份+bindload），第 4 屏按钮改「选风格并分享」并共用实测高度预算；绘制层改数据驱动，便便换色改透明局部缓冲（离屏 canvas）取样避免纸色误筛；实测预算 `_layoutShare/_layoutReportFinal` 替代固定常数，支持窗口变化/紧凑态；测试更新为三模板规格并补充缓冲降级/椭圆兜底/码区不侵占/铭牌对比度≥4.5:1/离屏合成抛错恢复/三时区隐私断言（29+17 项）；Codex 验收整改（第二轮复核后再整改）：一屏预算去除最小宽高硬夹+空间不足/测量失败切可滚动页+导航占用改页面坐标（滚动安全）+全状态重测入口+临界高度先试紧凑态、分享图 `<image>` 直接承载 aria-label（就绪追加「长按海报分享」）、铭牌内芯提亮+文字压深达 ≥4.5:1、离屏合成 try/finally 恢复主画布状态 |
 | 1.23.2 | 圣诞限定主题「圣诞顺顺」：首页背景换暖白 + 淡棕雪花纹理 + 星光射线，主按钮墨绿便便戴帽，打卡庆祝改深色遮罩 + 白雪花飘落（5 秒、可点任意处关闭）+ 微笑版便便；新增每日首次打开的主题弹窗；主题按日期门控（12-01 至 12-26），到期自动回退。新增记录字段 `aux`（辅助工具）并打通本地存储 / 云同步 / CSV / 隐私条款全链路 |

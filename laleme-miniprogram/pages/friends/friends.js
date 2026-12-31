@@ -392,7 +392,7 @@ Page({
         subscribe.preload();
         const cfg = cloud.readConfig();
         const cloudOn = !!cfg.enabled;
-        // 旧版开启过云同步的账号升级后处于 suspended（隐私整改要求用户再确认一次）；提示卡据此改成「继续使用云同步」
+        // 开启流程中断且留有同步历史的账号为 suspended；提示卡据此改成「继续使用云同步」
         const cloudSuspended = !cloudOn && cfg.choice === 'suspended';
         this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn, cloudSuspended: cloudSuspended, cleanupPending: false, cleanupText: '' });
         // 回前台 / 切回本页：收起旧浮层并停轮询，先向服务端确认当前成员资格
@@ -1176,7 +1176,7 @@ Page({
         return { title: days > 0 ? '我连续 ' + days + ' 天，敢来挑战吗' : '拉了么 PK 榜 · 敢来挑战吗' };
     },
 
-    // PK 页内直接开启云同步：与「我的」页同一套确认弹窗与 sync.enable 流程（默认关闭，必须用户明确确认）
+    // PK 页内直接开启云同步：与「我的」页同一套确认弹窗与 sync.enable 流程（仅云同步被关闭/待确认时出现，需用户确认）
     // 开启只代表允许上传/恢复记录，不会自动加入 PK 榜；加入仍需在下方卡片确认昵称
     onEnableCloud() {
         const that = this;
