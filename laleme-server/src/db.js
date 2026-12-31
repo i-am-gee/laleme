@@ -3,6 +3,7 @@
 // SQL 里有少量方言差异（upsert 语法），集中在 ensureRecord() 里分支，其余语句保持可移植。
 
 import { randomUUID, createHash } from 'node:crypto';
+import { isValidInviteCode, makeInviteCode, normalizeChannel } from './invite.js';
 
 const DRIVER = process.env.DB_DRIVER || 'mysql';
 
@@ -12,12 +13,16 @@ const DRIVER = process.env.DB_DRIVER || 'mysql';
 
 const SQLITE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
-  openid      TEXT PRIMARY KEY,
-  nick        TEXT,
-  avatar      TEXT,
-  settings    TEXT NOT NULL DEFAULT '{}',
-  created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  openid         TEXT PRIMARY KEY,
+  nick           TEXT,
+  avatar         TEXT,
+  settings       TEXT NOT NULL DEFAULT '{}',
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  invite_code    TEXT,
+  invited_by     TEXT,
+  invited_at     INTEGER,
+  invite_channel TEXT
 );
 CREATE TABLE IF NOT EXISTS records (
   id           TEXT PRIMARY KEY,
@@ -69,6 +74,15 @@ CREATE TABLE IF NOT EXISTS invites (
   from_id    TEXT NOT NULL,
   expire_at  INTEGER NOT NULL,
   used       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS invite_visits (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref_code       TEXT NOT NULL,
+  inviter_openid TEXT,
+  visitor_openid TEXT,
+  channel        TEXT,
+  page           TEXT,
+  created_at     INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS push_quota (
   openid      TEXT NOT NULL,
@@ -141,12 +155,16 @@ CREATE TABLE IF NOT EXISTS pk_cheer_limits (
 
 const MYSQL_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
-    openid      VARCHAR(64) PRIMARY KEY,
-    nick        VARCHAR(64) NULL,
-    avatar      VARCHAR(512) NULL,
-    settings    JSON NOT NULL,
-    created_at  BIGINT NOT NULL,
-    updated_at  BIGINT NOT NULL
+    openid         VARCHAR(64) PRIMARY KEY,
+    nick           VARCHAR(64) NULL,
+    avatar         VARCHAR(512) NULL,
+    settings       JSON NOT NULL,
+    created_at     BIGINT NOT NULL,
+    updated_at     BIGINT NOT NULL,
+    invite_code    VARCHAR(32) NULL,
+    invited_by     VARCHAR(64) NULL,
+    invited_at     BIGINT NULL,
+    invite_channel VARCHAR(32) NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS records (
     id           CHAR(36) PRIMARY KEY,
@@ -200,6 +218,18 @@ const MYSQL_SCHEMA = [
     from_id VARCHAR(64) NOT NULL,
     expire_at BIGINT NOT NULL,
     used TINYINT NOT NULL DEFAULT 0
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS invite_visits (
+    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ref_code       VARCHAR(32) NOT NULL,
+    inviter_openid VARCHAR(64) NULL,
+    visitor_openid VARCHAR(64) NULL,
+    channel        VARCHAR(32) NULL,
+    page           VARCHAR(64) NULL,
+    created_at     BIGINT NOT NULL,
+    INDEX idx_invite_visits_code (ref_code, created_at),
+    INDEX idx_invite_visits_inviter (inviter_openid, created_at),
+    INDEX idx_invite_visits_visitor (visitor_openid)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS push_quota (
     openid VARCHAR(64) NOT NULL,
@@ -291,6 +321,21 @@ async function createSqlite() {
       db.exec(`ALTER TABLE records ADD COLUMN ${name} ${type}`);
     }
   }
+  // users 邀请来源字段：老库补列（新增列允许 NULL，既有数据不受影响；历史用户不追溯归属）
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  const userAddCols = [
+    ['invite_code', 'TEXT'], ['invited_by', 'TEXT'], ['invited_at', 'INTEGER'], ['invite_channel', 'TEXT'],
+  ];
+  for (const [name, type] of userAddCols) {
+    if (!userCols.includes(name)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_invite_code ON users (invite_code)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_users_invited_by ON users (invited_by)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_invite_visits_code ON invite_visits (ref_code, created_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_invite_visits_inviter ON invite_visits (inviter_openid, created_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_invite_visits_visitor ON invite_visits (visitor_openid)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_records_seq ON records (openid, seq, client_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_records_pk ON records (openid, deleted, ts)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_cheer_receiver_time ON pk_cheers (receiver_openid, created_at)');
@@ -409,6 +454,16 @@ async function createMysql() {
   for (const col of wantColumns) {
     await ensureColumn('records', col.name, col.ddl);
   }
+  // users 邀请来源字段（老库补列）
+  const wantUserColumns = [
+    { name: 'invite_code', ddl: 'ALTER TABLE users ADD COLUMN invite_code VARCHAR(32) NULL' },
+    { name: 'invited_by', ddl: 'ALTER TABLE users ADD COLUMN invited_by VARCHAR(64) NULL' },
+    { name: 'invited_at', ddl: 'ALTER TABLE users ADD COLUMN invited_at BIGINT NULL' },
+    { name: 'invite_channel', ddl: 'ALTER TABLE users ADD COLUMN invite_channel VARCHAR(32) NULL' },
+  ];
+  for (const col of wantUserColumns) {
+    await ensureColumn('users', col.name, col.ddl);
+  }
   // 索引迁移：先查后 ALTER。多实例同时启动可能同时判定缺失并同时建索引，
   // 后到者会收到 ER_DUP_KEYNAME（1061）：复核索引已存在后继续启动，避免实例启动失败。
   const ensureIndex = async (table, indexName, ddl) => {
@@ -432,6 +487,9 @@ async function createMysql() {
       }
     }
   };
+  // 邀请来源索引：邀请码唯一（多个 NULL 不冲突），被邀请人反查索引
+  await ensureIndex('users', 'idx_users_invite_code', 'ALTER TABLE users ADD UNIQUE INDEX idx_users_invite_code (invite_code)');
+  await ensureIndex('users', 'idx_users_invited_by', 'ALTER TABLE users ADD INDEX idx_users_invited_by (invited_by)');
   // seq 索引：老库补列后补索引
   await ensureIndex('records', 'idx_records_seq', 'ALTER TABLE records ADD INDEX idx_records_seq (openid, seq, client_id)');
   // PK 榜统计范围索引：按 openid + 有效位 + 时间窗取聚合日统计
@@ -603,6 +661,34 @@ export async function openDb() {
 
   // 登录：同一事务内建档/更新资料并取得（或创建）账号世代；MySQL 先锁账号行再写，
   // 首次并发插入遇死锁时有界重试（SQLite 串行事务天然无死锁）
+  // 补发邀请码（并发安全）：只有当前为空才写入，写后回读为准；唯一冲突时换一个重试
+  const assignInviteCode = async (q, openid) => {
+    for (let i = 0; i < 5; i += 1) {
+      const row0 = await q.one('SELECT invite_code FROM users WHERE openid = ?', [openid]);
+      if (!row0) {
+        return '';
+      }
+      if (row0.invite_code) {
+        return String(row0.invite_code);
+      }
+      const candidate = makeInviteCode();
+      try {
+        await q.run("UPDATE users SET invite_code = ? WHERE openid = ? AND (invite_code IS NULL OR invite_code = '')", [candidate, openid]);
+      } catch (e) {
+        // 唯一索引冲突：换码重试；其他错误照常抛出
+        const msg = String((e && e.message) || '');
+        if (!/UNIQUE constraint failed: users\.invite_code|Duplicate entry/i.test(msg)) {
+          throw e;
+        }
+      }
+      const row1 = await q.one('SELECT invite_code FROM users WHERE openid = ?', [openid]);
+      if (row1 && row1.invite_code) {
+        return String(row1.invite_code);
+      }
+    }
+    return '';
+  };
+
   base.loginAccount = async function loginAccount(openid, patch = {}) {
     const runOnce = () => base.tx(async (q) => {
       const now = Date.now();
@@ -612,15 +698,32 @@ export async function openDb() {
       } else {
         existing = await q.one('SELECT * FROM users WHERE openid = ?', [openid]);
       }
+      let inviteCode = '';
       if (!existing) {
         const nick0 = patch.nick || null;
         const avatar0 = patch.avatar || null;
         const settings0 = JSON.stringify(patch.settings || {});
+        inviteCode = makeInviteCode();
+        // 邀请来源：仅在新账号「首次建档」这一事务内写入，且只认服务端库中存在的邀请码；
+        // 无效格式 / 查无此码 / 自己邀请自己 → 全部忽略，不写任何来源字段。
+        // 老账号再次登录带来的 ref 一律不生效，保证归属不被随意改写。
+        let invitedBy = null;
+        let invitedAt = null;
+        let inviteChannel = null;
+        const ref = typeof patch.inviteRef === 'string' ? patch.inviteRef.trim() : '';
+        if (isValidInviteCode(ref)) {
+          const inviter = await q.one('SELECT openid FROM users WHERE invite_code = ?', [ref]);
+          if (inviter && inviter.openid && inviter.openid !== openid) {
+            invitedBy = inviter.openid;
+            invitedAt = now;
+            inviteChannel = normalizeChannel(patch.inviteChannel);
+          }
+        }
         await q.run(
-          'INSERT INTO users (openid, nick, avatar, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-          [openid, nick0, avatar0, settings0, now, now]
+          'INSERT INTO users (openid, nick, avatar, settings, created_at, updated_at, invite_code, invited_by, invited_at, invite_channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [openid, nick0, avatar0, settings0, now, now, inviteCode, invitedBy, invitedAt, inviteChannel]
         );
-        existing = { openid, nick: nick0, avatar: avatar0, settings: settings0 };
+        existing = { openid, nick: nick0, avatar: avatar0, settings: settings0, invite_code: inviteCode };
       } else {
         let nick = existing.nick;
         let avatar = existing.avatar;
@@ -642,6 +745,7 @@ export async function openDb() {
           await q.run('UPDATE users SET nick = ?, avatar = ?, settings = ?, updated_at = ? WHERE openid = ?', [nick, avatar, settings, now, openid]);
           existing = { openid, nick, avatar, settings };
         }
+        inviteCode = existing.invite_code ? String(existing.invite_code) : await assignInviteCode(q, openid);
       }
       let authRow = await q.one('SELECT gen FROM user_auth WHERE openid = ?', [openid]);
       if (!authRow) {
@@ -660,23 +764,73 @@ export async function openDb() {
       return {
         profile: { openid, nick: existing.nick, avatar: existing.avatar, settings: settingsObj },
         gen: String(authRow.gen),
+        inviteCode,
       };
     });
     let lastErr;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         return await runOnce();
       } catch (err) {
         lastErr = err;
         const code = err && (err.code || err.errno);
+        const msg = String((err && err.message) || '');
         const deadlock = code === 'ER_LOCK_DEADLOCK' || code === 'ER_LOCK_WAIT_TIMEOUT' || code === 1213 || code === 1205;
-        if (!deadlock || attempt >= 2) {
+        const codeDup = code === 1062 || code === 'ER_DUP_ENTRY' || /UNIQUE constraint failed: users\.invite_code|Duplicate entry .*invite_code/i.test(msg);
+        if ((!deadlock && !codeDup) || attempt >= 3) {
           throw err;
         }
         await new Promise((r) => setTimeout(r, 20 * (attempt + 1)));
       }
     }
     throw lastErr;
+  };
+
+  // 查询/补发自己的邀请码（需已登录）
+  base.ensureInviteCode = async function ensureInviteCode(openid) {
+    if (!openid) {
+      return '';
+    }
+    const row = await base.one('SELECT invite_code FROM users WHERE openid = ?', [openid]);
+    if (!row) {
+      return '';
+    }
+    if (row.invite_code) {
+      return String(row.invite_code);
+    }
+    return base.tx(async (q) => assignInviteCode(q, openid));
+  };
+
+  // 通过邀请码找邀请人 openid（格式不符 / 查无此码返回空串）
+  base.inviteOwner = async function inviteOwner(code) {
+    if (!isValidInviteCode(code)) {
+      return '';
+    }
+    const row = await base.one('SELECT openid FROM users WHERE invite_code = ?', [code]);
+    return row && row.openid ? String(row.openid) : '';
+  };
+
+  // 记录一次邀请链接访问（inviter_openid 允许为空：仅当码有效且可解析时写入）
+  base.logInviteVisit = async function logInviteVisit(entry = {}) {
+    await base.run(
+      'INSERT INTO invite_visits (ref_code, inviter_openid, visitor_openid, channel, page, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [String(entry.ref || ''), entry.inviterOpenid || null, entry.visitorOpenid || null, entry.channel || null, entry.page || null, entry.createdAt || Date.now()]
+    );
+  };
+
+  // 邀请来源查询：新用户 → 邀请人（openid / 昵称 / 入口 / 时间）；被邀请人为空的行是自然/历史用户
+  base.inviteAttributionOf = async function inviteAttributionOf(openid) {
+    if (!openid) {
+      return null;
+    }
+    const row = await base.one(
+      `SELECT u.openid AS invitee_openid, u.nick AS invitee_nick, u.invited_by, u.invited_at, u.invite_channel,
+              inviter.nick AS inviter_nick
+       FROM users u LEFT JOIN users inviter ON inviter.openid = u.invited_by
+       WHERE u.openid = ?`,
+      [openid]
+    );
+    return row || null;
   };
 
   // 幂等写入（事务内实现）：同一 (openid, clientId) 只保留一条，updatedAt 严格更大者胜
@@ -1236,6 +1390,9 @@ export async function openDb() {
       await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
       await q.run('DELETE FROM pk_cheer_limits WHERE sender_openid = ? OR target_openid = ?', [openid, openid]);
       await q.run('DELETE FROM user_auth WHERE openid = ?', [openid]);
+      // 邀请来源：注销者的访问记录删除；其作为邀请人的归属字段一并清空（不留已注销账号的 openid 引用）
+      await q.run('DELETE FROM invite_visits WHERE inviter_openid = ? OR visitor_openid = ?', [openid, openid]);
+      await q.run('UPDATE users SET invited_by = NULL, invited_at = NULL, invite_channel = NULL WHERE invited_by = ?', [openid]);
       await q.run('DELETE FROM users WHERE openid = ?', [openid]);
       return { deleted: true };
     }));

@@ -6,6 +6,7 @@ const { getNavTop } = require('../../utils/nav.js');
 const rank = require('../../utils/rank.js');
 const theme = require('../../utils/theme.js');
 const annualReport = require('../../utils/annual-report.js');
+const invite = require('../../utils/invite.js');
 
 const store = createRecordStore();
 
@@ -246,6 +247,8 @@ Page({
     },
 
     onLoad(options) {
+        // 分享落地：捕获邀请来源 ref/ch（App.onLaunch 也会捕获，幂等且首次归属优先）
+        invite.capture(options, 'index');
         this.setData({ navTop: getNavTop() });
         if (options && options.challenge === '1') {
             this.setData({
@@ -426,7 +429,7 @@ Page({
             this._closeAfterShare = true;
             return this.rankShareInfo(this._shareRank);
         }
-        return share.makeShareInfo(this._stats);
+        return share.makeShareInfo(this._stats, 'home');
     },
 
     // 晋级战报：把「我刚升到哪一档」说清楚，后半句转成挑战邀请
@@ -434,7 +437,7 @@ Page({
         const month = (this._stats && this._stats.monthDays) || 0;
         const info = {
             title: '我连续 ' + up.days + ' 天，升到「' + up.name + '」，你敢来挑战吗',
-            path: '/pages/index/index?challenge=1&streak=' + up.days + '&month=' + month,
+            path: invite.withRef('/pages/index/index?challenge=1&streak=' + up.days + '&month=' + month, 'rank'),
         };
         info.imageUrl = share.getPosterImage(this._stats);
         return info;
@@ -458,6 +461,7 @@ Page({
             ? { title: '我连续 ' + this._shareRank.days + ' 天，升到「' + this._shareRank.name + '」，来挑战' }
             : { title: '今天拉了么？我已经连续 ' + streak + ' 天了' };
         info.imageUrl = share.getPosterImage(stats);
+        info.query = invite.timelineQuery('home_timeline');
         return info;
     },
 

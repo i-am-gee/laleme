@@ -5,6 +5,7 @@ const subscribe = require('../../utils/subscribe.js');
 const haptics = require('../../utils/haptics.js');
 const { getNavTop } = require('../../utils/nav.js');
 const theme = require('../../utils/theme.js');
+const invite = require('../../utils/invite.js');
 
 const TIER_ICON_BY_LEVEL = [
     '/assets/rank/bronze.png',
@@ -257,7 +258,9 @@ Page({
         wishFlight: { show: false, label: '', nick: '' },
     },
 
-    onLoad() {
+    onLoad(options) {
+        // 分享落地：捕获邀请来源 ref/ch（PK 榜分享卡片带 ref/ch 参数）
+        invite.capture(options, 'friends');
         const self = this;
         const rawSetData = this.setData.bind(this);
         this.setData = function (patch, cb) {
@@ -1233,14 +1236,17 @@ Page({
             title: days > 0
                 ? '我连续 ' + days + ' 天，敢来挑战吗'
                 : '拉了么 PK 榜 · 敢来挑战吗',
-            path: '/pages/friends/friends',
+            path: invite.withRef('/pages/friends/friends', 'pk'),
         };
     },
 
     onShareTimeline() {
         const me = this.data.me || {};
         const days = Number(me.streak) || 0;
-        return { title: days > 0 ? '我连续 ' + days + ' 天，敢来挑战吗' : '拉了么 PK 榜 · 敢来挑战吗' };
+        return {
+            title: days > 0 ? '我连续 ' + days + ' 天，敢来挑战吗' : '拉了么 PK 榜 · 敢来挑战吗',
+            query: invite.timelineQuery('pk_timeline'),
+        };
     },
 
     // PK 页内直接开启云同步：与「我的」页同一套确认弹窗与 sync.enable 流程（仅云同步被关闭/待确认时出现，需用户确认）

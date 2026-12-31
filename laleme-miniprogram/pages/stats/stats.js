@@ -7,6 +7,7 @@ const { getNavTop } = require('../../utils/nav.js');
 const theme = require('../../utils/theme.js');
 const dateRange = require('../../utils/date-range.js');
 const sync = require('../../utils/sync.js');
+const invite = require('../../utils/invite.js');
 
 const store = createRecordStore();
 
@@ -119,8 +120,11 @@ Page({
         // 从段位页发出的分享，带的是段位战报 + 挑战邀请
         const info = {
             title: '我连续 ' + (this.data.rankDays || 0) + ' 天，段位「' + (this.data.rankName || '未定级') + '」，敢来挑战吗',
-            path: '/pages/index/index?challenge=1&streak=' + (this.data.rankDays || 0)
-                + '&month=' + ((this._shareStats && this._shareStats.monthDays) || 0),
+            path: invite.withRef(
+                '/pages/index/index?challenge=1&streak=' + (this.data.rankDays || 0)
+                    + '&month=' + ((this._shareStats && this._shareStats.monthDays) || 0),
+                'stats'
+            ),
         };
         info.imageUrl = share.getPosterImage(this._shareStats);
         return info;

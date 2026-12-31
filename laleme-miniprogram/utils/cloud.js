@@ -3,6 +3,7 @@
 // 另外保留 container 模式（微信云托管）与 http 模式（本地联调）作为备选。
 
 const CFG_KEY = 'laleme_cloud';
+const invite = require('./invite.js');
 
 const DEFAULTS = {
     // 云备份默认开启：新用户与旧默认账号默认登录并同步；只有用户明确关闭才停止上传（记录仍先存本机）。
@@ -331,6 +332,13 @@ function login(profile, guard) {
                     return;
                 }
                 const loginReq = Object.assign({ code: res.code }, profile || {});
+                // 邀请来源：把首次打开分享链时暂存的 ref/ch 随登录送给服务端。
+                // 服务端只在首次建档时写入归属，老账号重复登录不会改写；成功后清除暂存，失败则保留待重试。
+                const pendRef = invite.pending();
+                if (pendRef && !loginReq.ref) {
+                    loginReq.ref = pendRef.ref;
+                    loginReq.ch = pendRef.ch;
+                }
                 const sent = aborted
                     ? call('/api/login', 'POST', loginReq, { isCancelled: aborted })
                     : call('/api/login', 'POST', loginReq);
@@ -341,6 +349,12 @@ function login(profile, guard) {
                             return;
                         }
                         writeConfig({ token: data.token });
+                        if (data && data.inviteCode) {
+                            invite.setCode(data.inviteCode);
+                        }
+                        if (pendRef) {
+                            invite.clearPending();
+                        }
                         resolve(data);
                     })
                     .catch(reject);

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import npath from 'node:path';
 import { openDb } from './db.js';
 import { exchangeCode, openidFromRequest, signToken, verifyTokenInfo } from './auth.js';
+import { isValidInviteCode, normalizeChannel, cleanInvitePage } from './invite.js';
 import crypto from 'node:crypto';
 import * as friends from './friends.js';
 import * as pk from './pk.js';
@@ -38,6 +39,22 @@ let db;
 // 极简限流：单实例内存计数，够用且不引入依赖。
 // 多实例部署时需换成 Redis，否则各实例各算各的。
 const RATE_WINDOW = 60 * 1000;
+
+// 匿名访问上报限流（按连接 IP，每分钟 60 次）：避免公开接口被刷写 invite_visits
+const visitBuckets = new Map();
+function visitRateLimited(key) {
+  const now = Date.now();
+  if (visitBuckets.size > 5000) {
+    visitBuckets.clear();
+  }
+  const b = visitBuckets.get(key);
+  if (!b || now - b.at > RATE_WINDOW) {
+    visitBuckets.set(key, { at: now, n: 1 });
+    return false;
+  }
+  b.n += 1;
+  return b.n > 60;
+}
 const RATE_LIMIT = 120;
 const rateMap = new Map();
 
@@ -345,13 +362,66 @@ async function handle(req, res) {
       ? code.slice(6)
       : await exchangeCode(code);
     // 建档/更新资料与账号世代在同一事务内完成（注销交错不会留下孤立世代；只使用已持久化的世代签发令牌）
+    // 邀请来源：ref / ch 仅在「首次建档」生效（服务端事务内校验并只写一次），老账号再次登录不会改写归属
     const account = await db.loginAccount(openid, {
       nick: body.nick,
       avatar: body.avatar,
       settings: body.settings,
+      inviteRef: body.ref,
+      inviteChannel: body.ch,
     });
     const count = await db.countRecords(openid);
-    send(res, 200, { token: signToken(openid, account.gen), profile: account.profile, recordCount: count });
+    send(res, 200, {
+      token: signToken(openid, account.gen),
+      profile: account.profile,
+      recordCount: count,
+      inviteCode: account.inviteCode || '',
+    });
+    return;
+  }
+
+  // 邀请链接访问上报（无需登录）：只记录有效邀请码的访问，供「访问 → 注册」漏斗统计。
+  // 访客身份仅从签名令牌（或测试环境 debug 头）解析，不信任请求体里自报的身份。
+  if (path === '/api/invite/visit' && req.method === 'POST') {
+    const ipKey = String((req.socket && req.socket.remoteAddress) || 'unknown');
+    if (visitRateLimited(ipKey)) {
+      send(res, 200, { ok: false });
+      return;
+    }
+    let body = {};
+    try {
+      body = await readBody(req);
+    } catch {
+      body = {};
+    }
+    const ref = typeof body.ref === 'string' ? body.ref.trim() : '';
+    if (!isValidInviteCode(ref)) {
+      send(res, 200, { ok: false });
+      return;
+    }
+    const inviter = await db.inviteOwner(ref);
+    if (!inviter) {
+      send(res, 200, { ok: false });
+      return;
+    }
+    const auth = req.headers.authorization || '';
+    let visitor = '';
+    if (auth.startsWith('Bearer ')) {
+      const info = verifyTokenInfo(auth.slice(7).trim());
+      if (info) {
+        visitor = info.openid || '';
+      }
+    } else if (ALLOW_DEBUG_AUTH && req.headers['x-debug-openid']) {
+      visitor = String(req.headers['x-debug-openid']);
+    }
+    await db.logInviteVisit({
+      ref,
+      inviterOpenid: inviter,
+      visitorOpenid: visitor || null,
+      channel: normalizeChannel(body.ch),
+      page: cleanInvitePage(body.page),
+    });
+    send(res, 200, { ok: true });
     return;
   }
 
@@ -399,6 +469,17 @@ async function handle(req, res) {
 
   if (rateLimited(openid)) {
     fail(res, 429, 'too_many_requests', '操作太频繁，请稍后再试');
+    return;
+  }
+
+  // 自己的邀请码（分享链接携带的 ref）：没有则补发一次并返回，客户端缓存后用于所有分享入口
+  if (path === '/api/invite/me' && req.method === 'GET') {
+    const code = await db.ensureInviteCode(openid);
+    if (!code) {
+      fail(res, 404, 'user_not_found', '账号不存在，请重新进入小程序');
+      return;
+    }
+    send(res, 200, { code });
     return;
   }
 

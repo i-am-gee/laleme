@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.4**（PK 榜加入前弹出授权确认弹窗 + 微信昵称填写；云备份默认开启、已参与过 PK 的用户默认启用云同步） |
-| 包体 | 上传 1422831B ≈ 1.36MB（体验版 1.28.4；预览 1422369B） |
+| 当前版本 | **1.28.5**（全部分享入口接入邀请来源追踪：服务端邀请码、ref/ch 链接参数、首次建档归属与访问日志） |
+| 包体 | 上传 1426603B ≈ 1.36MB（体验版 1.28.5；预览 1426141B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -146,6 +146,8 @@ laleme-miniprogram/
 | `laleme_share_badge` | 是否已解锁「黄金大屎官」（=1） | `share.js` |
 | `laleme_gold_off` | 用户是否主动切回普通外观（=1） | `share.js` |
 | `laleme_privacy_agreed` | 隐私授权已同意 | `privacy-popup.js` / 首页 |
+| `laleme_invite_code` | 我的邀请码（服务端下发 `i_`+24 hex，分享链接 `ref` 参数用） | `utils/invite.js`（登录响应/prefetch 写入） |
+| `laleme_invite_ref` | 待归属的邀请来源 `{ref, ch, page, ts, reported}`：首次打开分享链暂存，登录成功才清除 | `utils/invite.js::capture` / `cloud.js::login` |
 | `laleme_cloud` | 云配置：`choice`（'' 未选择 / 'on' 已开启 / 'off' 已关闭 / 'suspended' 旧版有历史待确认）、`enabled`（由 choice 推导）、token、游标、lastSync | `cloud.js` / `sync.js` |
 | `laleme_local_cleared` | 本机清空后到再次明确开启云同步前的同步封锁标记 | `sync.js::markLocalCleared`（`enable()` 清除） |
 | `laleme_clear_pending` | 清空进行中/未完成的持久标记：期间 `app.settleExpiredTimer` 不自动落库；全部清理成功才移除 | `pages/data/data.js::doClear`（仅全部清理成功后移除；`enable()` 遇该标记直接拒绝并引导先完成清空） |
@@ -347,6 +349,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
+- [ ] 后台提审 1.28.5（邀请来源追踪；体验版已上传 1426603B、真机预览已推 1426141B，服务端已部署并完成迁移；真机需测：A 分享任一页面 → B 首次打开并登录 → 服务端 users 表 B 的 `invited_by`=A 的 openid、`invite_channel`=对应入口；B 再次打开 C 的链接不改写；访问日志有对应 invite_visits 行）
 - [ ] 后台提审 1.28.4（体验版已上传 1422831B、真机预览已推 1422369B；真机需验证：点「加入 PK 榜」先弹微信原生授权确认弹窗「申请使用你的微信昵称」→ 允许 → 底部弹层自动聚焦、键盘上方出现微信昵称候选条 → 点选 → 「授权并加入 PK 榜」入榜且昵称正确；若自动聚焦未弹键盘，点「授权并加入 PK 榜」应再次拉起键盘并提示「请在键盘上方点选微信昵称」）
 - [ ] 后台提审 1.28.2（体验版已上传 1420963B、真机预览已推 1420501B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
 - [x] 1.28.0 分享页三风格海报改版完成，Codex 四轮复核「通过」，体验版已上传（见版本历史 1.28.0）；体验版阶段需真机验证：长按微信图片菜单（好友/群聊/保存后发朋友圈）、接收侧扫码落到普通首页、Android 字体回退与离屏 canvas、系统大字体与 VoiceOver
@@ -367,6 +370,7 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
+| 1.28.5 | 全部分享入口接入邀请来源追踪：服务端 `src/invite.js`（邀请码 `i_`+24 hex、频道白名单、页面清洗）；`users` 增加 `invite_code`（唯一）/`invited_by`/`invited_at`/`invite_channel` 列 + `invite_visits` 访问日志表；`POST /api/login` 收 `ref/ch`、首次建档事务内只写一次归属并返回自己的 `inviteCode`，老账号再带 ref 不改写；新增 `GET /api/invite/me`（登录后取/补发邀请码）与 `POST /api/invite/visit`（匿名访问上报，按 IP 限流）；注销时清邀请引用；客户端 `utils/invite.js`（缓存邀请码、首次打开分享链暂存 ref/ch、`withRef`、`timelineQuery`、访问上报、`prefetch`）；首页/战报/段位/我的/PK 榜/朋友圈全部分享路径接入；隐私条款新增 1.3 邀请来源说明 |
 | 1.28.4 | 加入 PK 榜先弹微信原生授权确认弹窗：`onJoin()` 在无可用昵称时先 `wx.showModal({title:'申请使用你的微信昵称', confirmText:'允许', cancelText:'暂不加入'})`，说明用途（仅展示昵称/段位/打卡天数）后进入微信昵称填写弹层；已有可用昵称仍直接进弹层确认。弹层说明写明「微信已不再提供昵称授权弹窗，只能由你点选确认」；空昵称点「授权并加入 PK 榜」改为先复位再置 `sheetFocus` 重新拉起键盘并提示「请在键盘上方点选微信昵称」。平台限制：`wx.getUserProfile` 已无授权弹窗，微信无任何 API 可再次拉起「获取昵称头像」官方授权弹窗，因此用原生 showModal 确认 + 官方昵称填写替代，不仿冒官方授权界面 |
 | 1.28.3 | PK 榜加入改为微信昵称授权：`pages/friends` 昵称弹层改用微信官方头像昵称填写能力 `<input type="nickname">`（不再让用户手打昵称），首次无可用昵称时自动聚焦并拉起键盘上方的微信昵称建议，点选一键填入；弹层改为 `<form bindsubmit>` + `<button form-type="submit">` 收集昵称（规避昵称安全检测异步清空），失焦兜底读值并复位 focus；文案改为「授权并加入 PK 榜」，隐私条款同步为「通过微信昵称选择并确认加入 PK 榜时保存」；`wx.getUserProfile` 已回收真实昵称，不采用 |
 | 1.28.2 | 云备份默认开启、已参与过 PK 的用户默认启用云同步：`utils/cloud.js` DEFAULTS 改 `enabled:true, choice:'on'`；`normalizeChoice(raw, pkJoined)` 中明确关闭（`choice:'off'` 或旧版 `enabled:false` 无 choice）优先保留关闭，`laleme_pk_joined===1` 且非明确关闭强制 `'on'`，旧默认 `enabled:true`/旧同步历史/1.27–1.28 `choice:''` → `'on'`，`choice:'enabling'` 中断有历史 → `'suspended'`、无历史 → `'off'`；`readConfig()` 读取 `laleme_pk_joined`；默认开启后 app 后台 `ensureToken→syncNow` 自动登录同步（隐私指引同意前仍不上传），本机清空/关闭仍写 `choice:'off'` 且不被旧 PK 标记拉回。隐私与页面文案同步：`constants.js` 隐私指引（云备份默认开启/已参与 PK 默认保持开启，更新日期 2026-12-31）、`privacy-popup.js` 摘要、`me.wxml` 关于文案、`me.js` 云同步提示、`data.wxml` 导入提示、`friends.wxml` 关闭态文案、`README.md`。测试 `tests/audit-fixes.test.js` R01 重写（默认开启/PK 默认启用/明确关闭优先/enabling 中断/空库 syncNow 返回 not_logged_in），三时区 31 项 + 其余全过 |
@@ -464,6 +468,58 @@ wechatide -c ide auto_preview --project $P
 - 5:4 通用分享海报（`utils/share.js`，index/stats/me 三页共用）：v1.27.0 起 `POSTER_VERSION=6`（键含年月、逐格状态 `_`blank/`0`/`t`today/`1`/`2`(>1 金点)、今日、连签、本月天数、徽章；`getPosterImage(stats)` 未命中或无快照一律回退 `/assets/share/cover-5x4.png`；在途绘制以自增 token 校验任务身份，`clearShareState()` 递增 `drawSeq` 作废旧回调；段位页 `onSyncDone` 会刷新 `_shareStats` 并重绘）；500×400 单张九宫格版式不变（padX 10/padY 11/gap 6/tile 156×122/radius 13）：①品牌+标语 ②本月打卡 N 天 ③成就徽章 2×2 ④💩顺顺打卡 ⑤中心利益点「每天 10 秒 / 记下肠道小信号 / 看懂自己的节律」⑥本月日历小块 ⑦连续 N 天 ⑧「连续记录攒段位 / 每年有顺顺年报」⑨小程序码 84px +「微信扫码 · 免费记录」；`loadBadgeImages` 同时预加载徽章与码。
 - 验收与证据（v1.28.0 三风格分享页，2026-12-31）：`node tests/annual-poster.test.js` 29/29（含铭牌对比度断言与离屏合成抛错恢复断言）、`node tests/annual-report.test.js` 17/17（三时区 Asia/Shanghai、UTC、America/New_York 均全过）、`tests/audit-fixes.test.js` 31/31、`npm --prefix laleme-server test` 194 项全过。模拟器（iPhone 17 402×874、iPhone 12/13 mini 375×812，112 条记录 / 未定级）：分享页实测海报 334×445 / 295×393，第 4 屏 370×493 / 343×457，两档一屏无滚动、生成中/失败/重试均无溢出；短窗口（假窗口高 430）验证 `shareScroll=true` 可滚动页上滑 63px 后重测仍保持 scroll（不因视口坐标高估而切回一屏被裁切）、恢复真实窗口回到 334×445；第 4 屏假窗口高 470 验证 `reportScroll=true` 且重测仍为 scroll、恢复后 370×493；临界高度按 Codex 场景验证：剩高约 130px → 先进入紧凑态一屏放下（106×141、scroll=false），剩高约 100px → 紧凑后仍不足才滚动（370×493、compact=false）；节点零高度注入：分享页 hint/styles/foot 分别为 0 与第 4 屏 chips/actions 分别为 0 时均落入滚动兜底（370×493、scroll=true），恢复测量后回到 334×445 / 370×493 一屏；分享图 `<image>` 实际节点 aria-label 实测为「分享海报：顺风封面，称号晨间顺风羊，长按海报分享」；三风格 1080×1440 PNG 与 240px 并排对比见 `docs/annual-report/poster-v3-{morning,streak,month,month-count,morning-gold}.png`、`poster-v3-compare-240.png`；页面截图 `15-share-redesign-17-morning.png`、`16-share-redesign-17-streak.png`、`17-share-redesign-17-month.png`、`18-share-redesign-17-month-count.png`、`19/20-share-redesign-mini-{morning,streak}.png`、`21-share-redesign-mini-error.png`、`22/23-share-redesign-stage4-{17,mini}.png`、`24-share-redesign-generating-17.png`、`25-share-redesign-17-gold.png`。已验证：快速 A→B→C 切换（含次数开关）、开→关次数、重复点已选项保持图片与就绪态、生成中返回第 4 屏再进入保留选择、第 4 屏始终无次数模型、旧图在切换后立即失去长按入口、失败注入 `asset_qr` → 重试成功、黄金段位在模拟器经离屏缓冲重着色（暖杏底无杂边，徽章与三颗闪光正确）、相册写入 API 调用数为 0、控制台无报错。未验证（待真机/Codex 验收）：真实微信长按菜单保存/转发/朋友圈选图与接收端扫码落地、Android 宋体回退/离屏 canvas 兼容、系统大字体与胶囊避让实测。
 - 历史：v1.25.5 的「我的顺顺盖章卡」九宫格方案（Codex 设计、四轮整改记录）已于 v1.26.0 下线，九宫格相关交付仅保留在 `docs/annual-rank-posters/` 设计稿与 git 历史（`f2ddb73` 等）。
+
+## 邀请来源追踪（v1.28.5）
+
+**目标**：每个新用户首次建档时记录「谁邀请了他 / 从哪个分享入口来」，全部分享入口统一携带，来源不可被后续链接改写或丢失。
+
+### 服务端
+- 字段：`users` 增加 `invite_code`（唯一，`i_` + 24 位十六进制，服务端随机生成）、`invited_by`（邀请人 openid）、`invited_at`（毫秒时间戳）、`invite_channel`；新表 `invite_visits (id, ref_code, inviter_openid, visitor_openid, channel, page, created_at)` 记录访问漏斗。SQLite / MySQL 都有建表与迁移（`ensureColumn`/`ensureIndex`，老库自动补列）。
+- 邀请码只由服务端生成（`src/invite.js::makeInviteCode`）；`/api/login`、`/api/invite/visit` 只接受 `/^i_[a-f0-9]{24}$/` 且能在 `users.invite_code` 查到；大小写/增删字符一律失效。频道白名单：`home / rank / stats / me / pk / home_timeline / pk_timeline / other`，其他值归一为 `other`；`page` 仅保留 `[a-z0-9_/-]{1,32}`。
+- 归属写入在 `db.loginAccount` 同一事务内：**仅当 `users` 无该 openid（首次建档）** 才查邀请码并写 `invited_by/invited_at/invite_channel`；`inviteRef` 等于自己或查无此码则忽略。老账号（包括历史用户）再登录带 ref 不改写、不补归属。并发/邀请码唯一冲突有重试。
+- 接口：`POST /api/login` 收 `ref`、`ch`，返回 `inviteCode`；`GET /api/invite/me`（需令牌）取或补发自己的邀请码；`POST /api/invite/visit`（匿名，位于鉴权门之前，按 IP 60 次/分钟限流）记录有效码访问，访客身份只从签名令牌（或测试 debug 头）解析，不信任请求体。
+- 注销 `purgeUser`：删除该 openid 的 `invite_visits` 行，并把以他为邀请人的 `users.invited_by/invited_at/invite_channel` 清空，不留已注销账号的 openid 引用。
+
+### 客户端
+- `utils/invite.js`：`capture(query,page)` 校验 `ref` 后**首次归属优先**写入 `laleme_invite_ref`（已有待归属记录不覆盖，非法 ref 不落库）；App.onLaunch/onShow 与首页/PK 榜 onLoad 都调用（冷启动、热启动、分享落地均覆盖）；`cloud.login()` 自动带 `ref/ch`，成功后缓存响应 `inviteCode` 并清除暂存，失败保留待重试；`prefetch()` 在已登录但无缓存码时 `GET /api/invite/me`（不额外 wx.login，避免并发）；`reportVisit()` 在同意隐私且云同步开启时上报一次访问（成功标记 `reported`，失败下次重试）。
+- 分享路径：统一经 `invite.withRef(path, channel)` 追加 `ref`（有码时）与 `ch`，保留原 query。入口：首页 `share.makeShareInfo(stats,'home')`、首页晋级战报 `'rank'`、段位页 `'stats'`、我的页 `share.makeShareInfo(stats,'me')`、PK 榜 `'pk'`；朋友圈 `onShareTimeline` 返回 `query: invite.timelineQuery('home_timeline' | 'pk_timeline')`。
+- 隐私：`utils/constants.js` PRIVACY_TEXT 1.3 说明邀请来源记录（更新/生效日期 2027-01-01）；`PRIVACY_SUMMARY` 第 3 条补充匿名邀请码。**未覆盖**：年报海报长按分享走静态图片+静态小程序码（不经过分享卡片路径，无法带参数）；未登录/明确关闭云同步且无令牌的用户分享时不带 ref（不伪造占位值，待其登录后新分享自带）。
+
+### 查询 SQL（生产 MySQL；`MYSQL_PWD` 等从 `/etc/laleme-server.env` 读取）
+
+```sql
+-- 1) 每个被邀请用户由谁邀请（含入口、时间；invited_by 为空的为自然/历史用户）
+SELECT u.openid AS invitee_openid, u.nick AS invitee_nick,
+       u.invited_by AS inviter_openid, inv.nick AS inviter_nick,
+       u.invite_channel, FROM_UNIXTIME(u.invited_at / 1000) AS invited_at
+FROM users u LEFT JOIN users inv ON inv.openid = u.invited_by
+WHERE u.invited_by IS NOT NULL
+ORDER BY u.invited_at DESC;
+
+-- 2) 按邀请人汇总拉新人数
+SELECT u.invited_by AS inviter_openid, inv.nick AS inviter_nick,
+       COUNT(*) AS invited_users
+FROM users u LEFT JOIN users inv ON inv.openid = u.invited_by
+WHERE u.invited_by IS NOT NULL
+GROUP BY u.invited_by, inv.nick ORDER BY invited_users DESC;
+
+-- 3) 分享访问漏斗（按邀请码 / 入口）
+SELECT ref_code, inviter_openid, channel, page,
+       COUNT(*) AS visits, COUNT(visitor_openid) AS logged_visits,
+       FROM_UNIXTIME(MIN(created_at) / 1000) AS first_at, FROM_UNIXTIME(MAX(created_at) / 1000) AS last_at
+FROM invite_visits GROUP BY ref_code, inviter_openid, channel, page ORDER BY visits DESC;
+
+-- 4) 从访问到注册：某码带来的访问数 vs 注册归属数
+SELECT v.ref_code, COUNT(*) AS visits
+FROM invite_visits v GROUP BY v.ref_code ORDER BY visits DESC;
+SELECT inv.invite_code AS ref_code, COUNT(*) AS registered
+FROM users u JOIN users inv ON inv.openid = u.invited_by
+GROUP BY inv.invite_code;
+```
+
+验证：`laleme-server/test/invite.test.js`（26 项：邀请码格式/权限/首次建档归属/不可改写/非法与篡改 ref 忽略/非法频道归一/访问日志/唯一约束/按邀请人反查）；`tests/invite.test.js`（16 项：客户端校验、withRef/timelineQuery、首次归属不覆盖、访问上报去重与失败重试、登录带 ref 且失败保留、prefetch）；`migrate.test.js` 增加老 users 表补列、补发邀请码、不追溯归属。
+
+---
 
 ## 十一、敏感信息与脱敏红线
 

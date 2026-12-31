@@ -3,6 +3,7 @@
 // 缓存于模块级变量：同统计数据只绘制一次，index/stats/me 共用
 
 const { SHARE_TITLES, BADGES, monthCalendar, streakDays, achievements } = require('./constants.js');
+const invite = require('./invite.js');
 
 let cachedPath = '';
 let cachedKey = '';
@@ -70,12 +71,13 @@ function makeTitle(streak, month) {
 }
 
 // 统一的分享信息：任何页面发出，好友看到的都是同一张卡片（标题 + 挑战落地页 + 海报图）
-function makeShareInfo(stats) {
+// 路径统一经 invite.withRef 追加邀请码 ref 与分享入口 ch，落地页据此记录来源
+function makeShareInfo(stats, channel) {
     const streak = (stats && stats.streak) || 0;
     const month = (stats && stats.monthDays) || 0;
     const info = {
         title: makeTitle(streak, month),
-        path: '/pages/index/index?challenge=1&streak=' + streak + '&month=' + month,
+        path: invite.withRef('/pages/index/index?challenge=1&streak=' + streak + '&month=' + month, channel || 'home'),
         imageUrl: getPosterImage(stats),
     };
     return info;

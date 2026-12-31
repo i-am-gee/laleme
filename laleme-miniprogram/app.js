@@ -51,8 +51,14 @@ App({
         }
     },
 
-    onLaunch() {
+    onLaunch(options) {
         this.ensureRegisteredAt();
+        // 邀请来源：冷启动时就把分享链上的 ref/ch 暂存下来（首次归属优先，登录成功后才清除）
+        try {
+            require('./utils/invite.js').capture(options && options.query, 'app');
+        } catch (e) {
+            // 忽略
+        }
         // 注册微信官方隐私授权监听：哪一页触发隐私接口，就在哪一页就地弹窗应答
         // （请求调度、只结算一次、离开页面自动收尾见 utils/privacy-auth.js）
         if (wx.onNeedPrivacyAuthorization) {
@@ -89,7 +95,13 @@ App({
         this.syncInBackground();
     },
 
-    onShow() {
+    onShow(options) {
+        // 邀请来源：热启动/从分享卡片进入时补捕获 query（同一次冷启动已在 onLaunch 捕获，这里幂等）
+        try {
+            require('./utils/invite.js').capture(options && options.query, 'app');
+        } catch (e) {
+            // 忽略
+        }
         // 每次打开小程序先置待播；是否真正弹出由启动动画组件按「当天首次」判断（同一次打开内切换 tab/页面不重复）
         this.globalData.launchIntroPending = true;
         // 一起蹲：优先补办退出/关云/注销的待确认清理，再恢复心跳与待确认结束
@@ -100,6 +112,12 @@ App({
         }
         // 从后台回来、切页回来都可能产生本地改动，节流后补一次同步（清理任务期间会被拦截）
         this.syncInBackground();
+        // 邀请来源：补报访问记录、补拉自己的邀请码（内部按隐私同意与云同步开关门控，失败静默）
+        try {
+            require('./utils/invite.js').resume();
+        } catch (e) {
+            // 忽略
+        }
     },
 
     onHide() {

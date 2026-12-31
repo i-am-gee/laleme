@@ -283,7 +283,7 @@ Page(Object.assign({
 
     onShareAppMessage() {
         share.trackShare();
-        return share.makeShareInfo(this._shareStats);
+        return share.makeShareInfo(this._shareStats, 'me');
     },
 
     // 分享按钮按下即震
