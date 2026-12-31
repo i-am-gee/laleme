@@ -2,7 +2,7 @@
 <template name="annualPoster">
     <view class="annual-poster-card" aria-label="羊年顺顺朋友圈海报">
         <block wx:if="{{src}}">
-            <image class="annual-poster-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" />
+            <image class="annual-poster-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" show-menu-by-longpress="{{slot === 'share'}}" />
         </block>
         <block wx:elif="{{error}}">
             <view class="annual-poster-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview">
@@ -19,7 +19,7 @@
 
 <view class="annual-page" style="padding-top: {{navTop}}px;">
     <view class="annual-appbar">
-        <view class="annual-back {{saving ? 'is-disabled' : ''}}" bindtap="onBack" hover-class="annual-back-pressed" aria-role="button" aria-disabled="{{saving}}" aria-label="返回">‹ {{backLabel}}</view>
+        <view class="annual-back" bindtap="onBack" hover-class="annual-back-pressed" aria-role="button" aria-label="返回">‹ {{backLabel}}</view>
         <view class="annual-apptitle">我的顺顺年报</view>
         <view class="annual-year">2026</view>
     </view>
@@ -216,23 +216,29 @@
             <view class="annual-share-head">
                 <view class="annual-overline">朋友圈视角</view>
                 <view class="annual-h2">预览分享海报</view>
-                <view class="annual-intro">选一只羊，保存成朋友圈海报；海报会公开你的称号与段位（便便颜色跟着段位走），发朋友圈晒晒吧。</view>
+                <view class="annual-intro">选一只羊，生成朋友圈海报；长按海报图片即可保存到相册或转发给朋友。海报会公开你的称号与段位（便便颜色跟着段位走），发朋友圈晒晒吧。</view>
             </view>
             <template is="annualPoster" data="{{src: sharePreview, error: sharePreviewError, slot: 'share'}}" />
-            <view class="annual-choices {{saving ? 'is-disabled' : ''}}">
+            <view class="annual-choices">
                 <view class="annual-choices-legend">选择一个称号</view>
                 <view class="annual-choice-row">
-                    <view class="annual-choice {{item.selected ? 'selected' : ''}}" wx:for="{{themeOptions}}" wx:key="key" data-key="{{item.key}}" bindtap="onPickTheme" hover-class="annual-choice-hover" aria-role="button" aria-label="{{item.title}}" aria-disabled="{{saving}}">{{item.title}}</view>
+                    <view class="annual-choice {{item.selected ? 'selected' : ''}}" wx:for="{{themeOptions}}" wx:key="key" data-key="{{item.key}}" bindtap="onPickTheme" hover-class="annual-choice-hover" aria-role="button" aria-label="{{item.title}}">{{item.title}}</view>
                 </view>
             </view>
-            <view class="annual-switch-row {{saving ? 'is-disabled' : ''}}" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}" aria-disabled="{{saving}}">
+            <view class="annual-switch-row" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}">
                 <text class="annual-switch-label">在海报上显示我的年度记录次数</text>
                 <view class="annual-switch {{includeCount ? 'on' : ''}}"><view class="annual-switch-knob"></view></view>
             </view>
             <view class="annual-actions annual-actions-report">
-                <button class="annual-btn annual-btn-primary {{saving || (!sharePreviewReady && !sharePreviewError) ? 'is-saving' : ''}}" hover-class="annual-btn-primary-hover" bindtap="onMainAction" disabled="{{saving || (!sharePreviewReady && !sharePreviewError)}}" aria-disabled="{{saving || (!sharePreviewReady && !sharePreviewError)}}">{{saving ? '正在保存…' : (sharePreviewError ? '重新生成预览' : (sharePreviewReady ? '保存海报到相册' : (sharePreview ? '正在加载预览…' : '正在生成海报…')))}}</button>
-                <button class="annual-btn annual-btn-secondary annual-btn-home {{saving ? 'is-disabled' : ''}}" hover-class="annual-btn-secondary-hover" bindtap="goHome" disabled="{{saving}}" aria-disabled="{{saving}}">回到首页</button>
-                <view class="annual-foot {{saveFeedbackError ? 'annual-foot-error' : ''}}" wx:if="{{saveFeedback}}">{{saveFeedback}}</view>
+                <button wx:if="{{sharePreviewError}}" class="annual-btn annual-btn-primary" hover-class="annual-btn-primary-hover" bindtap="onMainAction">重新生成预览</button>
+                <view wx:elif="{{sharePreviewReady}}" class="annual-longpress-tip">
+                    <text class="annual-longpress-tip-main">长按海报图片保存到相册</text>
+                    <text class="annual-longpress-tip-sub">也可以直接转发给朋友或发朋友圈</text>
+                </view>
+                <view wx:else class="annual-longpress-tip annual-longpress-tip-loading">
+                    <text class="annual-longpress-tip-main">{{sharePreview ? '正在加载预览…' : '正在生成海报…'}}</text>
+                </view>
+                <button class="annual-btn annual-btn-secondary annual-btn-home" hover-class="annual-btn-secondary-hover" bindtap="goHome">回到首页</button>
             </view>
         </view>
     </view>

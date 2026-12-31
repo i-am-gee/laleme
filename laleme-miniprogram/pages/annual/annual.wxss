@@ -274,6 +274,36 @@
     padding-left: 12rpx;
 }
 
+.annual-longpress-tip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6rpx;
+    padding: 20rpx 24rpx;
+    border-radius: 28rpx;
+    background: var(--an-sand);
+    border: 2rpx dashed #d8b892;
+    text-align: center;
+}
+
+.annual-longpress-tip-loading {
+    opacity: 0.72;
+}
+
+.annual-longpress-tip-main {
+    font-size: 28rpx;
+    font-weight: 700;
+    color: var(--an-rust-dark);
+    line-height: 1.35;
+}
+
+.annual-longpress-tip-sub {
+    font-size: 22rpx;
+    color: var(--an-muted);
+    line-height: 1.4;
+}
+
 .annual-foot {
     text-align: center;
     color: var(--an-muted);

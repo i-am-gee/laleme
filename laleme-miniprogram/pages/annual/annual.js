@@ -103,9 +103,6 @@ Page({
         showPrivacy: privacyPopup.data.showPrivacy,
         privacySummary: privacyPopup.data.privacySummary,
         privacyContractName: privacyPopup.data.privacyContractName,
-        saving: false,
-        saveFeedback: '',
-        saveFeedbackError: false,
     },
 
     onLoad() {
@@ -120,11 +117,7 @@ Page({
         this._shareModel = null;
         this._rankKey = 'none';
         this._consented = false;
-        this._albumTimer = null;
         this._themeBg = '#963b31';
-        this._saving = false;
-        this._saveToken = 0;
-        this._lastExportPath = '';
         this._reportLayout = null;
         this._shareLayout = null;
         this._exportQueue = Promise.resolve();
@@ -158,9 +151,6 @@ Page({
     onUnload() {
         this._destroyed = true;
         privacyPopup.onPageUnload(this);
-        this._saveToken = (this._saveToken || 0) + 1;
-        this._saving = false;
-        this._releaseAlbumTimer();
         this._previewWanted = { report: '', share: '' };
         this._clearPreviewLoadTimer('report');
         this._clearPreviewLoadTimer('share');
@@ -185,9 +175,6 @@ Page({
     },
 
     goHome() {
-        if (this._saving) {
-            return;
-        }
         this._cancelGeneration();
         // 统一回到普通首页链路（Tab 页）：不依赖上一页来源；switchTab 会关闭年报页并恢复底栏
         const fallback = function () {
@@ -201,9 +188,6 @@ Page({
     },
 
     onBack() {
-        if (this._saving) {
-            return;
-        }
         const view = this.data.view;
         if (view === 'share') {
             this._showStage(3);
@@ -355,7 +339,6 @@ Page({
         this._clearPreviewLoadTimer('report');
         this._clearPreviewLoadTimer('share');
         this._generating = false;
-        this._saving = false;
         const meta = stageMeta(0, report);
         this.setData({
             view: 'report',
@@ -389,9 +372,6 @@ Page({
             selectedThemeKey: first.key,
             cardBg: first.color,
             includeCount: false,
-            saving: false,
-            saveFeedback: '',
-            saveFeedbackError: false,
         });
     },
 
@@ -457,9 +437,6 @@ Page({
             cardBg: theme.color,
             includeCount: this._includeCount,
             themeOptions: themeOptions(this._themes, theme.key),
-            saveFeedback: '',
-            saveFeedbackError: false,
-            saving: false,
             reportPreview: '',
             reportPreviewError: '',
             reportPreviewReady: false,
@@ -471,7 +448,7 @@ Page({
     },
 
     onPickTheme(e) {
-        if (this.data.view !== 'share' || !this._report || this._saving) {
+        if (this.data.view !== 'share' || !this._report) {
             return;
         }
         const key = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.key : '';
@@ -496,14 +473,12 @@ Page({
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             themeOptions: themeOptions(this._themes, theme.key),
-            saveFeedback: '',
-            saveFeedbackError: false,
         });
         this._renderPreview('share', shareLayout);
     },
 
     onToggleCount() {
-        if (this.data.view !== 'share' || !this._report || this._saving) {
+        if (this.data.view !== 'share' || !this._report) {
             return;
         }
         const theme = themeByKey(this._themes, this._themeKey);
@@ -517,8 +492,6 @@ Page({
         this.setData({
             includeCount: this._includeCount,
             shareModel: model,
-            saveFeedback: '',
-            saveFeedbackError: false,
         });
         this._renderPreview('share', shareLayout);
     },
@@ -925,86 +898,9 @@ Page({
         });
     },
 
-    // 相册计时：从真正调用写入开始计时；等待微信隐私授权弹窗期间暂停，授权后继续剩余时长
-    _releaseAlbumTimer() {
-        const st = this._albumTimer;
-        if (st && st.timer) {
-            clearTimeout(st.timer);
-            st.timer = null;
-        }
-        this._albumTimer = null;
-    },
-
-    _pauseAlbumTimer() {
-        const st = this._albumTimer;
-        if (!st || !st.timer) {
-            return;
-        }
-        clearTimeout(st.timer);
-        st.timer = null;
-        st.remaining = Math.max(0, st.remaining - (Date.now() - st.startedAt));
-        st.paused = true;
-    },
-
-    _resumeAlbumTimer() {
-        const st = this._albumTimer;
-        if (!st || st.timer) {
-            return;
-        }
-        st.paused = false;
-        st.startedAt = Date.now();
-        st.timer = setTimeout(function () {
-            st.timer = null;
-            if (typeof st.onExpire === 'function') {
-                st.onExpire();
-            }
-        }, Math.max(1, st.remaining));
-    },
-
-    _saveToAlbum(filePath) {
-        const that = this;
-        return new Promise(function (resolve, reject) {
-            if (!wx.saveImageToPhotosAlbum) {
-                reject(new Error('album unsupported'));
-                return;
-            }
-            let done = false;
-            function finish(err) {
-                if (done) {
-                    return;
-                }
-                done = true;
-                that._releaseAlbumTimer();
-                if (err) {
-                    reject(err);
-                } else {
-                    resolve();
-                }
-            }
-            that._albumTimer = {
-                remaining: 10000,
-                startedAt: Date.now(),
-                timer: null,
-                paused: false,
-                onExpire: function () {
-                    const err = new Error('album write timeout');
-                    err.code = 'album_timeout';
-                    finish(err);
-                },
-            };
-            that._resumeAlbumTimer();
-            wx.saveImageToPhotosAlbum({
-                filePath: filePath,
-                success: function () { finish(null); },
-                fail: function (err) { finish(err || new Error('save failed')); },
-            });
-        });
-    },
-
-    // 微信隐私授权：触发页就地弹窗；等待授权期间相册计时暂停
+    // 微信隐私授权：触发页就地弹窗（相册写入已移除，保留通用弹窗能力）
     showPrivacyPopup() {
         privacyPopup.methods.showPrivacyPopup.call(this);
-        this._pauseAlbumTimer();
     },
     onPrivacyAgree() {
         privacyPopup.methods.onPrivacyAgree.call(this);
@@ -1015,99 +911,11 @@ Page({
     goPrivacyPage() {
         privacyPopup.methods.goPrivacyPage.call(this);
     },
-    afterPrivacyAgree() {
-        this._resumeAlbumTimer();
-    },
-    afterPrivacyDecline() {
-        this._resumeAlbumTimer();
-    },
 
-    // 分享页主按钮随状态切换：失败态即「重新生成预览」（与占位图共用同一重试入口），就绪才保存
+    // 预览失败时的重试入口；海报改为长按图片保存/转发，不再调用相册写入
     onMainAction() {
-        if (this._saving) {
-            return;
-        }
         if (this.data.sharePreviewError) {
             this.onRetryPreview({ currentTarget: { dataset: { slot: 'share' } } });
-            return;
         }
-        this.onSaveCard();
-    },
-
-    onSaveCard() {
-        if (this._saving || this.data.view !== 'share' || !this._shareModel) {
-            return;
-        }
-        const layout = this._shareLayout;
-        const filePath = this._sharePreviewPath;
-        if (!layout || !filePath || this._sharePreviewKey !== this._layoutKey(layout) || this.data.sharePreviewReady !== true) {
-            return; // 预览尚未生成或图片尚未解码成功（按钮显示「正在生成预览… / 正在加载预览…」）
-        }
-        this._saving = true;
-        const token = ++this._saveToken;
-        const that = this;
-        haptics.tap && haptics.tap();
-        this._lastExportPath = filePath;
-        this.setData({ saving: true, saveFeedback: '正在保存海报…', saveFeedbackError: false });
-        // 保存复用当前预览对应的 Canvas PNG；写入期间禁止切称号、次数开关、返回与回首页
-        this._saveToAlbum(filePath).then(function () {
-            if (that._destroyed || token !== that._saveToken) {
-                return;
-            }
-            that._saving = false;
-            that.setData({
-                saving: false,
-                saveFeedback: '已保存到相册，可以发朋友圈或发给朋友啦。',
-                saveFeedbackError: false,
-            });
-        }).catch(function (err) {
-            if (that._destroyed || token !== that._saveToken) {
-                return;
-            }
-            that._saving = false;
-            const code = err && err.code;
-            const raw = String(err && (err.errMsg || err.message) || '');
-            // errno 112：小程序隐私协议未声明相册（仅写入）权限，属于平台配置问题而非用户拒绝
-            const scopeNotDeclared = !!(err && (Number(err.errno) === 112 || /privacy agreement/i.test(raw)));
-            const denied = !scopeNotDeclared && /auth|authorize|permission|deny|refuse|privacy/i.test(raw);
-            const missing = !scopeNotDeclared && !denied && /not exist|no such file|file not found|ENOENT|fail file/i.test(raw);
-            if (missing) {
-                // 临时文件已失效：这就是「文件失效时回到重试预览」的路径
-                that._saving = false;
-                that.setData({ saving: false, saveFeedback: '海报预览已失效，请重新生成。', saveFeedbackError: true });
-                that._failPreview('share', filePath, '海报预览已失效，请点击重试。');
-                return;
-            }
-            let message = '海报保存失败，请再试一次。';
-            if (code === 'album_timeout') {
-                message = '相册写入结果未知，请先到相册确认后再试。';
-            } else if (denied) {
-                message = '没有相册权限，请在设置中允许后重试。';
-            } else if (scopeNotDeclared) {
-                message = '相册保存暂不可用，请稍后再试。';
-            }
-            that.setData({
-                saving: false,
-                saveFeedback: message,
-                saveFeedbackError: true,
-            });
-            if (denied) {
-                wx.showModal({
-                    title: '需要相册权限',
-                    content: '保存海报需要「添加到相册」权限，开启后回来点保存即可重试。',
-                    confirmText: '去设置',
-                    cancelText: '稍后',
-                    success: function (res) {
-                        // 页面已卸载或新一轮保存已开始：丢弃迟到的弹窗回调
-                        if (that._destroyed || token !== that._saveToken) {
-                            return;
-                        }
-                        if (res.confirm) {
-                            wx.openSetting({});
-                        }
-                    },
-                });
-            }
-        });
     },
 });
