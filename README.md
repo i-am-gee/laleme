@@ -3,7 +3,7 @@
 > 一款极度克制的肠道健康记录小程序。
 > 记录默认只保存在本机，只有你在「我的」主动开启云同步后才会上传；不上 PK 榜，就没有人看得到你的数据。
 
-[![Version](https://img.shields.io/badge/version-1.28.0-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
+[![Version](https://img.shields.io/badge/version-1.28.1-brown)]() [![Platform](https://img.shields.io/badge/platform-WeChat%20MiniProgram-green)]() [![Storage](https://img.shields.io/badge/storage-local--first%20%2B%20cloud-orange)]() [![Dependencies](https://img.shields.io/badge/dependencies-zero-blue)]()
 
 > **接手开发请先读 [CLAUDE.md](./CLAUDE.md)** —— 项目结构、数据层、设计令牌、踩坑清单与发布流程都在那里，读完即可上手。
 

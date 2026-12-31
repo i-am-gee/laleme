@@ -208,6 +208,7 @@ Page({
         boardError: false,
         cloudOff: false,
         cloudEnabled: true,
+        cloudSuspended: false,
         joined: false,
         count: 0,
         limit: 100,
@@ -391,7 +392,9 @@ Page({
         subscribe.preload();
         const cfg = cloud.readConfig();
         const cloudOn = !!cfg.enabled;
-        this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn, cleanupPending: false, cleanupText: '' });
+        // 旧版开启过云同步的账号升级后处于 suspended（隐私整改要求用户再确认一次）；提示卡据此改成「继续使用云同步」
+        const cloudSuspended = !cloudOn && cfg.choice === 'suspended';
+        this.setData({ cloudEnabled: cloudOn, cloudOff: !cloudOn, cloudSuspended: cloudSuspended, cleanupPending: false, cleanupText: '' });
         // 回前台 / 切回本页：收起旧浮层并停轮询，先向服务端确认当前成员资格
         this._closeOverlaysForConfirm();
         if (squat.hasPendingCleanup()) {
@@ -1171,6 +1174,63 @@ Page({
         const me = this.data.me || {};
         const days = Number(me.streak) || 0;
         return { title: days > 0 ? '我连续 ' + days + ' 天，敢来挑战吗' : '拉了么 PK 榜 · 敢来挑战吗' };
+    },
+
+    // PK 页内直接开启云同步：与「我的」页同一套确认弹窗与 sync.enable 流程（默认关闭，必须用户明确确认）
+    // 开启只代表允许上传/恢复记录，不会自动加入 PK 榜；加入仍需在下方卡片确认昵称
+    onEnableCloud() {
+        const that = this;
+        haptics.tap();
+        const cfg = cloud.readConfig();
+        if (cfg.enabled) {
+            this.onShow();
+            return;
+        }
+        const suspended = cfg.choice === 'suspended';
+        wx.showModal({
+            title: suspended ? '继续使用云同步' : '开启云同步',
+            content: (suspended
+                ? '检测到此前开启过云同步。确认后会把本机记录与云端已有备份合并，用于换手机或清缓存后恢复。'
+                : '开启后，记录会上传到云端，用于换手机或清缓存后恢复。') + '是否加入 PK 榜由你决定；加入后榜友才能看到你的昵称、段位、今日是否记录与连续天数。数据只用于你本人恢复与 PK 榜，可随时关闭并删除云端数据。',
+            confirmText: '开启',
+            cancelText: '再想想',
+            success(res) {
+                if (!res.confirm) {
+                    return;
+                }
+                wx.showLoading({ title: '同步中' });
+                sync.enable({}).then(function () {
+                    wx.hideLoading();
+                    haptics.tap();
+                    try {
+                        squat.onAppShow();
+                    } catch (e) {
+                        // 忽略
+                    }
+                    wx.showToast({ title: '已开启', icon: 'success' });
+                    if (that._visible) {
+                        that.onShow();
+                    }
+                }).catch(function (err) {
+                    wx.hideLoading();
+                    console.warn('[cloud] enable failed', err && err.message, err && err.httpStatus);
+                    const code = err && err.code;
+                    if (code === 'clear_pending' || code === 'cleanup_pending') {
+                        wx.showModal({
+                            title: '暂时无法开启云同步',
+                            content: (err && err.message) || '请先完成未处理的云端操作。',
+                            showCancel: false,
+                            confirmText: '知道了',
+                        });
+                    } else {
+                        wx.showToast({
+                            title: code === 'enable_skipped' ? '开启未完成，请稍后重试' : ((err && err.fromServer) ? err.message : '连不上服务器，请检查网络后重试'),
+                            icon: 'none',
+                        });
+                    }
+                });
+            },
+        });
     },
 
     goMe() {

@@ -326,6 +326,19 @@
     box-shadow: 0 10rpx 28rpx rgba(139, 94, 60, 0.22);
 }
 
+.join-sub {
+    margin-top: 22rpx;
+    text-align: center;
+    font-size: var(--t-footnote);
+    font-weight: 500;
+    color: var(--label-2);
+    padding: 12rpx 0;
+}
+
+.join-sub-hover {
+    opacity: 0.55;
+}
+
 
 
 /* 榜单行：头像 + 两行文字 */
