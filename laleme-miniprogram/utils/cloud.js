@@ -21,9 +21,14 @@ const DEFAULTS = {
     seqCursorId: '',
 };
 
-// 旧版曾用 http://<SERVER_IP> 直连联调，这些设备要迁到正式域名，
-// 否则升级后仍然打 IP，域名校验与证书都用不上。
-const LEGACY_HOSTS = ['http://<SERVER_IP>', 'http://127.0.0.1:3100'];
+// 旧版曾用明文 http 地址直连联调（生产是 https），这些设备要迁到正式域名，
+// 否则升级后仍然打旧地址，域名校验与证书都用不上。本机联调地址不迁移。
+function isLegacyHttpBase(url) {
+    if (typeof url !== 'string' || url.indexOf('http://') !== 0) {
+        return false;
+    }
+    return url.indexOf('http://127.0.0.1') !== 0 && url.indexOf('http://localhost') !== 0;
+}
 
 // 从存储原始对象推导出生效选择（纯函数，便于测试）：
 //   明确关闭（choice:'off'，或旧格式 enabled:false 且无 choice）始终尊重，不被 PK 默认启用覆盖（本机清空/用户关闭不会被旧 PK 标记拉回开启）。
@@ -61,7 +66,7 @@ function readConfig() {
     const cfg = Object.assign({}, DEFAULTS, raw && typeof raw === 'object' ? raw : {});
     cfg.choice = normalizeChoice(raw, pkJoined);
     cfg.enabled = cfg.choice === 'on';
-    if (cfg.baseUrl && LEGACY_HOSTS.some(function (h) { return cfg.baseUrl.indexOf(h) === 0; })) {
+    if (cfg.baseUrl && isLegacyHttpBase(cfg.baseUrl)) {
         cfg.baseUrl = DEFAULTS.baseUrl;
         cfg.mode = DEFAULTS.mode;
         try {

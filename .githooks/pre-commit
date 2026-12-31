@@ -1,0 +1,4 @@
+#!/bin/sh
+# 提交前扫描暂存区：命中公网 IP / 密钥 / SSH 公钥 / 真实 secret 即阻止提交。
+root="$(git rev-parse --show-toplevel)" || exit 1
+exec /usr/bin/env python3 "$root/scripts/secret-guard.py" --staged

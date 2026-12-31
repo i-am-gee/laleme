@@ -1,4 +1,6 @@
-# 部署手册 · <SERVER_IP>
+# 部署手册
+
+> 本手册中的 `<SERVER_IP>`、`<DEPLOY_KEY>`、`<API_DOMAIN>` 为占位符：真实 IP、SSH 密钥与域名只保存在部署机和密码管理器里，不要提交回仓库。
 
 **环境**：Ubuntu 22.04（OpenSSH 8.9p1）　**服务**：Node + MySQL + nginx　**代码**：`/opt/laleme-server`
 
@@ -32,12 +34,26 @@
 
 ## 一、先把部署公钥装上（一次性）
 
-在腾讯云控制台点「登录」（网页终端），执行：
+本机生成部署专用密钥（私钥留在本机 `~/.ssh/`，不要入库、不要外发）：
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/<DEPLOY_KEY> -C "laleme-deploy"
+```
+
+在腾讯云控制台点「登录」（网页终端），把上面生成的 `~/.ssh/<DEPLOY_KEY>.pub` 内容贴进服务器：
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
-echo "<DEPLOY_PUBLIC_KEY>" >> ~/.ssh/authorized_keys
+echo "<粘贴 <DEPLOY_KEY>.pub 的内容>" >> ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
+```
+
+并在服务器启用仅密钥登录（写入 `/etc/ssh/sshd_config.d/99-hardening.conf` 后 `systemctl reload ssh`）：
+
+```
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
 ```
 
 装好之后，本机即可免密执行：
@@ -195,7 +211,7 @@ scp -i ~/.ssh/<DEPLOY_KEY> laleme-server/src/*.js laleme-server/package.json roo
 ssh -i ~/.ssh/<DEPLOY_KEY> root@<SERVER_IP> 'cp /tmp/*.js /opt/laleme-server/src/ && cp /tmp/package.json /opt/laleme-server/ && chown -R www-data:www-data /opt/laleme-server/src /opt/laleme-server/package.json && systemctl restart laleme-server && sleep 2 && systemctl is-active laleme-server && curl -sS http://127.0.0.1:3000/api/health'
 
 # 验证新接口不是 404（用真实令牌，避免对生产账号做任何写操作）
-curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <TOKEN>" https://api.laleme.ariel.today/api/pk/view
+curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <TOKEN>" https://<API_DOMAIN>/api/pk/view
 ```
 
 > 注意：测试/联调不要用生产账号调用 `/api/pk/leave`、自动推进清理任务或 `/api/account`；这些会真实修改生产数据。

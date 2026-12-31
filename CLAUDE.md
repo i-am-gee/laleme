@@ -335,7 +335,7 @@ wechatide -c ide auto_preview --project $P
 
 **服务端改动必须同步部署到生产**（历史上曾只发布小程序端，导致生产停在 12-19 旧代码、`/api/pk/view` 404）：部署后验证 `/api/health` 与 `/api/pk/view`（带真实令牌应返回 200 与 `joined`），并优先在非生产账号上联调；**严禁对生产账号执行退榜（`POST /api/pk/leave`）、关闭云同步或注销等清理调用**。
 
-**生产备份**：`laleme-backup.timer` 每天 03:30 备份 `/opt/laleme-server` 全量代码与 MySQL 全库到独立目录 `/var/backups/laleme/YYYY-MM-DD/`（`code.tar.gz` / `db.sql.gz` / `SHA256SUMS`，root 700，保留 30 天），成功后经 `/etc/laleme-alert.env` 的 `WEBHOOK_URL` 推送 WorkBuddy/企业微信消息；脚本与 systemd 单元在 `laleme-server/deploy/backup.sh`、`laleme-backup.{service,timer}`，手动触发 `systemctl start laleme-backup.service`。旧的 `/etc/cron.daily/laleme-backup`（`/root/backup-*.sql.gz`，14 天，无推送）已停用。
+**生产备份**：`laleme-backup.timer` 每天 03:30 备份 `<APP_DIR>` 全量代码与 MySQL 全库到独立目录 `<BACKUP_DIR>/YYYY-MM-DD/`（`code.tar.gz` / `db.sql.gz` / `SHA256SUMS`，root 700，保留 30 天），成功后经 `<ALERT_ENV>` 的 `WEBHOOK_URL` 推送 WorkBuddy/企业微信消息；脚本与 systemd 单元在 `laleme-server/deploy/backup.sh`、`laleme-backup.{service,timer}`，手动触发 `systemctl start laleme-backup.service`。旧的每日 cron 备份已停用。（真实路径不入库，见「敏感信息与脱敏红线」。）
 
 注意事项：类目建议选「工具」而非「医疗」（后者可能要资质）；2023 年 9 月后新小程序需先完成备案才能发布。
 
@@ -438,7 +438,7 @@ wechatide -c ide auto_preview --project $P
   - 第二轮后：MySQL 命名锁连接销毁与锁名按库隔离、索引并发迁移 `ensureIndex`（不含补列）、401 全路径清榜与失败页重试（删除旧榜恢复分支）、`_invalidateStateReads` 作废写前静默榜读、`refreshBoardQuiet` 返回 Promise 且归属释放 busy、收件箱关闭后 ACK 页面级对账、`pendingWrite` 计数 + `_syncNotifySeq` 成功才清待刷新、新旧协议严格校验与同次降级、测试显式 UTC+8、基准加入 17e5604 基线（7+11=18 SQL / 37,001B）。
   - 第三轮后：`GET_LOCK` 仅明确 0 才算 busy（NULL/缺行/异常销毁连接）、`ensureColumn` 处理多实例补列 1060 竞争、`cloud.js` 自动重登失败保留 `authFail/httpStatus=401` 语义、`invalidateBoard`/回前台同时关闭昵称弹层并清 `_afterProfile`、旧 `/board` 无 serverTime 的未加入先由旧 state 复核资格、迟到 404 不再 `degradeCheers`、`onShow` 重置时间门且首屏被时间门拒绝时进入失败重试、ACK 成功/畸形/失败统一 `_reconcileInboxAfterAck()`（作废在途收件箱读并重取当前抽屉）、同步补拉失败按 3s→60s 退避独立重试（仅榜单兼容模式也可补）、校验补榜单/签成员集合一致 + 唯一本人行 + myRank 一致 + `cheers.members` 非空含本人。
   - **审查状态**：三轮审查均未给出「通过」。剩余未验证/阻塞：MySQL 实库双连接抢位与锁/提交/回滚/解锁故障注入、MySQL 索引/分桶实际执行计划；整改后模拟器回归（开发者工具 `automation` 客户端始终 `toolCall:auth pending`，需用户点击授权）；真机网络 p95/弱网/长轮询退避。`1.25.5` 发布时已随版本提交并上传体验版；**服务端已于 2026-12-30 同步部署到生产**（`/api/pk/view`、`/api/pk/cheers/status` 均返回 200，`records(openid,deleted,ts)` 与 `pk_cheers(receiver_openid,created_at)` 索引已迁移），此前生产停在 12-19 旧代码、新客户端走 404 自动降级。
-  - **2026-12-30 生产 PK 榜单为空事故与恢复**：12-30 00:10:46 一条来自开发者工具的 `POST /api/pk/leave`（真实账号）将主账号 `pk_members.active` 由 1 置 0，并在同一事务删除其 29 条 `pk_cheers` 与 `pk_cheer_cursors(acked_seq=14)`；未加入账号请求 `/api/pk/board` 返回 `list:[]`（180B），真机页面表现为空榜。恢复：`/root/backup-before-pk-restore-20261230.sql.gz` 全库备份后，按 `binlog.000049` 精确回放 29 条好运签与游标、将成员恢复为 `active=1`；结果 12 名活跃成员、`pk_cheers` 60 条；生产 HTTPS `GET /api/pk/view` 验证 `joined:true,count:12,list:12,myRank:1`、`cheers.members=12`。教训：联调/测试不得命中生产账号的清理路径。
+  - **2026-12-30 生产 PK 榜单为空事故与恢复**：12-30 00:10:46 一条来自开发者工具的 `POST /api/pk/leave`（真实账号）将主账号 `pk_members.active` 由 1 置 0，并在同一事务删除其 29 条 `pk_cheers` 与 `pk_cheer_cursors(acked_seq=14)`；未加入账号请求 `/api/pk/board` 返回 `list:[]`（180B），真机页面表现为空榜。恢复：`<服务器备份路径>/backup-before-pk-restore-<日期>.sql.gz` 全库备份后，按 `binlog.000049` 精确回放 29 条好运签与游标、将成员恢复为 `active=1`；结果 12 名活跃成员、`pk_cheers` 60 条；生产 HTTPS `GET /api/pk/view` 验证 `joined:true,count:12,list:12,myRank:1`、`cheers.members=12`。教训：联调/测试不得命中生产账号的清理路径。
 - 未做（P2，按实测决定）：服务端共享榜单快照、条件请求/304、boardVersion、delta。
 
 ## 羊年顺顺年报（2026，v1.28.0）
@@ -454,7 +454,29 @@ wechatide -c ide auto_preview --project $P
 - 验收与证据（v1.28.0 三风格分享页，2026-12-31）：`node tests/annual-poster.test.js` 29/29（含铭牌对比度断言与离屏合成抛错恢复断言）、`node tests/annual-report.test.js` 17/17（三时区 Asia/Shanghai、UTC、America/New_York 均全过）、`tests/audit-fixes.test.js` 31/31、`npm --prefix laleme-server test` 194 项全过。模拟器（iPhone 17 402×874、iPhone 12/13 mini 375×812，112 条记录 / 未定级）：分享页实测海报 334×445 / 295×393，第 4 屏 370×493 / 343×457，两档一屏无滚动、生成中/失败/重试均无溢出；短窗口（假窗口高 430）验证 `shareScroll=true` 可滚动页上滑 63px 后重测仍保持 scroll（不因视口坐标高估而切回一屏被裁切）、恢复真实窗口回到 334×445；第 4 屏假窗口高 470 验证 `reportScroll=true` 且重测仍为 scroll、恢复后 370×493；临界高度按 Codex 场景验证：剩高约 130px → 先进入紧凑态一屏放下（106×141、scroll=false），剩高约 100px → 紧凑后仍不足才滚动（370×493、compact=false）；节点零高度注入：分享页 hint/styles/foot 分别为 0 与第 4 屏 chips/actions 分别为 0 时均落入滚动兜底（370×493、scroll=true），恢复测量后回到 334×445 / 370×493 一屏；分享图 `<image>` 实际节点 aria-label 实测为「分享海报：顺风封面，称号晨间顺风羊，长按海报分享」；三风格 1080×1440 PNG 与 240px 并排对比见 `docs/annual-report/poster-v3-{morning,streak,month,month-count,morning-gold}.png`、`poster-v3-compare-240.png`；页面截图 `15-share-redesign-17-morning.png`、`16-share-redesign-17-streak.png`、`17-share-redesign-17-month.png`、`18-share-redesign-17-month-count.png`、`19/20-share-redesign-mini-{morning,streak}.png`、`21-share-redesign-mini-error.png`、`22/23-share-redesign-stage4-{17,mini}.png`、`24-share-redesign-generating-17.png`、`25-share-redesign-17-gold.png`。已验证：快速 A→B→C 切换（含次数开关）、开→关次数、重复点已选项保持图片与就绪态、生成中返回第 4 屏再进入保留选择、第 4 屏始终无次数模型、旧图在切换后立即失去长按入口、失败注入 `asset_qr` → 重试成功、黄金段位在模拟器经离屏缓冲重着色（暖杏底无杂边，徽章与三颗闪光正确）、相册写入 API 调用数为 0、控制台无报错。未验证（待真机/Codex 验收）：真实微信长按菜单保存/转发/朋友圈选图与接收端扫码落地、Android 宋体回退/离屏 canvas 兼容、系统大字体与胶囊避让实测。
 - 历史：v1.25.5 的「我的顺顺盖章卡」九宫格方案（Codex 设计、四轮整改记录）已于 v1.26.0 下线，九宫格相关交付仅保留在 `docs/annual-rank-posters/` 设计稿与 git 历史（`f2ddb73` 等）。
 
-## 十一、给下一个 AI 的三句话
+## 十一、敏感信息与脱敏红线
+
+仓库是 **public**，所有内容永久可见（包括历史提交）。以下信息**一律不得入库**：
+
+- 服务器公网 IP、内网拓扑、SSH 登录命令/私钥文件名、`ssh-ed25519 AAAA…` 公钥与主机名
+- 任何密码、密钥、Token、Webhook key、AppSecret、数据库连接串、备份文件名/服务器目录细节
+- 真实 openid、手机号、邮箱、用户数据
+
+写法约定：文档与脚本用占位符——`<SERVER_IP>`、`<DEPLOY_KEY>`（如 `~/.ssh/<DEPLOY_KEY>`）、`<API_DOMAIN>`、`<TOKEN>`、`<APP_DIR>`、`<BACKUP_DIR>`、`<ALERT_ENV>`；真实值只放部署机 `/etc/laleme-*.env`、`~/.ssh/` 与密码管理器。
+
+唯一例外是**运行时必需的公开 API 端点**：`laleme-miniprogram/utils/cloud.js` 的 `DEFAULTS.baseUrl`、`laleme-server/deploy/nginx-laleme.conf`、`laleme-server/deploy/healthcheck.sh` 中的域名（小程序包与证书透明日志本就会公开该域名）；不得在该例外之外写入 IP、其他域名或任何凭据。
+
+**提交前守卫**：`scripts/secret-guard.py` 扫描暂存区/已跟踪文件，命中公网 IPv4、私钥块、SSH 公钥、AKIA/ghp_/JWT、企业微信 webhook 真实 key、真实 secret 赋值即拦截。启用一次即可（新克隆也要执行）：
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-commit`（暂存区）与 `.githooks/pre-push`（已提交树）自动调用；**禁止用 `--no-verify` 绕过**。若确需在文档里举例，用上述占位符。历史已于 2026-12-31 重写以清除旧 IP/SSH 信息，旧 commit 号作废；如再发现遗漏，先改当前文件再 `git filter-branch` 重写并强推。
+
+---
+
+## 十二、给下一个 AI 的三句话
 
 1. **先读 `app.wxss` 的变量表**，再动手改样式——这个项目的视觉一致性靠令牌维持，硬编码一个色值就会破坏它。
 2. **改首页前先数一遍高度**，那是全项目最紧的一屏。

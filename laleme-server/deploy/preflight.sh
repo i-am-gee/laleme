@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 部署前体检：确认机器能撑住「Node + MySQL + nginx」，并核对域名解析。
-# 用法：bash preflight.sh api.laleme.ariel.today
+# 用法：bash preflight.sh <API_DOMAIN>
 set -uo pipefail
 
 DOMAIN="${1:-}"

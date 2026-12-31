@@ -1,0 +1,4 @@
+#!/bin/sh
+# 推送前扫描 HEAD 已提交树：命中敏感信息即阻止推送。
+root="$(git rev-parse --show-toplevel)" || exit 1
+exec /usr/bin/env python3 "$root/scripts/secret-guard.py" --all

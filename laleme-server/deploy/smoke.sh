@@ -2,11 +2,11 @@
 # 上线冒烟：对着一套真实部署跑最小闭环，只看「通不通」，不改业务数据。
 #
 # 用法：
-#   bash smoke.sh https://api.laleme.ariel.today
+#   bash smoke.sh https://<API_DOMAIN>
 #   bash smoke.sh http://<SERVER_IP>          # 域名未通时的临时验证
 #
 # 带令牌时会额外验证受保护接口：
-#   TOKEN=xxx bash smoke.sh https://api.laleme.ariel.today
+#   TOKEN=xxx bash smoke.sh https://<API_DOMAIN>
 
 set -uo pipefail
 
