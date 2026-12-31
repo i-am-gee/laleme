@@ -706,7 +706,6 @@
 .annual-report-final {
     gap: 14rpx;
     min-height: 0;
-    overflow: hidden;
 }
 
 .annual-report-final .annual-report-head .annual-overline {
@@ -726,9 +725,10 @@
 .annual-report-poster {
     flex: none;
     margin: 0 auto;
-    border-radius: 12rpx;
+    border-radius: 8px;
     overflow: hidden;
-    box-shadow: 0 12rpx 32rpx rgba(96, 34, 26, 0.16);
+    background: #f3e6d8;
+    box-shadow: 0 4px 14px rgba(96, 34, 26, 0.141);
 }
 
 .annual-report-poster .annual-poster-card {
@@ -752,58 +752,286 @@
     padding-top: 0;
 }
 
-/* 分享页：固定一屏，不出现纵向滚动 */
+/* ---------- 分享页 / 第 4 屏：固定一屏，尺寸由 annual.js 实测预算（空间不足时改用可滚动页，不裁切内容） ---------- */
+.annual-page-poster {
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+.annual-page-poster .annual-appbar {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
 .annual-page-fixed {
     height: 100vh;
     overflow: hidden;
-    padding-left: 20rpx;
-    padding-right: 20rpx;
 }
 
 .annual-page-fixed .annual-screen {
-    padding: 12rpx 0 calc(12rpx + env(safe-area-inset-bottom));
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
     min-height: 0;
-    overflow: hidden;
 }
 
 .annual-share {
-    gap: 12rpx;
+    flex: 1;
     min-height: 0;
-    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
-.annual-share-head {
+.share-head {
     flex: none;
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 16rpx;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.annual-share-title {
-    flex: none;
+.share-title {
     font-family: var(--an-serif);
-    font-size: 36rpx;
+    font-size: 24px;
+    line-height: 1.2;
     font-weight: 700;
-    line-height: 1.25;
+    letter-spacing: 0;
     color: var(--an-ink);
 }
 
-.annual-share-hint {
-    flex: 1;
+.share-sub {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--an-muted);
+}
+
+/* 分享提示：暖纸底，就绪两行 / 生成中原位提示 / 失败态原位重试按钮 */
+.share-hint {
+    flex: none;
+    box-sizing: border-box;
+    min-height: 56px;
+    padding: 7px 12px;
+    border-radius: 12px;
+    background: #f3e6d8;
+    color: #792a21;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+}
+
+.share-hint.is-error {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.share-hint-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: #792a21;
+}
+
+.share-hint-progress {
+    font-weight: 600;
+}
+
+.share-hint-star {
+    font-size: 12px;
+    line-height: 20px;
+    color: #c08a3e;
+}
+
+.share-hint-sub {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: #792a21;
+}
+
+.share-hint-fail {
+    font-weight: 600;
+}
+
+.share-retry {
+    flex: none;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    min-height: 0;
+    height: 30px;
+    line-height: 30px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff9f1;
+    background: #792a21;
+    border-radius: 15px;
+}
+
+.share-retry::after {
+    border: none;
+}
+
+.share-retry-hover {
+    opacity: 0.8;
+}
+
+/* 风格卡：三等分同屏，选中态用底色 + 枣红描边 + 勾选三重表达 */
+.share-styles {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.share-style {
+    position: relative;
+    flex: 1 1 0;
     min-width: 0;
-    text-align: right;
-    font-size: 22rpx;
-    line-height: 1.35;
-    color: var(--an-rust-dark);
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 4px !important;
+    height: 52px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: #fffdf8;
+    border: 1px solid #dfd1c3;
+    border-radius: 10px;
+    line-height: 1.2;
+    text-align: left;
+    color: var(--an-ink);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.share-style::after {
+    border: none;
+}
+
+.share-style.is-selected {
+    background: #f3e6d8;
+    border: 2px solid #9d3e31;
+}
+
+.share-style-hover {
+    opacity: 0.75;
+}
+
+.share-style-icon {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.share-style-glyph {
+    display: block;
+}
+
+.icon-halo .share-style-glyph {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #963b31;
+    box-sizing: border-box;
+    background: radial-gradient(circle, #f6c383 0 30%, #fff1d9 31% 100%);
+}
+
+.icon-letter .share-style-glyph {
+    width: 17px;
+    height: 13px;
+    border: 1.5px solid #a24e3c;
+    border-radius: 2px;
+    box-sizing: border-box;
+    transform: rotate(-8deg);
+    background: linear-gradient(135deg, #fff9f1 0 43%, #a24e3c 44% 56%, #fff9f1 57% 100%);
+}
+
+.icon-stamp .share-style-glyph {
+    width: 16px;
+    height: 16px;
+    background:
+        linear-gradient(#b78851, #b78851) 0 0 / 6px 6px no-repeat,
+        linear-gradient(#b78851, #b78851) 10px 0 / 6px 6px no-repeat,
+        linear-gradient(#b78851, #b78851) 0 10px / 6px 6px no-repeat,
+        linear-gradient(#9d3e31, #9d3e31) 10px 10px / 6px 6px no-repeat;
+}
+
+.share-style-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+}
+
+.share-style-name {
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--an-ink);
+    white-space: nowrap;
+}
+
+.share-style-scene {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--an-muted);
+    white-space: nowrap;
+}
+
+.share-style.is-selected .share-style-name {
+    color: #792a21;
+}
+
+.share-style-check {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    font-size: 10px;
+    line-height: 12px;
+    font-weight: 700;
+    color: #9d3e31;
+}
+
+/* 紧凑适配：空间不足时去掉装饰图标、收紧间隔，优先保证风格名与场景可读 */
+.annual-share.is-compact {
+    gap: 6px;
+}
+
+.annual-share.is-compact .share-style-icon {
+    display: none;
+}
+
+.annual-share.is-compact .share-hint {
+    min-height: 52px;
+    padding-top: 5px;
+    padding-bottom: 5px;
 }
 
 .annual-share-poster {
     flex: none;
     margin: 0 auto;
-    border-radius: 12rpx;
+    border-radius: 8px;
     overflow: hidden;
-    box-shadow: 0 12rpx 32rpx rgba(96, 34, 26, 0.16);
+    background: #f3e6d8;
+    box-shadow: 0 4px 14px rgba(96, 34, 26, 0.141);
 }
 
 .annual-share-poster .annual-poster-card {
@@ -812,58 +1040,75 @@
     box-shadow: none;
 }
 
-.annual-choices.annual-choices-inline {
+/* 底栏：开关与回首页各自独立 44px 触区 */
+.share-foot {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 10rpx;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
 }
 
-.annual-share .annual-choice {
-    font-size: 22rpx;
-    padding: 8rpx 18rpx;
-    line-height: 1.35;
-}
-
-.annual-switch-row-compact {
-    flex: none;
-    padding: 0 8rpx;
-    font-size: 22rpx;
-}
-
-.annual-switch-row-compact .annual-switch {
-    width: 60rpx;
-    height: 34rpx;
-}
-
-.annual-switch-row-compact .annual-switch-knob {
-    top: 3rpx;
-    left: 3rpx;
-    width: 24rpx;
-    height: 24rpx;
-}
-
-.annual-switch-row-compact .annual-switch.on .annual-switch-knob {
-    transform: translateX(26rpx);
-}
-
-.annual-share-foot {
-    flex: none;
+.share-switch-row {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
     display: flex;
-    justify-content: center;
+    align-items: center;
+    gap: 10px;
 }
 
-.annual-share-home {
-    font-size: 24rpx;
+.share-switch-label {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--an-ink);
+    white-space: nowrap;
+}
+
+.share-switch {
+    flex: none;
+    position: relative;
+    width: 36px;
+    height: 22px;
+    border-radius: 11px;
+    background: #d8cbbf;
+    box-sizing: border-box;
+    transition: background 0.2s ease;
+}
+
+.share-switch.on {
+    background: #9d3e31;
+}
+
+.share-switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff9f1;
+    box-shadow: 0 1px 2px rgba(60, 34, 26, 0.2);
+    transition: transform 0.2s ease;
+}
+
+.share-switch.on .share-switch-knob {
+    transform: translateX(14px);
+}
+
+.share-home {
+    flex: none;
+    height: 44px;
+    padding: 0 4px;
+    font-size: 14px;
+    line-height: 44px;
     font-weight: 600;
     color: var(--an-rust-dark);
-    padding: 6rpx 28rpx;
-    border-radius: 999rpx;
 }
 
-.annual-share-home-hover {
-    background: #f5e9dd;
+.share-home-hover {
+    opacity: 0.6;
 }
 
 .annual-choices {

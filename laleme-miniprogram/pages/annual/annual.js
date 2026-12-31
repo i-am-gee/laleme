@@ -8,6 +8,8 @@ const { getNavTop } = require('../../utils/nav.js');
 const haptics = require('../../utils/haptics.js');
 
 const store = createRecordStore();
+// 一屏固定展示允许的最小海报高度（px）：低于此值切换为可滚动页，保证海报可读且内容不被裁切
+const POSTER_MIN_FIT_H = 140;
 
 function stageMeta(stage, report) {
     if (stage === 0) {
@@ -37,8 +39,8 @@ function stageMeta(stage, report) {
     return {
         overline: '年度报告 · 4 / 4',
         pageTitle: '你的羊年称号揭晓',
-        pageIntro: '挑一只最像你的羊，把这份新年祝福带走。',
-        nextLabel: '生成朋友圈海报',
+        pageIntro: '选一张海报，把新年祝福送出去。',
+        nextLabel: '选风格并分享',
     };
 }
 
@@ -49,6 +51,23 @@ function themeByKey(themes, key) {
 function themeOptions(themes, selectedKey) {
     return themes.map(function (t) {
         return { key: t.key, title: t.title, selected: t.key === selectedKey };
+    });
+}
+
+// 分享页三张风格卡：标签 / 场景 / 图标 / 色块读海报布局模块的共用配置，避免页面与版式分支漂移
+function styleOptions(selectedKey) {
+    return poster.POSTER_STYLES.map(function (s) {
+        const sel = s.key === selectedKey;
+        return {
+            key: s.key,
+            label: s.label,
+            scene: s.scene,
+            icon: s.icon,
+            swatch: s.swatch,
+            desc: s.desc,
+            selected: sel,
+            aria: s.label + '，适合' + s.scene + (sel ? '，已选中' : ''),
+        };
     });
 }
 
@@ -107,6 +126,13 @@ Page({
         sharePosterH: 427,
         reportPosterW: 300,
         reportPosterH: 400,
+        styleOptions: styleOptions(poster.POSTER_STYLES[0].key),
+        shareStyleLabel: poster.POSTER_STYLES[0].label,
+        shareTitle: '',
+        shareLongPress: false,
+        shareCompact: false,
+        shareScroll: false,
+        reportScroll: false,
     },
 
     onLoad() {
@@ -134,9 +160,14 @@ Page({
         this._previewToken_share = 0;
         this._sharePreviewKey = '';
         this._sharePreviewPath = '';
+        this._shareCompact = false;
+        this._layingShare = false;
+        this._shareLayoutAgain = false;
+        this._shareSizeToken = 0;
+        this._reportSizeToken = 0;
         this._hideNativeShare();
-        const shareSize = this._calcPosterSize(226);
-        const reportSize = this._calcPosterSize(296);
+        const shareSize = this._fallbackPosterSize('share');
+        const reportSize = this._fallbackPosterSize('report');
         this.setData({
             navTop: getNavTop(0),
             view: 'consent',
@@ -148,31 +179,255 @@ Page({
         });
     },
 
-    // 最终海报页（分享页 / 第 4 屏揭晓）必须一屏展示：按窗口高度扣掉导航/标题/控件/安全区，反推 3:4 海报显示尺寸
-    // reservedBase：除 appbar 与安全区外，标题、控件、间距、上下内边距合计预留（375 宽基准 px，随屏宽缩放）
-    _calcPosterSize(reservedBase) {
+    /* ================= 一屏尺寸预算（实测高度） ================= */
+
+    _windowInfo() {
         let ww = 375;
         let wh = 812;
+        let screenH = 812;
         let safeBottom = 0;
         try {
             const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
             ww = Number(info.windowWidth) || 375;
             wh = Number(info.windowHeight) || 812;
+            screenH = Number(info.screenHeight) || wh;
             if (info.safeArea && typeof info.safeArea.bottom === 'number') {
-                safeBottom = Math.max(0, wh - info.safeArea.bottom);
+                // safeArea.bottom 以屏幕坐标系计；页面 100vh 对应 windowHeight
+                safeBottom = Math.max(0, screenH - info.safeArea.bottom);
             }
         } catch (e) { /* 使用默认值 */ }
-        const navTop = getNavTop(0);
-        const k = ww / 375;
-        const reserved = navTop + reservedBase * k + safeBottom + 8;
-        const availH = Math.max(160, wh - reserved);
-        const availW = Math.max(140, ww - 20 * k);
-        const w = Math.floor(Math.min(availW, (availH * 3) / 4));
-        return { w: w, h: Math.floor((w * 4) / 3) };
+        return { ww: ww, wh: wh, safeBottom: Math.min(safeBottom, 80), k: ww / 375 };
+    },
+
+    // 兜底（节点测量不可用时）：保留可滚动布局，给可读的全宽海报，不假设一屏能放下
+    _fallbackPosterSize(kind) {
+        const win = this._windowInfo();
+        const w = Math.max(1, Math.floor(Math.min(Math.max(80, win.ww - 32), 370)));
+        return { w: w, h: Math.floor((w * 4) / 3), scroll: true };
+    },
+
+    // 统一海报尺寸解算：一屏放得下时用实际剩余高度约束 W（H=floor(W×4/3) 必不超过剩余高）；
+    // 空间不足（剩高 < POSTER_MIN_FIT_H）时返回 scroll:true，由页面切换为可滚动布局，不靠裁切掩盖溢出
+    _fitPosterBox(availH, contentW) {
+        const cw = Math.max(80, Math.floor(contentW));
+        if (availH >= POSTER_MIN_FIT_H) {
+            const w = Math.max(1, Math.floor(Math.min(cw, 370, (availH * 3) / 4)));
+            return { w: w, h: Math.floor((w * 4) / 3), scroll: false };
+        }
+        const w = Math.max(1, Math.floor(Math.min(cw, 370)));
+        return { w: w, h: Math.floor((w * 4) / 3), scroll: true };
+    },
+
+    // 导航占用高度使用页面坐标（navTop + 实测 appbar 高度），与页面滚动位置无关；
+    // boundingClientRect 的 top/bottom 是视口坐标，滚动后会变小，不能直接用于预算
+    _navBottom(bar) {
+        if (!bar || !(bar.height > 0)) {
+            return 0;
+        }
+        const navTop = Number(this.data.navTop);
+        return (isFinite(navTop) && navTop >= 0 ? navTop : getNavTop(0)) + bar.height;
+    },
+
+    // 所有参与预算的节点都必须返回有限正高度；任一缺失/零高度/非数值都视为测量不可用（走可滚动兜底）
+    _heightsOk(rects, count) {
+        if (!rects || rects.length < count) {
+            return false;
+        }
+        for (let i = 0; i < count; i += 1) {
+            const r = rects[i];
+            if (!r || typeof r.height !== 'number' || !isFinite(r.height) || r.height <= 0) {
+                return false;
+            }
+        }
+        return true;
+    },
+
+    // 分享页：可用高 = 窗口高 − 页面坐标导航底 − 底部安全区 − 实测固定区块 − 间距内边距；W = floor(min(内容宽, 370, 可用高×3/4))
+    _layoutShare(afterCompact) {
+        const that = this;
+        if (this._destroyed || this.data.view !== 'share') {
+            return;
+        }
+        if (this._layingShare) {
+            this._shareLayoutAgain = true;
+            return;
+        }
+        this._layingShare = true;
+        const token = (this._shareSizeToken || 0) + 1;
+        this._shareSizeToken = token;
+        this._measure(['#shareHead', '#shareHint', '#shareStyles', '#shareFoot', '#annualAppbar']).then(function (res) {
+            that._layingShare = false;
+            if (that._destroyed || token !== that._shareSizeToken || that.data.view !== 'share') {
+                if (that._shareLayoutAgain && !that._destroyed && that.data.view === 'share') {
+                    that._shareLayoutAgain = false;
+                    that._layoutShare();
+                }
+                return;
+            }
+            const head = res[0];
+            const hint = res[1];
+            const styles = res[2];
+            const foot = res[3];
+            const bar = res[4];
+            const win = that._windowInfo();
+            const compact = !!that._shareCompact;
+            const gap = compact ? 6 : 8;
+            const pad = 8;
+            const apply = function (box) {
+                const patch = {};
+                if (box.w !== that.data.sharePosterW) {
+                    patch.sharePosterW = box.w;
+                }
+                if (box.h !== that.data.sharePosterH) {
+                    patch.sharePosterH = box.h;
+                }
+                if (!!that.data.shareScroll !== box.scroll) {
+                    patch.shareScroll = box.scroll;
+                }
+                if (box.scroll && that._shareCompact) {
+                    // 滚动兜底时空间不再受一屏限制，恢复完整风格卡
+                    that._shareCompact = false;
+                    patch.shareCompact = false;
+                }
+                const again = function () {
+                    if (that._shareLayoutAgain && !that._destroyed && that.data.view === 'share') {
+                        that._shareLayoutAgain = false;
+                        that._layoutShare();
+                    }
+                };
+                if (Object.keys(patch).length) {
+                    that.setData(patch, again);
+                } else {
+                    again();
+                }
+            };
+
+            const barBottom = that._navBottom(bar);
+            const measured = that._heightsOk(res, 5) && isFinite(win.wh) && win.wh > 0;
+            if (!measured) {
+                // 任一节点缺失/零高度或窗口无效：保留可滚动布局，避免误判一屏导致裁切
+                apply(that._fallbackPosterSize('share'));
+                return;
+            }
+            const fixed = barBottom + pad * 2 + win.safeBottom + head.height + hint.height + styles.height + foot.height + gap * 4 + 4;
+            const box = that._fitPosterBox(win.wh - fixed, win.ww - 32);
+
+            // 常规布局剩余空间不足（哪怕已低于一屏阈值）先尝试紧凑态并实测一次；紧凑后仍不足才滚动
+            if (!compact && !afterCompact && (box.scroll || box.w < 260)) {
+                that._shareCompact = true;
+                that.setData({ shareCompact: true }, function () {
+                    that._shareLayoutAgain = false;
+                    that._layoutShare(true);
+                });
+                return;
+            }
+            // 窗口恢复宽敞时退出紧凑态，恢复装饰图标与常规间隔
+            if (compact && !afterCompact && !box.scroll && box.w >= 300) {
+                that._shareCompact = false;
+                that.setData({ shareCompact: false }, function () {
+                    that._shareLayoutAgain = false;
+                    that._layoutShare(true);
+                });
+                return;
+            }
+            apply(box);
+        });
+    },
+
+    // 第 4 屏：同一原则，实测进度条 / 标题 / 称号条 / 按钮后的剩余高度；空间不足或测量不可用时切换为可滚动布局
+    _layoutReportFinal() {
+        const that = this;
+        if (this._destroyed || !(this.data.view === 'report' && this.data.stage === 3)) {
+            return;
+        }
+        const token = (this._reportSizeToken || 0) + 1;
+        this._reportSizeToken = token;
+        this._measure(['#reportProgress', '#reportHead', '#reportChips', '#reportActions', '#annualAppbar']).then(function (res) {
+            if (that._destroyed || token !== that._reportSizeToken || !(that.data.view === 'report' && that.data.stage === 3)) {
+                return;
+            }
+            const p = res[0];
+            const h = res[1];
+            const c = res[2];
+            const a = res[3];
+            const bar = res[4];
+            const win = that._windowInfo();
+            const barBottom = that._navBottom(bar);
+            const measured = that._heightsOk(res, 5) && isFinite(win.wh) && win.wh > 0;
+            let box = null;
+            if (!measured) {
+                // 任一节点缺失/零高度或窗口无效：保留可滚动布局
+                box = that._fallbackPosterSize('report');
+            } else {
+                const gap = 14 * (win.ww / 750);
+                const fixed = barBottom + 8 * 2 + win.safeBottom + p.height + h.height + c.height + a.height + gap * 4 + 4;
+                box = that._fitPosterBox(win.wh - fixed, win.ww - 32);
+            }
+            const patch = {};
+            if (box.w !== that.data.reportPosterW) {
+                patch.reportPosterW = box.w;
+            }
+            if (box.h !== that.data.reportPosterH) {
+                patch.reportPosterH = box.h;
+            }
+            if (!!that.data.reportScroll !== box.scroll) {
+                patch.reportScroll = box.scroll;
+            }
+            if (Object.keys(patch).length) {
+                that.setData(patch);
+            }
+        });
+    },
+
+    // 按槽位触发重测：生成/解码/就绪/失败/重试等任何状态切换后都调用（分享页与第 4 屏都覆盖）
+    _relayoutForSlot(slot) {
+        if (this._destroyed) {
+            return;
+        }
+        if (slot === 'share') {
+            if (this.data.view === 'share') {
+                this._layoutShare();
+            }
+        } else if (slot === 'report') {
+            if (this.data.view === 'report' && this.data.stage === 3) {
+                this._layoutReportFinal();
+            }
+        }
+    },
+
+    // 所有会影响固定区块高度的变化（进入页面、字体缩放后回到前台、窗口变化）统一重测
+    _relayoutFixed() {
+        if (this.data.view === 'share') {
+            this._layoutShare();
+        } else if (this.data.view === 'report' && this.data.stage === 3) {
+            this._layoutReportFinal();
+        }
+    },
+
+    onResize() {
+        this._relayoutFixed();
     },
 
     onShow() {
         this._hideNativeShare();
+        this._relayoutFixed();
+    },
+
+    _measure(selectors) {
+        const that = this;
+        return new Promise(function (resolve) {
+            try {
+                const query = wx.createSelectorQuery().in(that);
+                selectors.forEach(function (sel) {
+                    query.select(sel).boundingClientRect();
+                });
+                query.exec(function (res) {
+                    resolve(res || []);
+                });
+            } catch (e) {
+                resolve([]);
+            }
+        });
     },
 
     // 年报页包含私人统计，统一隐藏原生转发入口；分享只走「保存朋友圈海报」后的公开图片
@@ -409,7 +664,13 @@ Page({
             selectedThemeKey: first.key,
             cardBg: first.color,
             includeCount: false,
+            styleOptions: styleOptions(first.key),
+            shareStyleLabel: poster.styleByKey(first.key).label,
+            shareTitle: firstModel.title || '',
+            shareLongPress: false,
+            shareCompact: false,
         });
+        this._shareCompact = false;
     },
 
     /* ================= 年报四屏 ================= */
@@ -419,6 +680,14 @@ Page({
             return;
         }
         const meta = stageMeta(stage, this._report);
+        const that = this;
+        this._previewWanted.share = '';
+        this._previewToken_share += 1;
+        this._sharePreviewKey = '';
+        this._sharePreviewPath = '';
+        if (stage !== 3) {
+            this._previewWanted.report = '';
+        }
         this.setData({
             view: 'report',
             stage: stage,
@@ -427,13 +696,17 @@ Page({
             pageTitle: meta.pageTitle,
             pageIntro: meta.pageIntro,
             nextLabel: meta.nextLabel,
+            shareLongPress: false,
+            reportScroll: false,
+        }, function () {
+            if (that._destroyed || that.data.view !== 'report' || that.data.stage !== stage) {
+                return;
+            }
+            if (stage === 3 && that._reportLayout) {
+                that._layoutReportFinal();
+                that._renderPreview('report', that._reportLayout);
+            }
         });
-        this._previewWanted.share = '';
-        if (stage === 3 && this._reportLayout) {
-            this._renderPreview('report', this._reportLayout);
-        } else {
-            this._previewWanted.report = '';
-        }
     },
 
     onNext() {
@@ -458,12 +731,15 @@ Page({
         const reportModel = annual.buildShareModel(this._report, theme, false, this._rankKey);
         const reportLayout = poster.buildPosterLayout(reportModel, theme.key);
         const shareLayout = poster.buildPosterLayout(model, theme.key);
+        const that = this;
         this._shareModel = model;
         this._reportLayout = reportLayout;
         this._shareLayout = shareLayout;
         this._themeBg = theme.color;
         this._sharePreviewKey = '';
         this._sharePreviewPath = '';
+        this._shareCompact = false;
+        this._shareLayoutAgain = false;
         this._previewWanted.report = '';
         this.setData({
             view: 'share',
@@ -474,14 +750,25 @@ Page({
             cardBg: theme.color,
             includeCount: this._includeCount,
             themeOptions: themeOptions(this._themes, theme.key),
+            styleOptions: styleOptions(theme.key),
+            shareStyleLabel: poster.styleByKey(theme.key).label,
+            shareTitle: model.title || '',
+            shareLongPress: false,
+            shareCompact: false,
+            shareScroll: false,
             reportPreview: '',
             reportPreviewError: '',
             reportPreviewReady: false,
             sharePreview: '',
             sharePreviewError: '',
             sharePreviewReady: false,
+        }, function () {
+            if (that._destroyed || that.data.view !== 'share') {
+                return;
+            }
+            that._layoutShare();
+            that._renderPreview('share', that._shareLayout);
         });
-        this._renderPreview('share', shareLayout);
     },
 
     onPickTheme(e) {
@@ -491,6 +778,10 @@ Page({
         const key = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset.key : '';
         const theme = themeByKey(this._themes, key);
         if (!theme) {
+            return;
+        }
+        // 重复点已选风格：保持现有图片与加载计时，不重挂载；失败态走显式「重试生成」
+        if (theme.key === this._themeKey) {
             return;
         }
         this._themeKey = theme.key;
@@ -510,6 +801,10 @@ Page({
             selectedThemeKey: theme.key,
             cardBg: theme.color,
             themeOptions: themeOptions(this._themes, theme.key),
+            styleOptions: styleOptions(theme.key),
+            shareStyleLabel: poster.styleByKey(theme.key).label,
+            shareTitle: model.title || '',
+            shareLongPress: false,
         });
         this._renderPreview('share', shareLayout);
     },
@@ -529,6 +824,7 @@ Page({
         this.setData({
             includeCount: this._includeCount,
             shareModel: model,
+            shareLongPress: false,
         });
         this._renderPreview('share', shareLayout);
     },
@@ -611,8 +907,14 @@ Page({
         const patch = {};
         patch[slot + 'Preview'] = path;
         patch[slot + 'PreviewError'] = '';
-        patch[slot + 'PreviewReady'] = false; // 等 <image bindload> 确认解码成功后才允许保存
-        this.setData(patch);
+        patch[slot + 'PreviewReady'] = false; // 等 <image bindload> 确认解码成功后才允许长按分享
+        if (slot === 'share') {
+            patch.shareLongPress = false;
+        }
+        const that = this;
+        this.setData(patch, function () {
+            that._relayoutForSlot(slot);
+        });
         this._armPreviewLoadTimer(slot, path);
     },
 
@@ -644,8 +946,12 @@ Page({
         if (slot === 'share') {
             this._sharePreviewKey = '';
             this._sharePreviewPath = '';
+            patch.shareLongPress = false;
         }
-        this.setData(patch);
+        this.setData(patch, function () {
+            // 生成/失败/重试切换都会改变提示块内容高度：重新实测并约束海报尺寸
+            that._relayoutForSlot(slot);
+        });
         const cached = this._previewCache[key];
         if (cached) {
             this._applyPreview(slot, key, token, cached, layout);
@@ -678,7 +984,12 @@ Page({
             if (that._previewShownKey[slot] === key) {
                 that._previewShownKey[slot] = '';
             }
-            that.setData(failPatch);
+            if (slot === 'share') {
+                failPatch.shareLongPress = false;
+            }
+            that.setData(failPatch, function () {
+                that._relayoutForSlot(slot);
+            });
         });
     },
 
@@ -705,10 +1016,17 @@ Page({
         patch[slot + 'Preview'] = '';
         patch[slot + 'PreviewReady'] = false;
         patch[slot + 'PreviewError'] = message;
-        this.setData(patch);
+        if (slot === 'share') {
+            patch.shareLongPress = false;
+        }
+        const that = this;
+        this.setData(patch, function () {
+            // 失败态提示区出现重试按钮，重新实测并约束海报显示尺寸，保证不溢出
+            that._relayoutForSlot(slot);
+        });
     },
 
-    // <image> 成功解码后才把对应槽位标记为可保存；失败/迟到事件按 slot + src 校验身份
+    // <image> 成功解码后才开放长按分享；失败/迟到事件按 slot + src + 布局身份校验
     onPreviewImageLoad(e) {
         const ds = e && e.currentTarget && e.currentTarget.dataset ? e.currentTarget.dataset : {};
         const slot = ds.slot;
@@ -722,7 +1040,16 @@ Page({
         const patch = {};
         patch[slot + 'PreviewReady'] = true;
         patch[slot + 'PreviewError'] = '';
-        this.setData(patch);
+        if (slot === 'share') {
+            // 长按门控：槽位为 share + 当前路径与请求身份一致 + 已解码成功，三者同时满足才开放微信图片菜单
+            const key = this._shareLayout ? this._layoutKey(this._shareLayout) : '';
+            patch.shareLongPress = !!(key && this._sharePreviewPath === ds.src && this._sharePreviewKey === key && this._previewWanted.share === key);
+        }
+        const that = this;
+        this.setData(patch, function () {
+            // 就绪后再核对一次固定区块高度（字体/图片晚到导致换行时重算）
+            that._relayoutForSlot(slot);
+        });
     },
 
     onPreviewImageError(e) {
@@ -862,6 +1189,23 @@ Page({
         });
     },
 
+    // 透明局部缓冲：在离屏 canvas 里对吉祥物取样换色，避免信笺纸色/盖章格被误筛；
+    // 基础库无离屏能力时返回 null，绘制层自动走原色便便 + 同系铭牌降级路径
+    _createPosterBuffer(w, h) {
+        if (typeof wx.createOffscreenCanvas !== 'function') {
+            return null;
+        }
+        try {
+            const off = wx.createOffscreenCanvas({ type: '2d', width: w, height: h });
+            if (!off || typeof off.getContext !== 'function') {
+                return null;
+            }
+            return off;
+        } catch (e) {
+            return null;
+        }
+    },
+
     _drawCard(canvas, layout, images) {
         const ctx = canvas.getContext('2d');
         const W = layout.width;
@@ -873,7 +1217,12 @@ Page({
         }
         ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, W, H);
-        posterDraw.drawPoster(ctx, layout, images);
+        const that = this;
+        posterDraw.drawPoster(ctx, layout, images, {
+            createBuffer: function (w, h) {
+                return that._createPosterBuffer(w, h);
+            },
+        });
         return ctx;
     },
 

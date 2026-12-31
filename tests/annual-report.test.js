@@ -187,4 +187,40 @@ check('分享公开模型：默认不含次数，开启才有 countYear/countTex
     assert.strictEqual('rankKey' in badRank, false);
     assert.ok(annual.RANK_KEYS.indexOf('king') !== -1);
 });
+check('分享公开模型：三种称号 × 次数开关（开/关）均只含白名单字段，无隐私信息', () => {
+    const report = annual.buildReport([
+        rec('a', local(2026, 11, 2, 9, 0)),
+        rec('b', local(2026, 11, 3, 14, 0)),
+        rec('c', local(2026, 12, 1, 20, 0)),
+    ]);
+    assert.strictEqual(report.themes.length, 3);
+    const baseKeys = ['brand', 'cardYear', 'greeting', 'line', 'question', 'rankKey', 'title'];
+    const countKeys = baseKeys.concat(['countText', 'countYear']).sort();
+    const forbidden = ['dates', 'records', 'streak', 'longest', 'peakMonth', 'times', 'months', 'openid', 'timestamps', 'activeDays'];
+    report.themes.forEach(function (theme) {
+        [false, true].forEach(function (includeCount) {
+            const model = annual.buildShareModel(report, theme, includeCount, 'gold');
+            assert.deepStrictEqual(Object.keys(model).sort(), includeCount ? countKeys : baseKeys, theme.key + '/' + includeCount);
+            assert.strictEqual(model.title, theme.title);
+            assert.strictEqual(model.line, theme.line);
+            assert.strictEqual(model.greeting, '愿你新年，事事顺顺！');
+            assert.strictEqual(model.question, '你是哪只羊？');
+            assert.strictEqual(model.cardYear, '2027');
+            assert.strictEqual(model.rankKey, 'gold');
+            forbidden.forEach(function (k) {
+                assert.strictEqual(k in model, false, theme.key + ' 不应含 ' + k);
+            });
+            if (includeCount) {
+                assert.strictEqual(model.countYear, 2026);
+                assert.strictEqual(model.countText, '2026 年记录了 3 次');
+            } else {
+                assert.strictEqual('countText' in model, false);
+                assert.strictEqual('countYear' in model, false);
+            }
+            const dump = JSON.stringify(model);
+            assert.ok(dump.indexOf('11 月') < 0 && dump.indexOf('12 月') < 0, '不含具体日期');
+            assert.ok(dump.indexOf('连续') < 0 && dump.indexOf('2026-') < 0, '不含连续天数 / ISO 日期');
+        });
+    });
+});
 console.log('结果：' + passed + ' 通过' + (process.exitCode ? '（有失败）' : '，0 失败'));

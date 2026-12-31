@@ -1,11 +1,11 @@
 <import src="../../templates/privacy-popup.wxml" />
 <template name="annualPoster">
-    <view class="annual-poster-card" aria-label="羊年顺顺朋友圈海报">
+    <view class="annual-poster-card">
         <block wx:if="{{src}}">
-            <image class="annual-poster-img" src="{{src}}" mode="aspectFit" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" show-menu-by-longpress="{{slot === 'share'}}" />
+            <image class="annual-poster-img" src="{{src}}" mode="aspectFit" aria-role="img" aria-label="{{imgLabel}}" data-slot="{{slot}}" data-src="{{src}}" bindload="onPreviewImageLoad" binderror="onPreviewImageError" show-menu-by-longpress="{{slot === 'share' && canLongPress}}" />
         </block>
         <block wx:elif="{{error}}">
-            <view class="annual-poster-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview">
+            <view class="annual-poster-placeholder" data-slot="{{slot}}" bindtap="onRetryPreview" aria-role="button" aria-label="重新生成海报">
                 <text class="annual-poster-placeholder-text">{{error}}</text>
             </view>
         </block>
@@ -17,8 +17,8 @@
     </view>
 </template>
 
-<view class="annual-page {{view === 'share' || (view === 'report' && stage === 3) ? 'annual-page-fixed' : ''}}" style="padding-top: {{navTop}}px;">
-    <view class="annual-appbar">
+<view class="annual-page {{view === 'share' || (view === 'report' && stage === 3) ? 'annual-page-poster' : ''}} {{(view === 'share' && !shareScroll) || (view === 'report' && stage === 3 && !reportScroll) ? 'annual-page-fixed' : ''}}" style="padding-top: {{navTop}}px;">
+    <view class="annual-appbar" id="annualAppbar">
         <view class="annual-back" bindtap="onBack" hover-class="annual-back-pressed" aria-role="button" aria-label="返回">‹ {{backLabel}}</view>
         <view class="annual-apptitle">我的顺顺年报</view>
         <view class="annual-year">2026</view>
@@ -132,13 +132,13 @@
 
         <!-- 年报四屏 -->
         <view class="annual-view annual-report {{stage === 3 ? 'annual-report-final' : ''}}" wx:if="{{view === 'report'}}">
-            <view class="annual-progress" aria-role="progressbar" aria-label="年报阅读进度" aria-valuemin="1" aria-valuemax="4" aria-valuenow="{{stage + 1}}">
+            <view class="annual-progress" id="reportProgress" aria-role="progressbar" aria-label="年报阅读进度" aria-valuemin="1" aria-valuemax="4" aria-valuenow="{{stage + 1}}">
                 <view class="annual-progress-bar {{stage >= 0 ? 'seen' : ''}}"></view>
                 <view class="annual-progress-bar {{stage >= 1 ? 'seen' : ''}}"></view>
                 <view class="annual-progress-bar {{stage >= 2 ? 'seen' : ''}}"></view>
                 <view class="annual-progress-bar {{stage >= 3 ? 'seen' : ''}}"></view>
             </view>
-            <view class="annual-report-head">
+            <view class="annual-report-head" id="reportHead">
                 <view class="annual-overline">{{overline}}</view>
                 <view class="annual-h2 annual-h2-report">{{pageTitle}}</view>
                 <view class="annual-intro">{{pageIntro}}</view>
@@ -201,36 +201,62 @@
             <!-- 第 4 屏：称号揭晓（最终海报，一屏内展示） -->
             <block wx:if="{{stage === 3}}">
                 <view class="annual-report-poster" style="width: {{reportPosterW}}px; height: {{reportPosterH}}px;">
-                    <template is="annualPoster" data="{{src: reportPreview, error: reportPreviewError, slot: 'report'}}" />
+                    <template is="annualPoster" data="{{src: reportPreview, error: reportPreviewError, slot: 'report', canLongPress: false, imgLabel: '新年海报：' + shareTitle + '，仅供预览'}}" />
                 </view>
-                <view class="annual-chips" aria-label="可选称号">
+                <view class="annual-chips" id="reportChips" aria-label="可选称号">
                     <view class="annual-chip" wx:for="{{themeOptions}}" wx:key="key">{{item.title}}</view>
                 </view>
             </block>
 
-            <view class="annual-actions annual-actions-report">
+            <view class="annual-actions annual-actions-report" id="reportActions">
                 <button class="annual-btn annual-btn-primary" hover-class="annual-btn-primary-hover" bindtap="onNext">{{nextLabel}}<text class="annual-btn-arrow"> →</text></button>
             </view>
         </view>
 
-        <!-- 分享卡预览：一屏内展示，内容精简，不需要下滑 -->
-        <view class="annual-view annual-share" wx:if="{{view === 'share'}}">
-            <view class="annual-share-head">
-                <view class="annual-share-title">预览分享海报</view>
-                <view class="annual-share-hint">{{sharePreviewError ? '点击海报区域重新生成预览' : (sharePreviewReady ? '长按海报图片，保存到相册或转发给朋友' : (sharePreview ? '正在加载预览…' : '正在生成海报…'))}}</view>
+        <!-- 分享页：一屏内展示三种风格海报，分享入口即当前海报（长按微信图片菜单） -->
+        <view class="annual-view annual-share {{shareCompact ? 'is-compact' : ''}}" wx:if="{{view === 'share'}}">
+            <view class="share-head" id="shareHead">
+                <view class="share-title">预览分享海报</view>
+                <view class="share-sub">告别 2026，迎接顺顺 2027</view>
             </view>
+
+            <!-- 分享提示：就绪两行说明；生成/解码中原位提示；失败态原位重试 -->
+            <view class="share-hint {{sharePreviewError ? 'is-error' : ''}}" id="shareHint">
+                <block wx:if="{{sharePreviewError}}">
+                    <text class="share-hint-sub share-hint-fail">海报没有生成成功</text>
+                    <button class="share-retry" hover-class="share-retry-hover" data-slot="share" bindtap="onRetryPreview" aria-label="重试生成海报">重试生成</button>
+                </block>
+                <block wx:elif="{{sharePreviewReady}}">
+                    <view class="share-hint-main"><text class="share-hint-star" aria-hidden="true">✦</text>长按海报分享</view>
+                    <view class="share-hint-sub">转发给朋友，或保存到相册后发朋友圈</view>
+                </block>
+                <block wx:else>
+                    <view class="share-hint-main share-hint-progress">{{sharePreview ? '正在加载预览…' : '正在生成海报…'}}</view>
+                </block>
+            </view>
+
+            <!-- 三种风格：小构图图标 + 风格名 + 适用场景，同屏三等分 -->
+            <view class="share-styles" id="shareStyles" aria-label="海报风格">
+                <button class="share-style {{item.selected ? 'is-selected' : ''}}" wx:for="{{styleOptions}}" wx:key="key" data-key="{{item.key}}" bindtap="onPickTheme" hover-class="share-style-hover" aria-label="{{item.aria}}" aria-checked="{{item.selected}}">
+                    <view class="share-style-icon icon-{{item.icon}}" aria-hidden="true"><view class="share-style-glyph"></view></view>
+                    <view class="share-style-text">
+                        <view class="share-style-name">{{item.label}}</view>
+                        <view class="share-style-scene">{{item.scene}}</view>
+                    </view>
+                    <view class="share-style-check" wx:if="{{item.selected}}" aria-hidden="true">✓</view>
+                </button>
+            </view>
+
             <view class="annual-share-poster" style="width: {{sharePosterW}}px; height: {{sharePosterH}}px;">
-                <template is="annualPoster" data="{{src: sharePreview, error: sharePreviewError, slot: 'share'}}" />
+                <template is="annualPoster" data="{{src: sharePreview, error: sharePreviewError, slot: 'share', canLongPress: shareLongPress, imgLabel: '分享海报：' + shareStyleLabel + '，称号' + shareTitle + (shareLongPress ? '，长按海报分享' : '')}}" />
             </view>
-            <view class="annual-choices annual-choices-inline">
-                <view class="annual-choice {{item.selected ? 'selected' : ''}}" wx:for="{{themeOptions}}" wx:key="key" data-key="{{item.key}}" bindtap="onPickTheme" hover-class="annual-choice-hover" aria-role="button" aria-label="{{item.title}}">{{item.title}}</view>
-            </view>
-            <view class="annual-switch-row annual-switch-row-compact" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}">
-                <text class="annual-switch-label">显示年度记录次数</text>
-                <view class="annual-switch {{includeCount ? 'on' : ''}}"><view class="annual-switch-knob"></view></view>
-            </view>
-            <view class="annual-share-foot">
-                <view class="annual-share-home" bindtap="goHome" hover-class="annual-share-home-hover" aria-role="button" aria-label="回到首页">回到首页</view>
+
+            <view class="share-foot" id="shareFoot">
+                <view class="share-switch-row" bindtap="onToggleCount" aria-role="switch" aria-checked="{{includeCount}}" aria-label="显示年度记录次数">
+                    <text class="share-switch-label">显示年度记录次数</text>
+                    <view class="share-switch {{includeCount ? 'on' : ''}}"><view class="share-switch-knob"></view></view>
+                </view>
+                <view class="share-home" bindtap="goHome" hover-class="share-home-hover" aria-role="button" aria-label="回到首页">回到首页</view>
             </view>
         </view>
     </view>

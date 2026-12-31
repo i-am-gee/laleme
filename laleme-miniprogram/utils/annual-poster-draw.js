@@ -1,9 +1,9 @@
-// 「羊年顺顺 · 朋友圈海报」Canvas 2D 绘制
+// 「羊年顺顺 · 新年海报」Canvas 2D 绘制（三套风格共用的数据驱动管线）
 // 所有坐标 / 文案 / 色值 / 矢量装饰原语都来自 utils/annual-poster.js 的 layout，
-// 本模块只按 layout 画：背景 → 点阵 → 细边框 → 光圈 → 四角星 → 品牌栏 → 标题 → 段位便便 → 段位铭牌
-//   → 祝福语 → 米纸卡片（CTA + 小程序码）。
-// 便便按段位换色：在已经画好的画布上取像素，把棕色主体按「上亮下沉 + 原图明暗」映射到段位渐变，
-// 金羊角与奶白描边保留；随后画表情与段位装饰（与段位图标一一对应）。
+// 本模块只按 layout 画：背景 → 点阵 → 信笺 → 装饰原语（折线/朱印/盖章格）→ 边框 → 光圈 → 四角星
+//   → 品牌栏 → 顶部文字 → 段位便便 → 表情与段位装饰 → 段位铭牌 → 祝福与次数 → 米纸卡片（CTA + 小程序码）。
+// 便便按段位换色：在透明局部缓冲（离屏 canvas）里画入吉祥物并取像素，避免纸色 / 盖章格误入筛选，
+// 再把换色结果整块合回主画布；缓冲不可用时降级为原色便便 + 同系铭牌 + 真实段位文字，不阻断出图。
 
 const poster = require('./annual-poster.js');
 
@@ -70,49 +70,45 @@ function mixColor(c1, c2, t) {
     ];
 }
 
-/* ---------------- 背景 ---------------- */
+/* ---------------- 背景与承托层 ---------------- */
 
-function drawBackground(ctx, W, H) {
-    // 中轴列纵向底色（取自设计基准海报采样）
-    const stops = [
-        [0, [150, 54, 41]], [0.028, [152, 55, 42]], [0.083, [156, 57, 42]], [0.139, [160, 60, 44]],
-        [0.181, [163, 62, 45]], [0.243, [166, 64, 46]], [0.417, [169, 66, 47]], [0.556, [168, 65, 47]],
-        [0.694, [163, 62, 45]], [0.729, [158, 59, 43]], [0.764, [154, 56, 42]], [0.903, [146, 50, 40]],
-        [0.972, [138, 46, 38]], [1, [142, 49, 39]],
-    ];
-    const vg = ctx.createLinearGradient(0, 0, 0, H);
-    stops.forEach(function (s) {
-        vg.addColorStop(s[0], rgb(s[1]));
-    });
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, W, H);
+// 背景由 layout.background 提供：cover（纵向渐变 + 两侧压暗 + 中央暖光）或 solid（纯色平涂）
+function drawBackground(ctx, layout) {
+    const bg = layout.background || { kind: 'solid', color: '#FFF9F1' };
+    const W = layout.width;
+    const H = layout.height;
+    if (bg.kind === 'cover' && bg.stops && bg.stops.length) {
+        const vg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.stops.forEach(function (s) {
+            vg.addColorStop(s[0], s[1]);
+        });
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, W, H);
 
-    // 左右两侧压暗（钟形柔光柱）
-    const sg = ctx.createLinearGradient(0, 0, W, 0);
-    const side = function (t, a) {
-        sg.addColorStop(t, 'rgba(128,41,37,' + a + ')');
-    };
-    side(0, 0.59);
-    side(0.078, 0.53);
-    side(0.156, 0.42);
-    side(0.233, 0.27);
-    side(0.311, 0.13);
-    side(0.389, 0.04);
-    side(0.5, 0);
-    side(0.611, 0.04);
-    side(0.689, 0.13);
-    side(0.767, 0.27);
-    side(0.844, 0.42);
-    side(0.922, 0.53);
-    side(1, 0.59);
-    ctx.fillStyle = sg;
-    ctx.fillRect(0, 0, W, H);
-
-    // 中央暖光（托住光圈）
-    const glow = ctx.createRadialGradient(540, 660, 0, 540, 660, 560);
-    glow.addColorStop(0, 'rgba(196,84,58,0.20)');
-    glow.addColorStop(1, 'rgba(196,84,58,0)');
-    ctx.fillStyle = glow;
+        if (bg.side) {
+            // 左右两侧压暗（钟形柔光柱）
+            const sg = ctx.createLinearGradient(0, 0, W, 0);
+            const sideStops = [
+                [0, 0.56], [0.08, 0.50], [0.16, 0.40], [0.24, 0.25], [0.31, 0.12], [0.39, 0.04],
+                [0.5, 0], [0.61, 0.04], [0.69, 0.12], [0.76, 0.25], [0.84, 0.40], [0.92, 0.50], [1, 0.56],
+            ];
+            sideStops.forEach(function (st) {
+                sg.addColorStop(st[0], 'rgba(' + bg.side + ',' + st[1] + ')');
+            });
+            ctx.fillStyle = sg;
+            ctx.fillRect(0, 0, W, H);
+        }
+        if (bg.glow) {
+            // 中央暖光（托住光圈）
+            const glow = ctx.createRadialGradient(bg.glow.cx, bg.glow.cy, 0, bg.glow.cx, bg.glow.cy, bg.glow.r);
+            glow.addColorStop(0, bg.glow.inner);
+            glow.addColorStop(1, bg.glow.outer);
+            ctx.fillStyle = glow;
+            ctx.fillRect(0, 0, W, H);
+        }
+        return;
+    }
+    ctx.fillStyle = bg.color || '#FFF9F1';
     ctx.fillRect(0, 0, W, H);
 }
 
@@ -125,8 +121,25 @@ function drawDots(ctx, W, H) {
     }
 }
 
-function drawFrame(ctx, layout) {
-    const f = layout.frame;
+// 信笺纸：圆角矩形 + 柔和投影（streak 使用；其余风格 paper 为 null）
+function drawPaper(ctx, paper) {
+    if (!paper) {
+        return;
+    }
+    ctx.save();
+    if (paper.shadow) {
+        ctx.shadowColor = paper.shadow.color;
+        ctx.shadowBlur = paper.shadow.blur;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = paper.shadow.dy || 0;
+    }
+    ctx.fillStyle = paper.fill;
+    roundRectPath(ctx, paper.x, paper.y, paper.w, paper.h, paper.r);
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawFrame(ctx, f) {
     ctx.strokeStyle = f.color;
     ctx.lineWidth = 1;
     ctx.strokeRect(f.x + 0.5, f.y + 0.5, f.w - 1, f.h - 1);
@@ -134,18 +147,18 @@ function drawFrame(ctx, layout) {
 
 /* ---------------- 光圈与四角星 ---------------- */
 
-function drawHalo(ctx, layout) {
-    const h = layout.halo;
+function drawHalo(ctx, h) {
     const cx = h.cx;
     const cy = h.cy;
+    const innerR = h.innerRing + 12;
 
     // 内部柔光
-    const inner = ctx.createRadialGradient(cx, cy, 0, cx, cy, 190);
+    const inner = ctx.createRadialGradient(cx, cy, 0, cx, cy, innerR);
     inner.addColorStop(0, 'rgba(255,150,100,0.085)');
     inner.addColorStop(1, 'rgba(255,150,100,0)');
     ctx.fillStyle = inner;
     ctx.beginPath();
-    ctx.arc(cx, cy, 190, 0, TAU);
+    ctx.arc(cx, cy, innerR, 0, TAU);
     ctx.fill();
 
     // 三层环带
@@ -169,7 +182,7 @@ function drawHalo(ctx, layout) {
     ctx.arc(cx, cy, h.innerRing, 0, TAU);
     ctx.stroke();
 
-    // 虚线环（48 个小圆点）
+    // 虚线环（小圆点）
     ctx.fillStyle = 'rgba(255,222,184,0.46)';
     for (let k = 0; k < h.dots; k += 1) {
         const ang = TAU * k / h.dots;
@@ -219,8 +232,8 @@ function tracePoly(ctx, pts) {
     ctx.closePath();
 }
 
-function drawStars(ctx, layout) {
-    layout.stars.forEach(function (s) {
+function drawStars(ctx, stars) {
+    (stars || []).forEach(function (s) {
         const pts = sparklePoints(s.cx, s.cy, s.r);
         ctx.save();
         ctx.shadowColor = s.color;
@@ -320,6 +333,14 @@ function drawText(ctx, spec) {
     return res.drawnWidth;
 }
 
+function drawTextsByGroup(ctx, texts, group) {
+    (texts || []).forEach(function (t) {
+        if ((t.group || 'top') === group) {
+            drawText(ctx, t);
+        }
+    });
+}
+
 // 像素重着色不可用/失败时的统一降级：主体保留原色、铭牌与表情改用同一套中性暖棕配色，不画段位装饰
 function pickPaint(layout, recolorOk) {
     if (recolorOk) {
@@ -336,50 +357,84 @@ function pickPaint(layout, recolorOk) {
 
 /* ---------------- 段位便便 ---------------- */
 
-function drawMascotBase(ctx, layout, img) {
+function drawMascotBase(ctx, layout, img, options) {
     const m = layout.mascot;
-    // 便便后的暖色衬托光
-    const g = ctx.createRadialGradient(540, 655, 40, 540, 655, 250);
-    g.addColorStop(0, 'rgba(255,214,168,0.22)');
-    g.addColorStop(1, 'rgba(255,214,168,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(540, 655, 250, 0, TAU);
-    ctx.fill();
+    const opts = options || {};
 
-    const drawOriginal = function (withShadow) {
+    // 便便后的暖色衬托光（仅顺风封面提供；其余风格为 null）
+    if (m.glow) {
+        const gl = m.glow;
+        const g = ctx.createRadialGradient(gl.cx, gl.cy, gl.r0, gl.cx, gl.cy, gl.r1);
+        g.addColorStop(0, gl.inner);
+        g.addColorStop(1, gl.outer);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gl.cx, gl.cy, gl.r1, 0, TAU);
+        ctx.fill();
+    }
+
+    const drawOriginal = function () {
         ctx.save();
-        if (withShadow) {
-            ctx.shadowColor = 'rgba(60,14,12,0.46)';
-            ctx.shadowBlur = 15;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 20;
-        }
+        ctx.shadowColor = 'rgba(60,14,12,0.46)';
+        ctx.shadowBlur = 15;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 20;
         ctx.drawImage(img, m.drawX, m.drawY, m.drawW, m.drawH);
         ctx.restore();
     };
-    drawOriginal(true);
 
-    // 段位换色：只改棕色主体像素，金羊角与奶白描边保留。
-    // 像素接口缺失或抛错时不阻断出图：恢复绘制原色便便并返回 false，由上层统一降级铭牌与表情。
+    // 段位换色：在透明局部缓冲里画入吉祥物并取像素，只改棕色主体，金羊角与奶白描边保留；
+    // 纸色 / 盖章格不进缓冲，不会被误筛。缓冲创建、取像素或合回失败时降级为原色便便并返回 false。
     let recolorOk = false;
-    if (typeof ctx.getImageData === 'function' && typeof ctx.putImageData === 'function') {
+    if (typeof opts.createBuffer === 'function') {
+        let buf = null;
+        let bctx = null;
         try {
-            const imgData = ctx.getImageData(m.x, m.y, m.w, m.h);
-            recolorBody(imgData.data, m);
-            ctx.putImageData(imgData, m.x, m.y);
-            recolorOk = true;
+            buf = opts.createBuffer(m.w, m.h);
         } catch (e) {
-            recolorOk = false;
+            buf = null;
+        }
+        if (buf) {
+            try {
+                bctx = typeof buf.getContext === 'function' ? buf.getContext('2d') : buf;
+            } catch (e) {
+                bctx = null;
+            }
+        }
+        if (bctx && typeof bctx.drawImage === 'function' && typeof bctx.getImageData === 'function' && typeof bctx.putImageData === 'function') {
+            try {
+                if (typeof bctx.clearRect === 'function') {
+                    bctx.clearRect(0, 0, m.w, m.h);
+                }
+                bctx.drawImage(img, m.drawX - m.x, m.drawY - m.y, m.drawW, m.drawH);
+                const imgData = bctx.getImageData(0, 0, m.w, m.h);
+                recolorBody(imgData.data, m);
+                bctx.putImageData(imgData, 0, 0);
+                const bcanvas = buf.canvas || buf;
+                ctx.save();
+                try {
+                    ctx.shadowColor = 'rgba(60,14,12,0.46)';
+                    ctx.shadowBlur = 15;
+                    ctx.shadowOffsetX = 0;
+                    ctx.shadowOffsetY = 20;
+                    ctx.drawImage(bcanvas, m.x, m.y, m.w, m.h);
+                    recolorOk = true;
+                } finally {
+                    // 合回失败也会恢复主画布状态，避免投影样式泄漏给降级重画与后续卡片
+                    ctx.restore();
+                }
+            } catch (e) {
+                recolorOk = false;
+            }
         }
     }
     if (!recolorOk) {
-        // 可能已部分写入：重画一次原色便便（不带投影，避免投影叠加）
-        drawOriginal(false);
+        drawOriginal();
     }
     return recolorOk;
 }
 
+// data 的每一行对应海报纵向 m.y + row（与局部缓冲像素 1:1），按主体范围映射段位渐变
 function recolorBody(data, m) {
     const top = m.tier.top;
     const bottom = m.tier.bottom;
@@ -467,6 +522,38 @@ function drawPrimitives(ctx, list) {
             ctx.strokeStyle = p.color;
             ctx.lineWidth = p.lw;
             ctx.stroke();
+        } else if (p.k === 'polyline') {
+            ctx.beginPath();
+            ctx.moveTo(p.points[0][0], p.points[0][1]);
+            for (let i = 1; i < p.points.length; i += 1) {
+                ctx.lineTo(p.points[i][0], p.points[i][1]);
+            }
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = p.lw;
+            if (p.cap) {
+                ctx.lineCap = p.cap;
+            }
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+        } else if (p.k === 'roundRect') {
+            ctx.save();
+            if (p.shadow) {
+                ctx.shadowColor = p.shadow.color;
+                ctx.shadowBlur = p.shadow.blur;
+                ctx.shadowOffsetX = 0;
+                ctx.shadowOffsetY = p.shadow.dy || 0;
+            }
+            roundRectPath(ctx, p.x, p.y, p.w, p.h, p.r);
+            if (p.fill) {
+                ctx.fillStyle = p.fill;
+                ctx.fill();
+            }
+            if (p.stroke) {
+                ctx.strokeStyle = p.stroke;
+                ctx.lineWidth = p.lw || 1;
+                ctx.stroke();
+            }
+            ctx.restore();
         } else if (p.k === 'sparkle') {
             tracePoly(ctx, sparklePoints(p.cx, p.cy, p.r));
             ctx.fillStyle = p.color;
@@ -502,26 +589,30 @@ function drawHeader(ctx, layout, images, textByKey) {
         ctx.drawImage(logoImg, l.img.x, l.img.y, l.img.w, l.img.h);
     }
     drawText(ctx, textByKey.brand);
-    drawText(ctx, textByKey.year);
     const d = layout.divider;
-    ctx.beginPath();
-    ctx.moveTo(d.x1, d.y);
-    ctx.lineTo(d.x2, d.y);
-    ctx.strokeStyle = d.color;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    if (d) {
+        ctx.beginPath();
+        ctx.moveTo(d.x1, d.y);
+        ctx.lineTo(d.x2, d.y);
+        ctx.strokeStyle = d.color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
 }
 
 function drawBadge(ctx, layout, textByKey, paint) {
     const b = layout.badgeBox;
     const baseSpec = textByKey[b.textKey];
+    if (!baseSpec) {
+        return;
+    }
     const tier = paint ? paint.tier : layout.mascot.tier;
     const spec = (paint && paint.fallback)
         ? Object.assign({}, baseSpec, { color: layout.fallbackTier.badgeText })
         : baseSpec;
     const tw = measureTracked(ctx, spec);
     const w = Math.round(tw + b.padX * 2);
-    const x0 = Math.round(540 - w / 2);
+    const x0 = Math.round(b.cx - w / 2);
     const y0 = b.y;
     const h = b.h;
 
@@ -543,10 +634,11 @@ function drawBadge(ctx, layout, textByKey, paint) {
     const iw = w - inset * 2;
     const ih = h - inset * 2;
     const ir = ih / 2;
-    const topTint = mixColor(tier.top, [255, 255, 255], b.topTint);
+    const topTint = mixColor(tier.top, [255, 255, 255], b.topTint || 0);
+    const bottomTint = mixColor(tier.bottom, [255, 255, 255], b.bottomTint || 0);
     const grad = ctx.createLinearGradient(0, iy, 0, iy + ih);
     grad.addColorStop(0, rgb(topTint));
-    grad.addColorStop(1, rgb(tier.bottom));
+    grad.addColorStop(1, rgb(bottomTint));
     ctx.fillStyle = grad;
     roundRectPath(ctx, ix, iy, iw, ih, ir);
     ctx.fill();
@@ -572,12 +664,14 @@ function drawCard(ctx, layout, images, textByKey) {
     drawText(ctx, textByKey.cardTitle);
     drawText(ctx, textByKey.cardLine);
 
-    ctx.beginPath();
-    ctx.moveTo(c.line.x1, c.line.y);
-    ctx.lineTo(c.line.x2, c.line.y);
-    ctx.strokeStyle = c.line.color;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    if (c.line) {
+        ctx.beginPath();
+        ctx.moveTo(c.line.x1, c.line.y);
+        ctx.lineTo(c.line.x2, c.line.y);
+        ctx.strokeStyle = c.line.color;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
 
     // CTA 文案 + 手绘箭头
     const ctaW = drawText(ctx, textByKey.cta);
@@ -598,7 +692,7 @@ function drawCard(ctx, layout, images, textByKey) {
     ctx.stroke();
     ctx.restore();
 
-    // 小程序码：白色圆角块 + 官方码
+    // 小程序码：白色圆角块 + 官方码（等比、留白 20px）
     const q = layout.qr;
     ctx.fillStyle = q.block.fill;
     roundRectPath(ctx, q.block.x, q.block.y, q.block.w, q.block.h, q.block.r);
@@ -608,34 +702,38 @@ function drawCard(ctx, layout, images, textByKey) {
     }
 }
 
-function drawPoster(ctx, layout, images) {
+function drawPoster(ctx, layout, images, options) {
     const imgs = images || {};
     const textByKey = {};
-    layout.texts.forEach(function (t) {
+    (layout.texts || []).forEach(function (t) {
         textByKey[t.key] = t;
     });
 
-    drawBackground(ctx, layout.width, layout.height);
-    drawDots(ctx, layout.width, layout.height);
-    drawFrame(ctx, layout);
-    drawHalo(ctx, layout);
-    drawStars(ctx, layout);
+    drawBackground(ctx, layout);
+    if (layout.pattern === 'dots') {
+        drawDots(ctx, layout.width, layout.height);
+    }
+    drawPaper(ctx, layout.paper);
+    drawPrimitives(ctx, layout.decorBack);
+    if (layout.frame) {
+        drawFrame(ctx, layout.frame);
+    }
+    if (layout.halo) {
+        drawHalo(ctx, layout.halo);
+    }
+    drawStars(ctx, layout.stars);
     drawHeader(ctx, layout, imgs, textByKey);
 
-    drawText(ctx, textByKey.kicker);
-    drawText(ctx, textByKey.title);
-    drawText(ctx, textByKey.subtitle);
+    drawTextsByGroup(ctx, layout.texts, 'top');
+    drawTextsByGroup(ctx, layout.texts, 'decor');
 
-    const recolorOk = imgs.mascot ? drawMascotBase(ctx, layout, imgs.mascot) : false;
+    const recolorOk = imgs.mascot ? drawMascotBase(ctx, layout, imgs.mascot, options) : false;
     const paint = pickPaint(layout, recolorOk);
     drawPrimitives(ctx, paint.face);
     drawPrimitives(ctx, paint.decor);
 
     drawBadge(ctx, layout, textByKey, paint);
-    drawText(ctx, textByKey.greeting);
-    if (textByKey.count) {
-        drawText(ctx, textByKey.count);
-    }
+    drawTextsByGroup(ctx, layout.texts, 'post');
     drawCard(ctx, layout, imgs, textByKey);
 }
 
@@ -645,4 +743,6 @@ module.exports = {
     pickPaint: pickPaint,
     recolorBody: recolorBody,
     sparklePoints: sparklePoints,
+    buildEllipsePath: buildEllipsePath,
+    roundRectPath: roundRectPath,
 };
