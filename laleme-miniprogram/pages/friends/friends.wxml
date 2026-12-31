@@ -41,7 +41,7 @@
         <view class="card card-pad join-card">
             <view class="join-t">加入 PK 榜</view>
             <view class="join-d">榜上互相可见：昵称、段位图标、今日是否记录、连续天数。</view>
-            <view class="join-d">加入后还能给榜友递好运签，也会收到榜友递来的祝福。加入时起个昵称就行，记录明细不会展示，可随时退出。</view>
+            <view class="join-d">加入后还能给榜友递好运签，也会收到榜友递来的祝福。加入时点一下微信昵称就能授权填入，记录明细不会展示，可随时退出。</view>
             <view class="join-btn" bindtap="onJoin" hover-class="primary-hover">加入 PK 榜</view>
         </view>
         <view class="fs-note">不加入也能正常记录和云同步，只是不参与排名，也收不到榜友的好运签。</view>
@@ -195,29 +195,35 @@
     </view>
 </view>
 
-<!-- 上榜单前只需一个昵称；头像不再采集，榜单用段位便便图标代替 -->
+<!-- 上榜单前用微信「昵称填写」能力拉起微信昵称（键盘上方一键填入，type="nickname"），无需手动打字；头像不采集，榜单用段位便便图标代替 -->
 <view class="sheet-mask" wx:if="{{sheetOpen}}" bindtap="onSheetCancel">
     <view class="sheet" catchtap="noop" style="transform: translateY(-{{kbHeight}}px);">
-        <view class="sheet-title">起个昵称</view>
-        <view class="sheet-desc">榜上只显示昵称和段位图标，记录明细不会展示。</view>
+        <view class="sheet-title">{{sheetPending ? '加入 PK 榜' : '修改昵称'}}</view>
+        <view class="sheet-desc">{{sheetPending ? '用微信昵称授权加入，榜友只能看到你的昵称、段位图标和打卡天数，记录明细不会展示。' : '点击输入框可重新选择微信昵称；榜上只显示昵称和段位图标，记录明细不会展示。'}}</view>
 
-        <view class="sheet-row">
-            <text class="sheet-label">昵称</text>
-            <input
-                class="sheet-input"
-                name="nick"
-                value="{{sheetNickInit}}"
-                placeholder="输入昵称"
-                adjust-position="{{false}}"
-                bindinput="onSheetNick"
-                bindkeyboardheightchange="onKbChange"
-                bindblur="onSheetNick"
-            />
-        </view>
+        <form bindsubmit="onSheetSubmit">
+            <view class="sheet-row">
+                <text class="sheet-label">微信昵称</text>
+                <input
+                    class="sheet-input"
+                    name="nick"
+                    type="nickname"
+                    value="{{sheetNickInit}}"
+                    maxlength="20"
+                    placeholder="点击获取微信昵称"
+                    placeholder-class="sheet-ph"
+                    adjust-position="{{false}}"
+                    focus="{{sheetFocus}}"
+                    bindinput="onSheetNick"
+                    bindkeyboardheightchange="onKbChange"
+                    bindblur="onSheetNickBlur"
+                />
+            </view>
 
-        <view class="sheet-btn {{sheetReady ? '' : 'off'}}" bindtap="onSheetSubmit">
-            {{sheetPending ? '加入 PK 榜' : '保存'}}
-        </view>
+            <button class="sheet-btn {{sheetReady ? '' : 'off'}}" form-type="submit" hover-class="none">
+                {{sheetPending ? '授权并加入 PK 榜' : '保存'}}
+            </button>
+        </form>
 
         <view class="sheet-cancel" bindtap="onSheetCancel">以后再说</view>
     </view>

@@ -422,6 +422,10 @@
     color: var(--label);
 }
 
+.sheet-ph {
+    color: var(--label-3);
+}
+
 .sheet-btn {
     display: flex;
     align-items: center;

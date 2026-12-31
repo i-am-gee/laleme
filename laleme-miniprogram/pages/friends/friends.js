@@ -221,9 +221,10 @@ Page({
         canShare: false,
         sheetOpen: false,
         sheetPending: false,
-        sheetAvatar: '',
         sheetNick: '',
+        sheetNickInit: '',
         sheetReady: false,
+        sheetFocus: false,
 
         /* ---------- 好运签（榜单行尾「签」） ---------- */
         cheerOk: false,
@@ -938,6 +939,8 @@ Page({
 
     /* ================= 加入 / 昵称 / 提醒 / 退出 ================= */
 
+    // 加入 PK 榜：先拉起微信「昵称填写」授权（input type="nickname" + 自动聚焦，
+    // 键盘上方直接展示微信昵称，一点即填），而不是让用户自己手打昵称。
     onJoin() {
         const that = this;
         haptics.tap();
@@ -973,6 +976,7 @@ Page({
     },
 
     openNickSheet(preset, then) {
+        const that = this;
         const me = preset || this.data.me || {};
         const rawNick = String(me.nick || '');
         const usable = rawNick && rawNick !== '我' && rawNick.indexOf('拉友') !== 0;
@@ -981,12 +985,29 @@ Page({
         if (bar) {
             bar.setData({ hidden: true });
         }
+        if (this._sheetFocusTimer) {
+            clearTimeout(this._sheetFocusTimer);
+            this._sheetFocusTimer = null;
+        }
         this.setData({
             sheetOpen: true,
             sheetPending: !!then,
             sheetNickInit: usable ? rawNick : '',
             sheetNick: usable ? rawNick : '',
             sheetReady: usable,
+            // 每次打开先复位，避免沿用上次的聚焦状态
+            sheetFocus: false,
+        }, function () {
+            if (usable || !that.data.sheetOpen) {
+                return;
+            }
+            // 没有可用昵称（首次加入 / 分享前补资料）：自动聚焦，拉起键盘上方的微信昵称建议
+            that._sheetFocusTimer = setTimeout(function () {
+                that._sheetFocusTimer = null;
+                if (that.data.sheetOpen) {
+                    that.setData({ sheetFocus: true });
+                }
+            }, 260);
         });
     },
 
@@ -1103,7 +1124,19 @@ Page({
     },
 
     onSheetNick(e) {
-        this.setData({ sheetNick: String(e.detail.value || '').trim() });
+        const v = e && e.detail && e.detail.value !== undefined ? e.detail.value : this.data.sheetNick;
+        this.setData({ sheetNick: String(v || '').trim() });
+        this.syncSheetReady();
+    },
+
+    // 微信昵称建议填入可能不走 bindinput，失焦时兜底读值并复位 focus，避免 data 更新时反复拉起键盘
+    onSheetNickBlur(e) {
+        const v = e && e.detail && e.detail.value !== undefined ? e.detail.value : this.data.sheetNick;
+        const patch = { sheetNick: String(v || '').trim() };
+        if (this.data.sheetFocus) {
+            patch.sheetFocus = false;
+        }
+        this.setData(patch);
         this.syncSheetReady();
     },
 
@@ -1125,18 +1158,28 @@ Page({
     },
 
     closeSheet() {
+        if (this._sheetFocusTimer) {
+            clearTimeout(this._sheetFocusTimer);
+            this._sheetFocusTimer = null;
+        }
         const bar = this.getTabBar && this.getTabBar();
         if (bar) {
             bar.setData({ hidden: false });
         }
-        this.setData({ sheetOpen: false, kbHeight: 0 });
+        this.setData({ sheetOpen: false, sheetFocus: false, kbHeight: 0 });
     },
 
-    onSheetSubmit() {
+    // form-type="submit"：直接取表单当前值（微信昵称安全检测在失焦后异步执行，表单取值才拿得准）
+    onSheetSubmit(e) {
         const that = this;
-        const nick = String(this.data.sheetNick || '').trim();
+        const fromForm = e && e.detail && e.detail.value ? String(e.detail.value.nick || '') : '';
+        const nick = String(fromForm || this.data.sheetNick || '').trim();
         if (!nick) {
-            wx.showToast({ title: '先填一个昵称', icon: 'none' });
+            wx.showToast({ title: '点击输入框，选择微信昵称', icon: 'none' });
+            return;
+        }
+        if (nick.indexOf('拉友') === 0) {
+            wx.showToast({ title: '换一个昵称吧，不能以「拉友」开头', icon: 'none' });
             return;
         }
         wx.showLoading({ title: '保存中' });
@@ -1177,7 +1220,7 @@ Page({
     },
 
     // PK 页内直接开启云同步：与「我的」页同一套确认弹窗与 sync.enable 流程（仅云同步被关闭/待确认时出现，需用户确认）
-    // 开启只代表允许上传/恢复记录，不会自动加入 PK 榜；加入仍需在下方卡片确认昵称
+    // 开启只代表允许上传/恢复记录，不会自动加入 PK 榜；加入仍需在下方卡片确认微信昵称
     onEnableCloud() {
         const that = this;
         haptics.tap();
