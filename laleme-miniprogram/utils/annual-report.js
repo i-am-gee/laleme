@@ -15,16 +15,18 @@ const BRAND = '拉了么 · 羊年称号卡';
 // 小程序 2026 年 11 月上线：月历只展示上线后的月份（11、12 月），不铺整年
 const LAUNCH_MONTH = 10; // 0 基下标，10 = 11 月
 const CALENDAR_START_MONTH = LAUNCH_MONTH + 1;
+// 首次使用时间（本地存储）；2027 年及以后注册的新用户不展示 2026 年报入口
+const REGISTERED_AT_KEY = 'laleme_registered_at';
 
 function localYearStart(year) {
     return new Date(year, 0, 1, 0, 0, 0, 0).getTime();
 }
 
-// 首页入口资格窗口：[2026-01-01 00:00, 2026-12-31 00:00) 本地时间，即 12-30 23:59:59.999 仍在范围内
+// 首页入口资格窗口：[2026-01-01 00:00, 2027-01-01 00:00) 本地时间，统计周期截止至 2026-12-31（含当天）
 function entryWindow() {
     return {
         start: localYearStart(YEAR),
-        end: new Date(YEAR, 11, 31, 0, 0, 0, 0).getTime(),
+        end: localYearStart(YEAR + 1),
     };
 }
 
@@ -56,6 +58,17 @@ function hasEligibleRecord(records) {
         }
     }
     return false;
+}
+
+// 2027 年（含）以后首次使用的用户视为新用户，不展示 2026 年报入口
+function isNewUserAfter2026(registeredAt) {
+    const t = Number(registeredAt);
+    return isFinite(t) && t >= localYearStart(YEAR + 1);
+}
+
+// 首页入口最终判定：老用户 + 2026 统计周期内（截至 12-31）有记录
+function canShowEntry(records, registeredAt) {
+    return !isNewUserAfter2026(registeredAt) && hasEligibleRecord(records);
 }
 
 // 本地自然日序号（按本地年月日映射到 UTC 零点，避免夏令时造成的一天偏差）
@@ -243,6 +256,7 @@ function buildShareModel(report, theme, includeCount, rankKey) {
 
 module.exports = {
     YEAR: YEAR,
+    REGISTERED_AT_KEY: REGISTERED_AT_KEY,
     PARTS: PARTS,
     BRAND: BRAND,
     GREETING: GREETING,
@@ -252,6 +266,8 @@ module.exports = {
     entryWindow: entryWindow,
     reportWindow: reportWindow,
     hasEligibleRecord: hasEligibleRecord,
+    isNewUserAfter2026: isNewUserAfter2026,
+    canShowEntry: canShowEntry,
     buildReport: buildReport,
     themesForReport: themesForReport,
     buildShareModel: buildShareModel,

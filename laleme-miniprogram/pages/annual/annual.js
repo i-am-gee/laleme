@@ -103,6 +103,10 @@ Page({
         showPrivacy: privacyPopup.data.showPrivacy,
         privacySummary: privacyPopup.data.privacySummary,
         privacyContractName: privacyPopup.data.privacyContractName,
+        sharePosterW: 320,
+        sharePosterH: 427,
+        reportPosterW: 300,
+        reportPosterH: 400,
     },
 
     onLoad() {
@@ -131,7 +135,40 @@ Page({
         this._sharePreviewKey = '';
         this._sharePreviewPath = '';
         this._hideNativeShare();
-        this.setData({ navTop: getNavTop(0), view: 'consent', backLabel: '返回' });
+        const shareSize = this._calcPosterSize(226);
+        const reportSize = this._calcPosterSize(296);
+        this.setData({
+            navTop: getNavTop(0),
+            view: 'consent',
+            backLabel: '返回',
+            sharePosterW: shareSize.w,
+            sharePosterH: shareSize.h,
+            reportPosterW: reportSize.w,
+            reportPosterH: reportSize.h,
+        });
+    },
+
+    // 最终海报页（分享页 / 第 4 屏揭晓）必须一屏展示：按窗口高度扣掉导航/标题/控件/安全区，反推 3:4 海报显示尺寸
+    // reservedBase：除 appbar 与安全区外，标题、控件、间距、上下内边距合计预留（375 宽基准 px，随屏宽缩放）
+    _calcPosterSize(reservedBase) {
+        let ww = 375;
+        let wh = 812;
+        let safeBottom = 0;
+        try {
+            const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+            ww = Number(info.windowWidth) || 375;
+            wh = Number(info.windowHeight) || 812;
+            if (info.safeArea && typeof info.safeArea.bottom === 'number') {
+                safeBottom = Math.max(0, wh - info.safeArea.bottom);
+            }
+        } catch (e) { /* 使用默认值 */ }
+        const navTop = getNavTop(0);
+        const k = ww / 375;
+        const reserved = navTop + reservedBase * k + safeBottom + 8;
+        const availH = Math.max(160, wh - reserved);
+        const availW = Math.max(140, ww - 20 * k);
+        const w = Math.floor(Math.min(availW, (availH * 3) / 4));
+        return { w: w, h: Math.floor((w * 4) / 3) };
     },
 
     onShow() {
@@ -912,10 +949,4 @@ Page({
         privacyPopup.methods.goPrivacyPage.call(this);
     },
 
-    // 预览失败时的重试入口；海报改为长按图片保存/转发，不再调用相册写入
-    onMainAction() {
-        if (this.data.sharePreviewError) {
-            this.onRetryPreview({ currentTarget: { dataset: { slot: 'share' } } });
-        }
-    },
 });

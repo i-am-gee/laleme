@@ -274,36 +274,6 @@
     padding-left: 12rpx;
 }
 
-.annual-longpress-tip {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6rpx;
-    padding: 20rpx 24rpx;
-    border-radius: 28rpx;
-    background: var(--an-sand);
-    border: 2rpx dashed #d8b892;
-    text-align: center;
-}
-
-.annual-longpress-tip-loading {
-    opacity: 0.72;
-}
-
-.annual-longpress-tip-main {
-    font-size: 28rpx;
-    font-weight: 700;
-    color: var(--an-rust-dark);
-    line-height: 1.35;
-}
-
-.annual-longpress-tip-sub {
-    font-size: 22rpx;
-    color: var(--an-muted);
-    line-height: 1.4;
-}
-
 .annual-foot {
     text-align: center;
     color: var(--an-muted);
@@ -732,13 +702,168 @@
     font-size: 24rpx;
 }
 
-/* 分享页 */
+
+.annual-report-final {
+    gap: 14rpx;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.annual-report-final .annual-report-head .annual-overline {
+    margin-bottom: 4rpx;
+}
+
+.annual-report-final .annual-report-head .annual-h2 {
+    font-size: 46rpx;
+}
+
+.annual-report-final .annual-report-head .annual-intro {
+    margin-top: 6rpx;
+    font-size: 24rpx;
+    line-height: 1.45;
+}
+
+.annual-report-poster {
+    flex: none;
+    margin: 0 auto;
+    border-radius: 12rpx;
+    overflow: hidden;
+    box-shadow: 0 12rpx 32rpx rgba(96, 34, 26, 0.16);
+}
+
+.annual-report-poster .annual-poster-card {
+    width: 100%;
+    height: 100%;
+    box-shadow: none;
+}
+
+.annual-report-final .annual-chips {
+    flex: none;
+    justify-content: center;
+    gap: 10rpx;
+}
+
+.annual-report-final .annual-chip {
+    padding: 8rpx 18rpx;
+    font-size: 22rpx;
+}
+
+.annual-report-final .annual-actions-report {
+    padding-top: 0;
+}
+
+/* 分享页：固定一屏，不出现纵向滚动 */
+.annual-page-fixed {
+    height: 100vh;
+    overflow: hidden;
+    padding-left: 20rpx;
+    padding-right: 20rpx;
+}
+
+.annual-page-fixed .annual-screen {
+    padding: 12rpx 0 calc(12rpx + env(safe-area-inset-bottom));
+    min-height: 0;
+    overflow: hidden;
+}
+
 .annual-share {
-    gap: 22rpx;
+    gap: 12rpx;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .annual-share-head {
-    display: block;
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16rpx;
+}
+
+.annual-share-title {
+    flex: none;
+    font-family: var(--an-serif);
+    font-size: 36rpx;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--an-ink);
+}
+
+.annual-share-hint {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+    font-size: 22rpx;
+    line-height: 1.35;
+    color: var(--an-rust-dark);
+}
+
+.annual-share-poster {
+    flex: none;
+    margin: 0 auto;
+    border-radius: 12rpx;
+    overflow: hidden;
+    box-shadow: 0 12rpx 32rpx rgba(96, 34, 26, 0.16);
+}
+
+.annual-share-poster .annual-poster-card {
+    width: 100%;
+    height: 100%;
+    box-shadow: none;
+}
+
+.annual-choices.annual-choices-inline {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10rpx;
+}
+
+.annual-share .annual-choice {
+    font-size: 22rpx;
+    padding: 8rpx 18rpx;
+    line-height: 1.35;
+}
+
+.annual-switch-row-compact {
+    flex: none;
+    padding: 0 8rpx;
+    font-size: 22rpx;
+}
+
+.annual-switch-row-compact .annual-switch {
+    width: 60rpx;
+    height: 34rpx;
+}
+
+.annual-switch-row-compact .annual-switch-knob {
+    top: 3rpx;
+    left: 3rpx;
+    width: 24rpx;
+    height: 24rpx;
+}
+
+.annual-switch-row-compact .annual-switch.on .annual-switch-knob {
+    transform: translateX(26rpx);
+}
+
+.annual-share-foot {
+    flex: none;
+    display: flex;
+    justify-content: center;
+}
+
+.annual-share-home {
+    font-size: 24rpx;
+    font-weight: 600;
+    color: var(--an-rust-dark);
+    padding: 6rpx 28rpx;
+    border-radius: 999rpx;
+}
+
+.annual-share-home-hover {
+    background: #f5e9dd;
 }
 
 .annual-choices {

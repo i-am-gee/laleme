@@ -320,9 +320,18 @@ Page({
                 return;
             }
             const records = res.data;
-            // 年报入口资格只看已有记录是否落在 2026-01-01 ~ 2026-12-30（本地自然日），命中即停；
-            // 这里不排序、不汇总，年报统计要等用户在授权页点「同意并生成」后才读取计算。
-            const canAnnual = annualReport.hasEligibleRecord(records);
+            // 年报入口资格：统计周期截止 2026-12-31（含当天），2027 年新注册用户不展示；
+            // 只看已有记录是否存在，不排序不汇总，统计仍在用户点「同意并生成」后才读取计算。
+            let registeredAt = 0;
+            try {
+                registeredAt = Number(wx.getStorageSync(annualReport.REGISTERED_AT_KEY) || 0);
+            } catch (e) {
+                registeredAt = 0;
+            }
+            if (!registeredAt && getApp() && typeof getApp().ensureRegisteredAt === 'function') {
+                registeredAt = getApp().ensureRegisteredAt();
+            }
+            const canAnnual = annualReport.canShowEntry(records, registeredAt);
             const today = records.filter(function (r) { return dayStr(r.timestamp) === todayStr(); });
             if (today.length > 0) {
                 that.setData({

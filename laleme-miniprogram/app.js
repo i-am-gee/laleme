@@ -14,7 +14,45 @@ App({
         launchIntroPending: false,
     },
 
+    // 首次使用时间（本机存储）：2027 年及以后注册的新用户不展示 2026 年报入口。
+    // 老用户升级时按最早记录时间回填；已有隐私/段位等历史存储也视为老用户；全新用户取当前时间。
+    ensureRegisteredAt() {
+        try {
+            const existing = Number(wx.getStorageSync('laleme_registered_at') || 0);
+            if (existing > 0) {
+                return existing;
+            }
+            let ts = 0;
+            try {
+                const recs = wx.getStorageSync('laleme_records');
+                if (Array.isArray(recs)) {
+                    for (let i = 0; i < recs.length; i += 1) {
+                        const t = recs[i] && Number(recs[i].timestamp);
+                        if (isFinite(t) && t > 0 && (!ts || t < ts)) {
+                            ts = t;
+                        }
+                    }
+                }
+            } catch (e) { /* 忽略 */ }
+            if (!ts) {
+                try {
+                    if (wx.getStorageSync('laleme_privacy_agreed') || wx.getStorageSync('laleme_rank')) {
+                        ts = new Date(2026, 10, 1).getTime();
+                    }
+                } catch (e) { /* 忽略 */ }
+            }
+            if (!ts) {
+                ts = Date.now();
+            }
+            wx.setStorageSync('laleme_registered_at', ts);
+            return ts;
+        } catch (e) {
+            return 0;
+        }
+    },
+
     onLaunch() {
+        this.ensureRegisteredAt();
         // 注册微信官方隐私授权监听：哪一页触发隐私接口，就在哪一页就地弹窗应答
         // （请求调度、只结算一次、离开页面自动收尾见 utils/privacy-auth.js）
         if (wx.onNeedPrivacyAuthorization) {

@@ -34,8 +34,21 @@ check('首页资格：仅 2026-01-01 00:00 有记录展示', () => {
 check('首页资格：仅 2026-12-30 23:59:59.999 有记录展示', () => {
     assert.strictEqual(annual.hasEligibleRecord([rec('a', local(2026, 12, 30, 23, 59, 59, 999))]), true);
 });
-check('首页资格：仅 2026-12-31 00:00 有记录隐藏', () => {
-    assert.strictEqual(annual.hasEligibleRecord([rec('a', local(2026, 12, 31, 0, 0))]), false);
+check('首页资格：仅 2026-12-31 有记录也展示（统计截止 12-31 含当天）', () => {
+    assert.strictEqual(annual.hasEligibleRecord([rec('a', local(2026, 12, 31, 0, 0))]), true);
+    assert.strictEqual(annual.hasEligibleRecord([rec('a', local(2026, 12, 31, 23, 59, 59, 999))]), true);
+    assert.strictEqual(annual.hasEligibleRecord([rec('a', local(2027, 1, 1, 0, 0))]), false);
+});
+check('2027 新注册用户不展示入口（即使有 2026 记录）', () => {
+    const recs = [rec('a', local(2026, 12, 31, 12, 0))];
+    assert.strictEqual(annual.isNewUserAfter2026(local(2027, 1, 1, 0, 0)), true);
+    assert.strictEqual(annual.isNewUserAfter2026(local(2027, 6, 1, 9, 0)), true);
+    assert.strictEqual(annual.isNewUserAfter2026(local(2026, 12, 31, 23, 59)), false);
+    assert.strictEqual(annual.isNewUserAfter2026(0), false);
+    assert.strictEqual(annual.canShowEntry(recs, local(2027, 1, 1, 0, 0)), false);
+    assert.strictEqual(annual.canShowEntry(recs, local(2026, 12, 31, 23, 59)), true);
+    assert.strictEqual(annual.canShowEntry(recs, 0), true);
+    assert.strictEqual(annual.canShowEntry([], local(2026, 12, 31, 23, 59)), false);
 });
 check('首页资格：12-30 与 12-31 都有记录展示', () => {
     assert.strictEqual(annual.hasEligibleRecord([

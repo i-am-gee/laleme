@@ -1607,14 +1607,14 @@
 }
 
 /* ============================================================
-   羊年顺顺年报入口（收进标题行的小胶囊）
-   只在有资格时渲染，与「拉了么」标题同一行，不增加纵向预算；
-   保留小羊角与短标签，配色沿用年报开发包的米金渐变。
+   羊年顺顺年报入口（标题行红金高亮胶囊）
+   只在有资格时渲染（2027 新注册用户不展示），高度 72rpx 落在 68rpx 标题行内，
+   不增加纵向预算；深枣红渐变 + 金边 + 呼吸金晕，提升点击注意力。
    ============================================================ */
 .nav-title-row {
     display: flex;
     align-items: center;
-    gap: 16rpx;
+    gap: 14rpx;
     min-width: 0;
 }
 
@@ -1623,36 +1623,61 @@
     display: inline-flex;
     align-items: center;
     gap: 6rpx;
-    height: 52rpx;
+    height: 72rpx;
     padding: 0 16rpx 0 10rpx;
     box-sizing: border-box;
     border-radius: 999rpx;
-    border: 2rpx solid #e4bc8e;
-    background: linear-gradient(124deg, #f8e4c8, #f9d6ac);
-    color: #672a23;
+    border: 2rpx solid #f2cc92;
+    background: linear-gradient(135deg, #a6432f 0%, #7b2a21 100%);
+    color: #fff6e3;
+    box-shadow: 0 6rpx 18rpx rgba(123, 42, 33, 0.3), inset 0 1rpx 0 rgba(255, 236, 205, 0.4);
+    animation: annualChipGlow 2.6s ease-in-out infinite;
 }
 
 .annual-chip-hover {
-    border-color: #ae5541;
-    opacity: 0.9;
+    opacity: 0.92;
+    transform: scale(0.97);
 }
 
 .annual-chip-art {
-    width: 36rpx;
-    height: 36rpx;
+    width: 46rpx;
+    height: 46rpx;
     transform: rotate(-7deg);
+    filter: drop-shadow(0 2rpx 3rpx rgba(40, 12, 8, 0.35));
 }
 
 .annual-chip-text {
-    font-size: 22rpx;
-    font-weight: 650;
+    font-size: 26rpx;
+    font-weight: 700;
     line-height: 1;
     letter-spacing: 0.5rpx;
 }
 
+.annual-chip-year {
+    height: 34rpx;
+    line-height: 34rpx;
+    padding: 0 8rpx;
+    border-radius: 999rpx;
+    background: #f6d896;
+    color: #6d2218;
+    font-size: 18rpx;
+    font-weight: 800;
+    letter-spacing: 0.4rpx;
+}
+
 .annual-chip-arrow {
-    font-size: 24rpx;
-    font-weight: 650;
+    font-size: 28rpx;
+    font-weight: 700;
     line-height: 1;
     margin-top: -2rpx;
+    color: #ffe1ac;
+}
+
+@keyframes annualChipGlow {
+    0%, 100% {
+        box-shadow: 0 6rpx 18rpx rgba(123, 42, 33, 0.3), 0 0 0 0 rgba(242, 204, 146, 0.55), inset 0 1rpx 0 rgba(255, 236, 205, 0.4);
+    }
+    50% {
+        box-shadow: 0 8rpx 22rpx rgba(123, 42, 33, 0.38), 0 0 0 8rpx rgba(242, 204, 146, 0), inset 0 1rpx 0 rgba(255, 236, 205, 0.4);
+    }
 }
