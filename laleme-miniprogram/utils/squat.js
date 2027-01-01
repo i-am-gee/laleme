@@ -55,7 +55,14 @@ function agoText(sec) {
     if (s < 3600) {
         return Math.floor(s / 60) + ' 分钟前';
     }
-    return Math.floor(s / 3600) + ' 小时前';
+    if (s < 86400) {
+        return Math.floor(s / 3600) + ' 小时前';
+    }
+    if (s < 30 * 86400) {
+        return Math.floor(s / 86400) + ' 天前';
+    }
+    const d = new Date(Date.now() - s * 1000);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 }
 
 /* ---------------- 本地会话与小结 ---------------- */
@@ -579,6 +586,16 @@ function fetchInbox(afterSeq, limit, opts) {
     let qs = '?limit=' + lim;
     if (afterSeq !== undefined && afterSeq !== null && afterSeq !== '') {
         qs = '?afterSeq=' + (Number(afterSeq) || 0) + '&limit=' + lim;
+    }
+    return cloud.call('/api/pk/squat/cheers/inbox' + qs, 'GET', undefined, opts);
+}
+
+// 收件箱历史（新）：全部已读/未读签，按时间从近到远（seq 倒序），beforeSeq 翻更早一页
+function fetchInboxHistory(beforeSeq, limit, opts) {
+    const lim = Math.max(1, Math.min(50, Number(limit) || 20));
+    let qs = '?order=desc&limit=' + lim;
+    if (beforeSeq !== undefined && beforeSeq !== null && beforeSeq !== '') {
+        qs += '&beforeSeq=' + (Number(beforeSeq) || 0);
     }
     return cloud.call('/api/pk/squat/cheers/inbox' + qs, 'GET', undefined, opts);
 }
@@ -1159,6 +1176,7 @@ module.exports = {
     initNetworkRetry: initNetworkRetry,
     sendCheer: sendCheer,
     fetchInbox: fetchInbox,
+    fetchInboxHistory: fetchInboxHistory,
     ackInbox: ackInbox,
     readAck: readAck,
     adoptFromMe: adoptFromMe,

@@ -1170,7 +1170,8 @@ export async function openDb() {
 
   base.pkLeave = async function pkLeave(openid) {
     const now = Date.now();
-    // 退榜与一起蹲清理放在同一事务：旧客户端只调 /api/pk/leave 也会立即下线并清掉待收祈愿
+    // 退榜只下线并结束在线场次：历史好运签（收到/送出）与已读游标全部保留，
+    // 重新加入 PK 榜后仍可查看原历史与已读状态；仅注销（purgeUser）才物理删除。
     return base.tx(async (q) => {
       if (base.driver === 'mysql') {
         // 与发送/开蹲/注销统一先锁成员行，避免资格检查与退榜之间插入写入
@@ -1191,8 +1192,6 @@ export async function openDb() {
         'UPDATE pk_squat_sessions SET lease_until = 0, updated_at = ? WHERE openid = ? AND ended_at IS NOT NULL AND lease_until > 0',
         [now, openid]
       );
-      await q.run('DELETE FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [openid, openid]);
-      await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
     });
   };
 

@@ -198,16 +198,16 @@ const ackClamp = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 99999
 check('ACK 不能超过服务端已分配序号', ackClamp.data.ackedSeq === 1, ackClamp.data);
 const ackBad = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: -1 }, A);
 check('非法游标返回 400 invalid_cursor', ackBad.status === 400 && ackBad.data.error.code === 'invalid_cursor', ackBad.data);
-// 超过 7 天的签不可读、不计未读
+// 超过 7 天的签仍保留（历史不设过期）：出现在历史收件箱、未读数与累计 receivedCount
 await db.run(
   `INSERT INTO pk_cheers (id, sender_openid, receiver_openid, receiver_seq, session_id, code, request_id, created_at)
    VALUES ('c_old_test', ?, ?, 99, NULL, 'FLOW', 'old_req_test', ?)`,
   [B, A, Date.now() - 8 * 24 * 3600 * 1000]
 );
-const inboxOld = await j('GET', '/api/pk/squat/cheers/inbox?afterSeq=0&limit=50', null, A);
+const inboxOld = await j('GET', '/api/pk/squat/cheers/inbox?order=desc&limit=50', null, A);
 const stOldCheer = await j('GET', '/api/pk/squat/state', null, A);
-check('超过 7 天的签不再出现在收件箱、未读数与 receivedCount', inboxOld.data.items.every((it) => it.id !== 'c_old_test')
-  && stOldCheer.data.me.unreadCount === 0 && stOldCheer.data.me.receivedCount === 1,
+check('超过 7 天的签仍保留在历史收件箱、未读数与累计 receivedCount', inboxOld.data.items.some((it) => it.id === 'c_old_test')
+  && inboxOld.data.items[0].id === 'c_old_test' && stOldCheer.data.me.unreadCount === 1 && stOldCheer.data.me.receivedCount === 2,
   { inbox: inboxOld.data.items.map((it) => it.id), me: stOldCheer.data.me });
 await db.run("DELETE FROM pk_cheers WHERE id = 'c_old_test'");
 
@@ -294,14 +294,27 @@ const dB = await j('GET', '/api/pk/board', null, A);
 const dMember = dB.data.list.find((u) => u.id === D).memberId;
 const cheerD = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: dMember, code: 'SMOOTH' }, A);
 check('给 D 祈愿成功', cheerD.status === 200, cheerD.data);
+const dAck = await j('POST', '/api/pk/squat/cheers/ack', { throughSeq: 1 }, D);
+check('D 标为已读', dAck.data.ackedSeq === 1, dAck.data);
 await j('POST', '/api/pk/leave', {}, D);
 const stAfterLeave = await j('GET', '/api/pk/squat/state', null, A);
 check('退榜后不再出现在一起蹲名单', !stAfterLeave.data.members.some((m) => m.memberId === dMember), stAfterLeave.data);
 const dSessions = await db.all('SELECT * FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL', [D]);
 const dCheers = await db.all('SELECT * FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [D, D]);
-check('退榜事务撤销场次并清理关联祈愿', dSessions.length === 0 && dCheers.length === 0, { dSessions, dCheers });
+check('退榜事务撤销在线场次但保留历史好运签', dSessions.length === 0 && dCheers.length === 1, { dSessions, dCheers });
+const dCursor = await db.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [D]);
+check('退榜保留已读游标', dCursor && Number(dCursor.acked_seq) === 1, dCursor);
 const sendLeft = await j('POST', '/api/pk/squat/cheers/send', { requestId: rid('cheer'), targetMemberId: dMember, code: 'SMOOTH' }, A);
 check('向已退榜成员祈愿返回 404 target_unavailable', sendLeft.status === 404 && sendLeft.data.error.code === 'target_unavailable', sendLeft.data);
+// 重新加入 PK 榜：历史收到的签与已读状态恢复，数量/未读保持
+await j('POST', '/api/pk/join', {}, D);
+const dHistory = await j('GET', '/api/pk/squat/cheers/inbox?order=desc&limit=50', null, D);
+check('退榜后重新加入：历史签与已读状态恢复', dHistory.status === 200 && dHistory.data.items.length === 1
+  && dHistory.data.items[0].code === 'SMOOTH' && dHistory.data.items[0].unread === false
+  && dHistory.data.receivedCount === 1 && dHistory.data.unreadCount === 0, dHistory.data);
+const dView = await j('GET', '/api/pk/view', null, D);
+check('退榜重入后榜单上的签数量仍为历史累计', dView.status === 200 && dView.data.cheers && dView.data.cheers.me
+  && dView.data.cheers.me.receivedCount === 1 && dView.data.cheers.me.unreadCount === 0, dView.data.cheers);
 
 // 失租后主动收工不产生公开「刚结束」
 const cLeaseReq = rid('cleases');
@@ -319,7 +332,8 @@ const [, raceCheer] = await Promise.all([
 ]);
 const dLeftCheers = await db.all('SELECT * FROM pk_cheers WHERE sender_openid = ? OR receiver_openid = ?', [D, D]);
 const dLeftSessions = await db.all('SELECT * FROM pk_squat_sessions WHERE openid = ? AND ended_at IS NULL', [D]);
-check('发送与退榜并发后无残留祈愿或在线场次', dLeftCheers.length === 0 && dLeftSessions.length === 0, { status: raceCheer.status, dLeftCheers: dLeftCheers.length });
+check('发送与退榜并发后会撤销在线场次且历史签不会被删除', dLeftCheers.length >= 1 && dLeftSessions.length === 0,
+  { status: raceCheer.status, dLeftCheers: dLeftCheers.length, dLeftSessions: dLeftSessions.length });
 
 // 有效成员超过榜单快照 100 人：必须仍可见、可被送签
 const bulkIds = [];
@@ -399,7 +413,7 @@ const oldSessionLeft = await db.one('SELECT id FROM pk_squat_sessions WHERE id =
 const oldCheerLeft = await db.one("SELECT id FROM pk_cheers WHERE id = 'c_old_gc'");
 const oldLimitLeft = await db.one("SELECT sender_openid FROM pk_cheer_limits WHERE sender_openid = 'u_gc_old'");
 const staleLeft = await db.one("SELECT id FROM pk_squat_sessions WHERE id = 'sq_stale_old'");
-check('物理清理删除过期场次、签与配对额度行', !oldSessionLeft && !oldCheerLeft && !oldLimitLeft && !staleLeft,
+check('物理清理删除过期场次与配对额度行，但保留历史签', !oldSessionLeft && !!oldCheerLeft && !oldLimitLeft && !staleLeft,
   { oldSessionLeft, oldCheerLeft, oldLimitLeft, staleLeft });
 
 // 注销后旧客户端的同步批次不能再写回云端

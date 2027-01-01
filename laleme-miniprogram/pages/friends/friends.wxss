@@ -495,9 +495,18 @@
     transform: rotate(8deg);
 }
 
-/* 自己的「签」：点开看收到的好运签，收到后右上角显示数量 */
+/* 自己的「签」：点开看收到的好运签，收到后右上角显示数量；标为已读后变灰，历史仍可回看 */
 .rank-sign {
     position: relative;
+}
+
+.rank-sign-own.is-read .sign-tile {
+    background: var(--fill-2);
+    border-color: var(--sep);
+}
+
+.rank-sign-own.is-read .sign-char {
+    color: var(--label-2);
 }
 
 .sign-count {
@@ -596,7 +605,6 @@
 
 /* ---------- 好运签收件箱 ---------- */
 .inbox-sheet {
-    max-height: 82vh;
     display: flex;
     flex-direction: column;
 }
@@ -630,9 +638,20 @@
     color: var(--tint-strong);
 }
 
+.inbox-head,
+.inbox-hint {
+    flex: none;
+}
+
+.inbox-sheet .sheet-btn {
+    flex: none;
+    margin-top: var(--sp-4);
+}
+
 .inbox-list {
     margin-top: 12rpx;
-    max-height: 46vh;
+    height: 640rpx;
+    flex: none;
 }
 
 .inbox-item {
@@ -657,6 +676,24 @@
 .inbox-title {
     font-size: var(--t-subhead);
     color: var(--label);
+}
+
+.inbox-item.is-unread .inbox-title {
+    font-weight: 600;
+}
+
+.inbox-new {
+    display: inline-block;
+    margin-left: 10rpx;
+    padding: 0 10rpx;
+    height: 30rpx;
+    line-height: 30rpx;
+    border-radius: 8rpx;
+    background: var(--red);
+    color: var(--bg-card);
+    font-size: var(--t-caption2);
+    font-weight: 600;
+    vertical-align: 2rpx;
 }
 
 .inbox-sub {

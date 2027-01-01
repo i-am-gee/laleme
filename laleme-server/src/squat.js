@@ -64,9 +64,9 @@ function parseSafeInt(v, def) {
 
 let lastCleanup = 0;
 
-// 物理清理：签按创建后 7 天、场次按结束/到期后 7 天、过期配对额度行；由定时器与请求路径共同触发
+// 物理清理：场次按结束/到期后 7 天、过期配对额度行；由定时器与请求路径共同触发。
+// 好运签历史不设过期（换机、退榜重入仍可查看），仅在注销账号时随账号一起清除。
 export async function cleanup(db, now = Date.now()) {
-  await db.run('DELETE FROM pk_cheers WHERE created_at < ?', [now - CHEER_RETAIN_MS]);
   await db.run('DELETE FROM pk_squat_sessions WHERE COALESCE(ended_at, expires_at) < ?', [now - SESSION_RETAIN_MS]);
   // 只清理已经不可能影响今日限额或 60 秒冷却的配对额度行（退榜后当日再入榜也不会重置额度）
   await db.run('DELETE FROM pk_cheer_limits WHERE day <> ? AND last_sent_at < ?', [dayKey(now), now - CHEER_COOLDOWN_MS]);
@@ -101,21 +101,23 @@ async function rowForUpdate(q, driver, sql, params) {
 
 /* ------------------------------ 查询辅助 ------------------------------ */
 
+// 未读数：全部历史中 receiver_seq 大于已读游标的好运签（不设过期窗口）
 async function unreadCountQ(q, openid, now = Date.now()) {
   const cur = await q.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
   const acked = Number(cur?.acked_seq || 0);
   const row = await q.one(
-    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND receiver_seq > ? AND created_at >= ?',
-    [openid, acked, now - CHEER_RETAIN_MS]
+    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND receiver_seq > ?',
+    [openid, acked]
   );
   return Number(row?.n || 0);
 }
 
-// 近 7 天收到的好运签总数（不受已读游标影响）：用于榜单上「签」的数量角标
+// 历史累计收到的好运签总数（不受已读游标影响）：用于榜单行尾「签」的数量角标；
+// 换设备 / 退出 PK 后重新加入均保持不变（历史不删除，仅注销清理）。
 async function receivedCountQ(q, openid, now = Date.now()) {
   const row = await q.one(
-    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ? AND created_at >= ?',
-    [openid, now - CHEER_RETAIN_MS]
+    'SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid = ?',
+    [openid]
   );
   return Number(row?.n || 0);
 }
@@ -259,12 +261,12 @@ export async function state(db, openid, now = Date.now()) {
     `SELECT COUNT(*) AS n FROM pk_cheers WHERE receiver_openid IN (${marks}) AND created_at >= ?`,
     [...ids, startOfToday(now)]
   );
-  // 每位成员近 7 天收到的好运签总数：榜单行尾「签」的数量角标（明细仍只有本人可读）
+  // 每位成员历史累计收到的好运签总数：榜单行尾「签」的数量角标（明细仍只有本人可读）
   const receivedRows = await db.all(
     `SELECT receiver_openid, COUNT(*) AS n FROM pk_cheers
-     WHERE receiver_openid IN (${marks}) AND created_at >= ?
+     WHERE receiver_openid IN (${marks})
      GROUP BY receiver_openid`,
-    [...ids, now - CHEER_RETAIN_MS]
+    [...ids]
   );
   const receivedMap = new Map();
   receivedRows.forEach((r) => {
@@ -382,9 +384,9 @@ export async function cheersStatus(db, openid, ids, now = Date.now()) {
     cheerQuotaMap(db, openid, now),
     db.all(
       `SELECT receiver_openid, COUNT(*) AS n FROM pk_cheers
-       WHERE receiver_openid IN (${marks}) AND created_at >= ?
+       WHERE receiver_openid IN (${marks})
        GROUP BY receiver_openid`,
-      [...countIds, now - CHEER_RETAIN_MS]
+      [...countIds]
     ),
     unreadCountQ(db, openid, now),
   ]);
@@ -874,42 +876,91 @@ export async function sendCheer(db, openid, body = {}, now = Date.now()) {
   }
 }
 
-export async function inbox(db, openid, query = {}, now = Date.now()) {
-  if (!(await db.pkIsMember(openid))) {
-    throw httpError(403, 'not_pk_member', '加入 PK 榜后才能接收祈愿');
-  }
-  const cur = await db.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
-  const acked = Number(cur?.acked_seq || 0);
-  const afterSeq = query.afterSeq === undefined || query.afterSeq === null || query.afterSeq === ''
-    ? acked
-    : parseSafeInt(query.afterSeq, acked);
-  let limit = Number(query.limit === undefined || query.limit === '' ? 20 : query.limit);
-  if (!Number.isFinite(limit)) {
-    limit = 20;
-  }
-  limit = Math.max(1, Math.min(50, Math.floor(limit)));
-  const since = now - CHEER_RETAIN_MS;
-  const rows = await db.all(
-    `SELECT id, sender_openid, receiver_seq, session_id, code, created_at
-     FROM pk_cheers
-     WHERE receiver_openid = ? AND receiver_seq > ? AND created_at >= ?
-     ORDER BY receiver_seq ASC LIMIT ?`,
-    [openid, afterSeq, since, limit]
-  );
+async function mapInboxRows(db, rows, acked) {
   const profMap = await senderProfiles(db, rows.map((r) => r.sender_openid));
-  const items = rows.map((r) => {
+  return rows.map((r) => {
     const p = profMap.get(r.sender_openid) || {};
+    const seq = Number(r.receiver_seq);
     return {
       id: r.id,
-      seq: Number(r.receiver_seq),
+      seq,
       sessionId: r.session_id || null,
       senderMemberId: memberId(r.sender_openid),
       nick: p.nick || '拉友',
       tierLevel: typeof p.tierLevel === 'number' ? p.tierLevel : -1,
       code: r.code,
       createdAt: Number(r.created_at),
+      unread: seq > acked,
     };
   });
+}
+
+// 收件箱读取：
+// - 新客户端（order=desc 或带 beforeSeq）：返回全部历史（含已读），按时间从近到远（receiver_seq DESC），
+//   beforeSeq 为翻页游标（取更早一页：receiver_seq < beforeSeq）；不受 7 天窗口与退榜影响。
+// - 旧客户端（无 order/beforeSeq）：保持旧语义——afterSeq 之后、按 seq 升序；用于版本过渡兼容。
+export async function inbox(db, openid, query = {}, now = Date.now()) {
+  if (!(await db.pkIsMember(openid))) {
+    throw httpError(403, 'not_pk_member', '加入 PK 榜后才能接收祈愿');
+  }
+  const cur = await db.one('SELECT acked_seq FROM pk_cheer_cursors WHERE openid = ?', [openid]);
+  const acked = Number(cur?.acked_seq || 0);
+  let limit = Number(query.limit === undefined || query.limit === '' ? 20 : query.limit);
+  if (!Number.isFinite(limit)) {
+    limit = 20;
+  }
+  limit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const hasBefore = query.beforeSeq !== undefined && query.beforeSeq !== null && query.beforeSeq !== '';
+  if (query.order === 'desc' || hasBefore) {
+    let beforeSeq = null;
+    if (hasBefore) {
+      beforeSeq = parseSafeInt(query.beforeSeq, null);
+      if (beforeSeq === null) {
+        throw httpError(400, 'invalid_cursor', '游标参数不合法');
+      }
+    }
+    const rows = beforeSeq === null
+      ? await db.all(
+        `SELECT id, sender_openid, receiver_seq, session_id, code, created_at
+         FROM pk_cheers WHERE receiver_openid = ?
+         ORDER BY receiver_seq DESC LIMIT ?`,
+        [openid, limit + 1]
+      )
+      : await db.all(
+        `SELECT id, sender_openid, receiver_seq, session_id, code, created_at
+         FROM pk_cheers WHERE receiver_openid = ? AND receiver_seq < ?
+         ORDER BY receiver_seq DESC LIMIT ?`,
+        [openid, beforeSeq, limit + 1]
+      );
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const items = await mapInboxRows(db, page, acked);
+    const unread = await unreadCountQ(db, openid, now);
+    const received = await receivedCountQ(db, openid, now);
+    return {
+      serverTime: now,
+      order: 'desc',
+      ackedSeq: acked,
+      unreadCount: unread,
+      receivedCount: received,
+      items,
+      hasMore,
+      nextBeforeSeq: items.length ? items[items.length - 1].seq : (beforeSeq === null ? 0 : beforeSeq),
+    };
+  }
+
+  // 旧客户端兼容路径
+  const afterSeq = query.afterSeq === undefined || query.afterSeq === null || query.afterSeq === ''
+    ? acked
+    : parseSafeInt(query.afterSeq, acked);
+  const rows = await db.all(
+    `SELECT id, sender_openid, receiver_seq, session_id, code, created_at
+     FROM pk_cheers
+     WHERE receiver_openid = ? AND receiver_seq > ?
+     ORDER BY receiver_seq ASC LIMIT ?`,
+    [openid, afterSeq, limit]
+  );
+  const items = await mapInboxRows(db, rows, acked);
   const unread = await unreadCountQ(db, openid, now);
   const received = await receivedCountQ(db, openid, now);
   return {

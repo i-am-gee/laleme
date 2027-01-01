@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.5**（全部分享入口接入邀请来源追踪：服务端邀请码、ref/ch 链接参数、首次建档归属与访问日志） |
-| 包体 | 上传 1426603B ≈ 1.36MB（体验版 1.28.5；预览 1426141B） |
+| 当前版本 | **1.28.7**（好运签历史保留与已读回看：历史累计数量、换设备/退榜重入保留、倒序收件箱下拉加载更多） |
+| 包体 | 上传 1428587B ≈ 1.36MB（体验版 1.28.7；预览 1428125B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -349,6 +349,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
+- [ ] 后台提审 1.28.7（好运签历史保留与已读回看；体验版已上传、真机预览已推；服务端已部署：`cleanup` 不再删 `pk_cheers`、退榜保留 `pk_cheers`/`pk_cheer_cursors`、`inbox?order=desc&beforeSeq=` 倒序分页；真机需测：未读红角标 → 点自己的签按近到远列出全部历史并带「新」标记 → 下拉加载更早 → 标为已读后签变灰、列表仍保留 → 退出 PK 再加入/换设备仍见历史与已读状态）
 - [ ] 后台提审 1.28.5（邀请来源追踪；体验版已上传 1426603B、真机预览已推 1426141B，服务端已部署并完成迁移；真机需测：A 分享任一页面 → B 首次打开并登录 → 服务端 users 表 B 的 `invited_by`=A 的 openid、`invite_channel`=对应入口；B 再次打开 C 的链接不改写；访问日志有对应 invite_visits 行）
 - [ ] 后台提审 1.28.4（体验版已上传 1422831B、真机预览已推 1422369B；真机需验证：点「加入 PK 榜」先弹微信原生授权确认弹窗「申请使用你的微信昵称」→ 允许 → 底部弹层自动聚焦、键盘上方出现微信昵称候选条 → 点选 → 「授权并加入 PK 榜」入榜且昵称正确；若自动聚焦未弹键盘，点「授权并加入 PK 榜」应再次拉起键盘并提示「请在键盘上方点选微信昵称」）
 - [ ] 后台提审 1.28.2（体验版已上传 1420963B、真机预览已推 1420501B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
@@ -370,6 +371,7 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
+| 1.28.7 | 好运签历史保留与已读回看：服务端 `squat.js` 新增 `mapInboxRows`（每行带 `unread = seq > acked_seq`），`inbox()` 支持 `order=desc` + `beforeSeq` 倒序分页（`items/hasMore/nextBeforeSeq/ackedSeq/unreadCount/receivedCount`），保留旧 `afterSeq` 升序路径兼容旧客户端；`cleanup()` 不再清理 `pk_cheers`，`pkLeave` 只下线并结束场次、保留 `pk_cheers` 与 `pk_cheer_cursors`（仅注销 `purgeUser` 物理删除）；`unreadCountQ`/`receivedCountQ` 去掉 7 天时间窗，`receivedCount` 改为历史累计；`index.js` 收件箱路由透传 `order/beforeSeq`；客户端 `utils/squat.js` 新增 `fetchInboxHistory(beforeSeq, limit)`、`agoText` 支持天/日期；`friends.js` 收件箱重写为倒序列表（`loadInboxFirst` 首批 30、`applyInbox` 支持 replace/older/newer 合并去重并重标未读、`onInboxMore` 下拉加载更早、`scheduleInboxPoll` 合入新签、`onInboxAck` 后仅本地重标仍保留历史、新增 `inboxHasItems` 布尔字段避免 WXML `.length` 取不到值）；`friends.wxml` 榜单本人签已读加 `is-read` 变灰、收件箱未读红「新」标记、`scroll-view bindscrolltolower` 下拉加载、文案更新；`friends.wxss` 灰签、`is-unread`/`inbox-new`、收件箱列表固定 640rpx 高度并让按钮 `flex:none` 不被挤出；`constants.js` 隐私条款更新「好运签与已读状态长期保留，退出/关云同步/换设备重入仍可查看」；`squat.test.js` 91 项全过 |
 | 1.28.5 | 全部分享入口接入邀请来源追踪：服务端 `src/invite.js`（邀请码 `i_`+24 hex、频道白名单、页面清洗）；`users` 增加 `invite_code`（唯一）/`invited_by`/`invited_at`/`invite_channel` 列 + `invite_visits` 访问日志表；`POST /api/login` 收 `ref/ch`、首次建档事务内只写一次归属并返回自己的 `inviteCode`，老账号再带 ref 不改写；新增 `GET /api/invite/me`（登录后取/补发邀请码）与 `POST /api/invite/visit`（匿名访问上报，按 IP 限流）；注销时清邀请引用；客户端 `utils/invite.js`（缓存邀请码、首次打开分享链暂存 ref/ch、`withRef`、`timelineQuery`、访问上报、`prefetch`）；首页/战报/段位/我的/PK 榜/朋友圈全部分享路径接入；隐私条款新增 1.3 邀请来源说明 |
 | 1.28.4 | 加入 PK 榜先弹微信原生授权确认弹窗：`onJoin()` 在无可用昵称时先 `wx.showModal({title:'申请使用你的微信昵称', confirmText:'允许', cancelText:'暂不加入'})`，说明用途（仅展示昵称/段位/打卡天数）后进入微信昵称填写弹层；已有可用昵称仍直接进弹层确认。弹层说明写明「微信已不再提供昵称授权弹窗，只能由你点选确认」；空昵称点「授权并加入 PK 榜」改为先复位再置 `sheetFocus` 重新拉起键盘并提示「请在键盘上方点选微信昵称」。平台限制：`wx.getUserProfile` 已无授权弹窗，微信无任何 API 可再次拉起「获取昵称头像」官方授权弹窗，因此用原生 showModal 确认 + 官方昵称填写替代，不仿冒官方授权界面 |
 | 1.28.3 | PK 榜加入改为微信昵称授权：`pages/friends` 昵称弹层改用微信官方头像昵称填写能力 `<input type="nickname">`（不再让用户手打昵称），首次无可用昵称时自动聚焦并拉起键盘上方的微信昵称建议，点选一键填入；弹层改为 `<form bindsubmit>` + `<button form-type="submit">` 收集昵称（规避昵称安全检测异步清空），失焦兜底读值并复位 focus；文案改为「授权并加入 PK 榜」，隐私条款同步为「通过微信昵称选择并确认加入 PK 榜时保存」；`wx.getUserProfile` 已回收真实昵称，不采用 |
@@ -520,6 +522,23 @@ GROUP BY inv.invite_code;
 验证：`laleme-server/test/invite.test.js`（26 项：邀请码格式/权限/首次建档归属/不可改写/非法与篡改 ref 忽略/非法频道归一/访问日志/唯一约束/按邀请人反查）；`tests/invite.test.js`（16 项：客户端校验、withRef/timelineQuery、首次归属不覆盖、访问上报去重与失败重试、登录带 ref 且失败保留、prefetch）；`migrate.test.js` 增加老 users 表补列、补发邀请码、不追溯归属。
 
 ---
+
+## 好运签历史保留与已读回看（v1.28.7）
+
+**目标**：PK 榜的好运签是「对方递来的祝福」长期资产——换设备、退出 PK 再重新加入都不丢；已读只改变未读角标，不隐藏历史。
+
+### 服务端
+- `pk_cheers` 不再随 7 天清理或退榜删除：`squat.js::cleanup()` 只清理过期场次/配额/额度/计数，不删 `pk_cheers`；`db.pkLeave` 只把 `pk_members.active=0` 并结束在线场次，`pk_cheers` 与 `pk_cheer_cursors` 原样保留；只有注销 `purgeUser` 才物理删除。
+- 计数口径：`unreadCountQ` = `receiver_seq > acked_seq` 的全部历史；`receivedCountQ` = 该用户历史累计收到的签总数（不设时间窗、不受已读影响）；`state()` / `cheersStatus()` 的 `receivedCount` 均改为历史累计；`wallOf()` 仍是单场次 7 天墙（只在活跃会话内用）。
+- `GET /api/pk/squat/cheers/inbox`：新路径 `?order=desc&limit=1..50[&beforeSeq=]`，按 `receiver_seq DESC` 取，返回 `{order:'desc', ackedSeq, unreadCount, receivedCount, items:[{id,seq,sessionId,senderMemberId,nick,tierLevel,code,createdAt,unread}], hasMore, nextBeforeSeq}`；`beforeSeq` 为当前已加载最早一条的 `seq`。不传 `order` 且不传 `beforeSeq` 时走旧 `afterSeq` 升序路径，兼容旧客户端。路由 `src/index.js` 已透传 `order` 与 `beforeSeq`。
+- 测试：`laleme-server/test/squat.test.js` 覆盖「超过 7 天仍保留 + 累计 receivedCount」「退榜后重新加入历史签/已读状态/数字恢复」「退榜后重入榜单数量仍为历史累计」「注销才清空」。
+
+### 客户端
+- `utils/squat.js`：`fetchInboxHistory(beforeSeq, limit, opts)` 请求 `?order=desc&limit=…[&beforeSeq=…]`；`agoText` 超过 1 天显示「N 天前」，更早显示日期。
+- `pages/friends/friends.js`：`openInbox` 重置 `inboxHasItems`；`loadInboxFirst` 拉最新 30 条 `replace`；`applyInbox(res, mode)` 支持 `'replace' | 'older' | 'newer'`（旧 `true` 等同 older），按 `id` 去重、按 `seq` 倒序，并按 `max(_inboxAcked, res.ackedSeq)` 逐条重算 `unread`；`canAck = unread > 0 && topSeq > acked`，`inboxAckSeq = topSeq`；`onInboxMore` 用最后一条（最早）`seq` 作为 `beforeSeq` 取更早 30 条 `'older'` 追加；`scheduleInboxPoll` 每 10 秒拉最新 20 条 `'newer'` 合入顶部并保留已加载的更早分页；`onInboxAck` 成功后仅本地重标 `unread`，不清空列表，随后 `_reconcileInboxAfterAck` 重新对账；`_applyInboxEmpty` 保留已加载分页与 `inboxHasItems`。
+- `pages/friends/friends.wxml`：本人行尾签 class 加 `is-read`（`inboxUnread == 0 && receivedCount > 0`）；收件箱列表项未读加 `is-unread` 与红色「新」徽标；`scroll-view` 加 `bindscrolltolower="onInboxMore" lower-threshold="160"`；底部「下拉查看更早的签」仍可点；空态与「本页标为已读」按钮用显式布尔 `inboxHasItems`（**WXML 里 `arr.length` 在该运行环境取不到值，禁止在模板中依赖 `.length`**）；说明文案更新为「时间从近到远；点『标为已读』后签会变灰，历史仍可继续回看」。
+- `pages/friends/friends.wxss`：`.rank-sign-own.is-read` 把签底改 `--fill-2`、字改 `--label-2`（灰签）；`.inbox-item.is-unread .inbox-title` 加粗；`.inbox-new` 红底白字；`.inbox-list` 固定 `height: 640rpx` 使 `scroll-view` 真正可滚动、底部按钮不被挤出（此前 `max-height: 46vh` 在 scroll-view 上不生效，且 `vh` 在模拟器与屏幕高度不一致会顶掉按钮）；`.inbox-head/.inbox-hint/.inbox-sheet .sheet-btn` 统一 `flex: none`。
+- 隐私条款（`utils/constants.js`）同步：好运签与已读状态长期保留，退出 PK 榜、关闭云同步或换设备后重新加入仍可查看；关闭云同步条目补充历史好运签保留在账号下。
 
 ## 十一、敏感信息与脱敏红线
 

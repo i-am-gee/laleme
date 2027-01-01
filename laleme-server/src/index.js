@@ -570,6 +570,8 @@ async function handle(req, res) {
   }
   if (path === '/api/pk/squat/cheers/inbox' && req.method === 'GET') {
     send(res, 200, await squat.inbox(db, openid, {
+      order: url.searchParams.has('order') ? url.searchParams.get('order') : undefined,
+      beforeSeq: url.searchParams.has('beforeSeq') ? url.searchParams.get('beforeSeq') : undefined,
       afterSeq: url.searchParams.has('afterSeq') ? url.searchParams.get('afterSeq') : undefined,
       limit: url.searchParams.has('limit') ? url.searchParams.get('limit') : undefined,
     }));

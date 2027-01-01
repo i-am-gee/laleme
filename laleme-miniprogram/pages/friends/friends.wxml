@@ -73,7 +73,7 @@
                     <view class="rank-meta">{{item.weekDays}} 天 · {{item.tierName}}{{item.todayDone ? ' · 今天已拉' : ''}}</view>
                 </view>
                 <view
-                    class="rank-sign rank-sign-own {{inboxUnread > 0 ? 'has-unread' : ''}}"
+                    class="rank-sign rank-sign-own {{inboxUnread > 0 ? 'has-unread' : ''}} {{inboxUnread == 0 && receivedCount > 0 ? 'is-read' : ''}}"
                     wx:if="{{cheerOk && item.isMe}}"
                     catchtap="openInbox"
                     hover-class="rank-sign-hover"
@@ -124,7 +124,7 @@
             </view>
         </view>
 
-        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。当前榜友之间可互递预设好运签，签上的数字是近 7 天收到数量，赠送明细只有本人能看。退出后立即从榜单消失，收到的好运签一并清除。</view>
+        <view class="fs-note">只展示昵称、段位图标和打卡天数，记录明细不展示。当前榜友之间可互递预设好运签，签上的数字是历史累计收到的数量，赠送明细只有本人能看。好运签与已读状态会保留：换手机、退出 PK 后重新加入仍可回看（退出期间不在榜单展示，仅删除云端数据/注销才清除）。</view>
     </block>
 </view>
 
@@ -161,28 +161,28 @@
         <view class="inbox-head">
             <view>
                 <view class="sheet-title">好运签</view>
-                <view class="sheet-desc">别人递来的好运签都在这里，看完再决定是否标为已读。</view>
+                <view class="sheet-desc">别人递来的好运签都在这里，时间从近到远；点「标为已读」后签会变灰，历史仍可继续回看。</view>
             </view>
             <view class="inbox-close" bindtap="closeInbox">收起</view>
         </view>
         <view class="inbox-hint" wx:if="{{inboxUnreadHint}}">{{inboxUnreadHint}}</view>
-        <scroll-view scroll-y class="inbox-list" enhanced="{{true}}" show-scrollbar="{{false}}">
-            <view class="inbox-item" wx:for="{{inboxItems}}" wx:key="id">
+        <scroll-view scroll-y class="inbox-list" enhanced="{{true}}" show-scrollbar="{{false}}" bindscrolltolower="onInboxMore" lower-threshold="160">
+            <view class="inbox-item {{item.unread ? 'is-unread' : ''}}" wx:for="{{inboxItems}}" wx:key="id">
                 <image class="inbox-tier" src="{{item.tierIcon}}" mode="aspectFit" />
                 <view class="inbox-main">
-                    <view class="inbox-title">{{item.nick}} 递来好运签</view>
+                    <view class="inbox-title">{{item.nick}} 递来好运签<text class="inbox-new" wx:if="{{item.unread}}">新</text></view>
                     <view class="inbox-sub">{{item.label}} · {{item.tag}} · {{item.timeText}}</view>
                 </view>
                 <view class="inbox-back" data-mid="{{item.senderMemberId}}" data-nick="{{item.nick}}" catchtap="onInboxBack">回赠</view>
             </view>
-            <view class="inbox-empty" wx:if="{{!inboxItems.length && !inboxLoading}}">
+            <view class="inbox-empty" wx:if="{{inboxHasItems == false && inboxLoading == false}}">
                 {{inboxError ? inboxError : '还没有收到好运签，先给榜友递一张吧'}}
                 <view class="inbox-retry" wx:if="{{inboxError}}" bindtap="openInbox">重试</view>
             </view>
             <view class="inbox-loading" wx:if="{{inboxLoading}}">正在拆签…</view>
-            <view class="inbox-more" wx:if="{{inboxHasMore && !inboxLoading}}" bindtap="onInboxMore">再拆一页</view>
+            <view class="inbox-more" wx:if="{{inboxHasMore && !inboxLoading}}" bindtap="onInboxMore">下拉查看更早的签</view>
         </scroll-view>
-        <view class="sheet-btn {{inboxCanAck ? '' : 'off'}}" wx:if="{{inboxItems.length > 0}}" bindtap="onInboxAck">{{inboxAcking ? '正在标记…' : inboxAckText}}</view>
+        <view class="sheet-btn {{inboxCanAck ? '' : 'off'}}" wx:if="{{inboxHasItems}}" bindtap="onInboxAck">{{inboxAcking ? '正在标记…' : inboxAckText}}</view>
     </view>
 </view>
 

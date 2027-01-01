@@ -231,6 +231,7 @@ Page({
         cheerOk: false,
         cheerUnavailable: false,
         receivedCount: 0,
+        inboxHasItems: false,
         inboxUnread: 0,
         cleanupPending: false,
         cleanupText: '',
@@ -379,6 +380,7 @@ Page({
             cheerCode: '',
             cheerSending: false,
             inboxItems: [],
+            inboxHasItems: false,
             inboxHasMore: false,
             inboxCanAck: false,
             inboxAcking: false,
@@ -729,6 +731,7 @@ Page({
             cheerCode: '',
             cheerSending: false,
             inboxItems: [],
+            inboxHasItems: false,
             inboxHasMore: false,
             inboxCanAck: false,
             inboxAcking: false,
@@ -1917,6 +1920,7 @@ Page({
             inboxError: '',
             inboxLoading: true,
             inboxItems: [],
+            inboxHasItems: false,
             inboxHasMore: false,
             inboxCanAck: false,
             inboxAckText: '正在拆签…',
@@ -1943,14 +1947,14 @@ Page({
                 || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
                 || gen !== that._inboxGen || !that.data.inboxSheet;
         };
-        squat.fetchInbox(undefined, 50, { isCancelled: guard }).then(function (res) {
+        squat.fetchInboxHistory(undefined, 30, { isCancelled: guard }).then(function (res) {
             if (token === that._inboxReadSeq) {
                 that._inboxBusy = false;
             }
             if (guard() || that.data.inboxAcking) {
                 return;
             }
-            that.applyInbox(res, false);
+            that.applyInbox(res, 'replace');
         }).catch(function (err) {
             if (token === that._inboxReadSeq) {
                 that._inboxBusy = false;
@@ -1966,7 +1970,9 @@ Page({
         });
     },
 
-    applyInbox(res, append) {
+    // mode：'replace' 首批覆盖 / 'older' 向下翻更早一页追加 / 'newer' 轮询到新签合入顶部
+    // 列表始终按 seq 倒序（时间从近到远），包含已读与未读的全部历史
+    applyInbox(res, mode) {
         const rows = (res && res.items) || [];
         const mapped = rows.map(function (it) {
             return {
@@ -1980,10 +1986,13 @@ Page({
                 label: squat.cheerLabel(it.code),
                 tag: CHEER_TAG[it.code] || '好运签',
                 timeText: squat.agoText((Date.now() - Number(it.createdAt || Date.now())) / 1000),
+                unread: it.unread !== undefined ? !!it.unread : false,
             };
         });
-        let list = append ? (this.data.inboxItems || []).concat(mapped) : mapped;
-        // 去重（按 id）
+        const append = mode === true || mode === 'older';
+        const prepend = mode === 'newer';
+        let list = prepend ? mapped.concat(this.data.inboxItems || []) : (append ? (this.data.inboxItems || []).concat(mapped) : mapped);
+        // 去重（按 id）并按 seq 倒序（从近到远）
         const seen = {};
         list = list.filter(function (it) {
             if (seen[it.id]) {
@@ -1992,23 +2001,30 @@ Page({
             seen[it.id] = 1;
             return true;
         });
-        const acked = Number((res && res.ackedSeq) || 0);
-        this._inboxAcked = Math.max(Number(this._inboxAcked || 0), acked);
-        const lastSeq = list.length ? list[list.length - 1].seq : acked;
+        list.sort(function (a, b) { return b.seq - a.seq; });
+        const acked = Math.max(Number(this._inboxAcked || 0), Number((res && res.ackedSeq) || 0));
+        this._inboxAcked = acked;
+        list = list.map(function (it) {
+            return Object.assign({}, it, { unread: it.seq > acked });
+        });
+        const topSeq = list.length ? list[0].seq : 0;
         const unread = res && res.unreadCount !== undefined ? Number(res.unreadCount) : Number(this.data.inboxUnread || 0);
         const received = res && res.receivedCount !== undefined
             ? Number(res.receivedCount)
             : Number(this.data.receivedCount || 0);
-        const canAck = list.length > 0 && lastSeq > this._inboxAcked;
+        const canAck = unread > 0 && list.length > 0 && topSeq > acked;
+        const prevHasMore = !!this.data.inboxHasMore;
+        const hasMore = prepend ? ((this.data.inboxItems || []).length ? prevHasMore : !!(res && res.hasMore)) : !!(res && res.hasMore);
         this.setData({
             inboxItems: list,
+            inboxHasItems: list.length > 0,
             inboxLoading: false,
             inboxError: '',
-            inboxHasMore: !!(res && res.hasMore),
+            inboxHasMore: hasMore,
             inboxCanAck: canAck,
-            inboxAckSeq: lastSeq,
+            inboxAckSeq: topSeq,
             inboxAckText: canAck ? '本页标为已读' : '已标为已读',
-            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
+            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，点下方标为已读') : '',
             inboxUnread: unread,
             receivedCount: received,
         });
@@ -2026,13 +2042,19 @@ Page({
         this._inboxBusy = true;
         haptics.light();
         this.setData({ inboxLoading: true });
-        const after = Number(this.data.inboxAckSeq) || 0;
+        // 列表倒序：最后一条是当前已加载的最早一张，拿它的 seq 取更早一页
+        const items = this.data.inboxItems || [];
+        const before = items.length ? Number(items[items.length - 1].seq) || 0 : 0;
+        if (before <= 0) {
+            this.setData({ inboxLoading: false, inboxHasMore: false });
+            return;
+        }
         const guard = function () {
             return token !== that._inboxReadSeq || boardEpoch !== that._boardEpoch
                 || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch()
                 || gen !== that._inboxGen || !that.data.inboxSheet;
         };
-        squat.fetchInbox(after, 50, { isCancelled: guard }).then(function (res) {
+        squat.fetchInboxHistory(before, 30, { isCancelled: guard }).then(function (res) {
             if (token === that._inboxReadSeq) {
                 that._inboxBusy = false;
             }
@@ -2043,7 +2065,7 @@ Page({
                 that.setData({ inboxLoading: false });
                 return;
             }
-            that.applyInbox(res, true);
+            that.applyInbox(res, 'older');
         }).catch(function (err) {
             if (token === that._inboxReadSeq) {
                 that._inboxBusy = false;
@@ -2085,11 +2107,15 @@ Page({
             if (ar && typeof ar.ackedSeq === 'number') {
                 that._inboxAcked = Math.max(Number(that._inboxAcked || 0), Number(ar.ackedSeq));
                 if (sheetOwned) {
-                    const items = that.data.inboxItems || [];
-                    const lastSeq = items.length ? items[items.length - 1].seq : 0;
-                    const canAck = items.length > 0 && lastSeq > that._inboxAcked;
+                    const items = (that.data.inboxItems || []).map(function (it) {
+                        return Object.assign({}, it, { unread: it.seq > that._inboxAcked });
+                    });
+                    const topSeq = items.length ? items[0].seq : 0;
+                    const canAck = items.length > 0 && topSeq > that._inboxAcked;
                     that.setData({
+                        inboxItems: items,
                         inboxAcking: false,
+                        inboxUnread: 0,
                         inboxCanAck: canAck,
                         inboxAckText: canAck ? '本页标为已读' : '已标为已读',
                         inboxUnreadHint: canAck ? '还有新签未标读，再点一次标为已读' : '',
@@ -2161,7 +2187,7 @@ Page({
         this.setData({
             inboxUnread: unread,
             receivedCount: received,
-            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，看完再一起标为已读') : '',
+            inboxUnreadHint: unread > 0 ? ('还有 ' + unread + ' 张未读，点下方标为已读') : '',
             inboxError: '',
             inboxLoading: false,
         });
@@ -2182,9 +2208,7 @@ Page({
                 that.scheduleInboxPoll();
                 return;
             }
-            // 每 10 秒只把「已展示最后一页之后」的新签追加进来，不覆盖已加载分页、不回退确认范围
-            const hasItems = (that.data.inboxItems || []).length > 0;
-            const after = hasItems ? that.data.inboxAckSeq : undefined;
+            // 每 10 秒拉一次最新一页（倒序），把新到的签合入列表顶部；已加载的更早分页保持不变
             const gen = that._inboxGen;
             const myEpoch = squat.cleanupEpoch();
             const boardEpoch = that._boardEpoch;
@@ -2200,7 +2224,7 @@ Page({
                     that.scheduleInboxPoll();
                 }
             };
-            squat.fetchInbox(after, 20, { isCancelled: guard }).then(function (res) {
+            squat.fetchInboxHistory(undefined, 20, { isCancelled: guard }).then(function (res) {
                 if (token === that._inboxReadSeq) {
                     that._inboxBusy = false;
                 }
@@ -2210,7 +2234,7 @@ Page({
                 }
                 const rows = (res && res.items) || [];
                 if (rows.length) {
-                    that.applyInbox(res, true);
+                    that.applyInbox(res, 'newer');
                 } else {
                     that._applyInboxEmpty(res);
                 }
