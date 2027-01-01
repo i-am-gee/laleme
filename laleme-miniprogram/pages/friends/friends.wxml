@@ -49,15 +49,23 @@
 
     <!-- 已加入 -->
     <block wx:else>
-        <view class="card card-pad me-card">
-            <view class="me-left">
-                <image class="me-tier" src="{{meIcon}}" mode="aspectFit" />
-                <view class="me-main">
-                    <view class="me-name">{{me.nick}}</view>
-                    <view class="me-sub">{{me.tierName}} · 连续 {{me.streak}} 天</view>
+        <view class="card card-pad me-card-box">
+            <view class="me-card">
+                <view class="me-left">
+                    <image class="me-tier" src="{{meIcon}}" mode="aspectFit" />
+                    <view class="me-main">
+                        <view class="me-name">{{me.nick}}</view>
+                        <view class="me-sub">{{me.tierName}} · 连续 {{me.streak}} 天</view>
+                    </view>
                 </view>
+                <view class="me-today {{me.todayDone ? 'on' : ''}}">{{me.todayDone ? '今天已记录' : '今天还没'}}</view>
             </view>
-            <view class="me-today {{me.todayDone ? 'on' : ''}}">{{me.todayDone ? '今天已记录' : '今天还没'}}</view>
+            <view class="me-sign-row" bindtap="onOpenSign" hover-class="me-sign-hover" aria-role="button" aria-label="编辑我的 PK 签">
+                <text class="me-sign-label">PK 签</text>
+                <text class="me-sign-text {{meSign ? '' : 'is-empty'}}">{{meSign ? meSign : '写一句你的签文'}}</text>
+                <text class="me-sign-pending" wx:if="{{meSignDirty}}">待同步</text>
+                <text class="me-sign-edit">编辑</text>
+            </view>
         </view>
 
         <view class="card card-pad">
@@ -226,6 +234,32 @@
         </form>
 
         <view class="sheet-cancel" bindtap="onSheetCancel">以后再说</view>
+    </view>
+</view>
+
+<!-- 我的 PK 签（个人签文：本地先存、云端恢复；最多 40 字，仅本人可见） -->
+<view class="sheet-mask" wx:if="{{signSheetOpen}}" bindtap="closeSignSheet">
+    <view class="sheet" catchtap="noop" style="transform: translateY(-{{kbHeight}}px);">
+        <view class="sheet-title">我的 PK 签</view>
+        <view class="sheet-desc">写一句简短的话作为你的 PK 签。签文与账号绑定，换手机、退出 PK 后再加入都会自动恢复；仅本人可见。</view>
+        <view class="sign-field">
+            <input
+                class="sign-input"
+                name="signContent"
+                value="{{signDraft}}"
+                maxlength="40"
+                placeholder="写一句你的 PK 签（最多 40 字）"
+                placeholder-class="sheet-ph"
+                adjust-position="{{false}}"
+                bindinput="onSignInput"
+                bindblur="onSignBlur"
+                bindkeyboardheightchange="onKbChange"
+            />
+            <text class="pk-sign-count">{{signDraftLen}}/40</text>
+        </view>
+        <view class="sign-hint" wx:if="{{signHint}}">{{signHint}}</view>
+        <button class="sheet-btn" hover-class="none" bindtap="onSaveSign">{{signSaving ? '保存中…' : '保存签文'}}</button>
+        <view class="sheet-cancel" bindtap="closeSignSheet">收起来</view>
     </view>
 </view>
 

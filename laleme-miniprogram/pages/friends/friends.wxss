@@ -35,11 +35,95 @@
 }
 
 /* ---------- 我 ---------- */
+.me-card-box {
+    display: block;
+}
+
 .me-card {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
+}
+
+/* 我的 PK 签：我的卡片底部一行，点开编辑（仅本人可见） */
+.me-sign-row {
+    display: flex;
+    align-items: center;
+    gap: 12rpx;
+    margin-top: 20rpx;
+    padding-top: 20rpx;
+    border-top: 1rpx solid var(--sep);
+    min-height: 44rpx;
+}
+
+.me-sign-label {
+    flex: none;
+    font-size: var(--t-caption);
+    font-weight: 600;
+    color: var(--tint);
+}
+
+.me-sign-text {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.me-sign-text.is-empty {
+    color: var(--label-3);
+}
+
+.me-sign-pending {
+    flex: none;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.me-sign-edit {
+    flex: none;
+    font-size: var(--t-footnote);
+    color: var(--tint);
+}
+
+.me-sign-hover {
+    opacity: 0.6;
+}
+
+.sign-field {
+    display: flex;
+    align-items: center;
+    margin-top: var(--sp-4);
+    padding: 0 var(--sp-3);
+    height: 96rpx;
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+}
+
+.sign-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    font-size: var(--t-body);
+    color: var(--label);
+}
+
+.pk-sign-count {
+    flex: none;
+    margin-left: 12rpx;
+    font-size: var(--t-caption);
+    color: var(--label-3);
+}
+
+.sign-hint {
+    margin-top: 12rpx;
+    font-size: var(--t-footnote);
+    color: var(--label-2);
+    line-height: 1.5;
 }
 
 .me-left {

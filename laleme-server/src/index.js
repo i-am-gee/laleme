@@ -7,6 +7,7 @@ import npath from 'node:path';
 import { openDb } from './db.js';
 import { exchangeCode, openidFromRequest, signToken, verifyTokenInfo } from './auth.js';
 import { isValidInviteCode, normalizeChannel, cleanInvitePage } from './invite.js';
+import { normalizePkSignContent, normalizePkSignUpdatedAt } from './pk-sign.js';
 import crypto from 'node:crypto';
 import * as friends from './friends.js';
 import * as pk from './pk.js';
@@ -706,6 +707,32 @@ async function handle(req, res) {
   // 轻量轮询：只返回好运签状态与当前榜单成员集合，不查一起蹲场次
   if (path === '/api/pk/cheers/status' && req.method === 'GET') {
     send(res, 200, await pk.cheersState(db, openid));
+    return;
+  }
+
+  // PK 签（个人签文）：GET 取自己账号保存的签文（不限是否在榜，退出后重入也能恢复）；
+  // PUT 需在榜成员，LWW 版本更新，冲突时返回服务端版本（conflict:true）由客户端合并。
+  if (path === '/api/pk/sign' && req.method === 'GET') {
+    send(res, 200, { version: 1, serverTime: Date.now(), sign: await db.pkSignOf(openid) });
+    return;
+  }
+
+  if (path === '/api/pk/sign' && req.method === 'PUT') {
+    if (!(await db.pkIsMember(openid))) {
+      fail(res, 403, 'not_pk_member', '加入 PK 榜后才能保存 PK 签');
+      return;
+    }
+    const body = await readBody(req);
+    const now = Date.now();
+    const content = normalizePkSignContent(body.content);
+    const updatedAt = normalizePkSignUpdatedAt(body.updatedAt, now);
+    const out = await db.pkSignPut(openid, content, updatedAt);
+    send(res, 200, {
+      version: 1,
+      serverTime: now,
+      sign: out.sign,
+      conflict: !!out.conflict,
+    });
     return;
   }
 

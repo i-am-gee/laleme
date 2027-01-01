@@ -6,6 +6,7 @@ const haptics = require('../../utils/haptics.js');
 const { getNavTop } = require('../../utils/nav.js');
 const theme = require('../../utils/theme.js');
 const invite = require('../../utils/invite.js');
+const pkSign = require('../../utils/pk-sign.js');
 
 const TIER_ICON_BY_LEVEL = [
     '/assets/rank/bronze.png',
@@ -227,6 +228,15 @@ Page({
         sheetReady: false,
         sheetFocus: false,
 
+        /* ---------- PK 签（个人签文：本地先存，云端恢复） ---------- */
+        meSign: '',
+        meSignDirty: false,
+        signSheetOpen: false,
+        signDraft: '',
+        signDraftLen: 0,
+        signSaving: false,
+        signHint: '',
+
         /* ---------- 好运签（榜单行尾「签」） ---------- */
         cheerOk: false,
         cheerUnavailable: false,
@@ -274,6 +284,9 @@ Page({
             });
         };
         this.setData({ navTop: getNavTop() });
+        this._signPromise = null;
+        this._signDraftTouched = false;
+        this._loadSignLocal();
         this._visible = false;
         this._stateMap = {};
         this._cheerMeta = {};
@@ -367,9 +380,13 @@ Page({
         this._cheerMeta = {};
         this._countMap = {};
         this._afterProfile = null;
+        this._signDraftTouched = false;
         this.setData({
             sheetOpen: false,
             sheetPending: false,
+            signSheetOpen: false,
+            signSaving: false,
+            signHint: '',
             kbHeight: 0,
             cheerOk: false,
             cheerUnavailable: false,
@@ -571,6 +588,8 @@ Page({
                 if (res.joined) {
                     that.refreshRemind();
                     that.startTimers();
+                    // PK 签与账号云端对齐：恢复其他设备/换机保存的签文，或补推本机离线草稿
+                    that._syncSign();
                     // 首屏读取期间若已有本机写入/拉取变更通知，首屏确认后补一次榜单
                     that._scheduleSyncRefresh();
                 }
@@ -630,6 +649,7 @@ Page({
             this.refreshRemind();
             this.refreshState().catch(function () {});
             this.startTimers();
+            this._syncSign();
             this._scheduleSyncRefresh();
         } else {
             this._afterUnjoined();
@@ -776,9 +796,13 @@ Page({
             this._syncRefreshTimer = null;
         }
         this._resetCheerState();
+        this._signDraftTouched = false;
         this.setData({
             sheetOpen: false,
             sheetPending: false,
+            signSheetOpen: false,
+            signSaving: false,
+            signHint: '',
             kbHeight: 0,
             joined: false,
             list: [],
@@ -1229,6 +1253,172 @@ Page({
             });
     },
 
+    /* ================= PK 签（个人签文：本地优先 + 云端同步/恢复） ================= */
+
+    _loadSignLocal() {
+        const rec = pkSign.read();
+        this.setData({ meSign: rec.content, meSignDirty: !!rec.dirty });
+    },
+
+    // 与云端对齐（恢复/推送/冲突合并）。仅当已加入、云同步开启、无清理挂起且页面可见时执行；
+    // 离线或异常时保留本机缓存与待同步标记，等下次进入页面 / 轮询时自动重试。
+    _syncSign() {
+        const that = this;
+        if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup() || !this._visible) {
+            return Promise.resolve(null);
+        }
+        if (this._signPromise) {
+            return this._signPromise;
+        }
+        const myEpoch = squat.cleanupEpoch();
+        const boardEpoch = this._boardEpoch;
+        const aborted = function () {
+            return !that._visible || !that.data.joined || !that.data.cloudEnabled
+                || squat.hasPendingCleanup() || myEpoch !== squat.cleanupEpoch() || boardEpoch !== that._boardEpoch;
+        };
+        let p;
+        p = pkSign.sync().then(function (out) {
+            if (that._signPromise === p) {
+                that._signPromise = null;
+            }
+            if (aborted() || !out) {
+                return out || null;
+            }
+            const sig = out.sign || pkSign.read();
+            const patch = { meSign: sig.content || '', meSignDirty: !!out.dirty };
+            // 编辑弹层开着且用户还没改草稿时，把同步后的最新签文同步进草稿
+            if (that.data.signSheetOpen && !that._signDraftTouched) {
+                patch.signDraft = sig.content || '';
+                patch.signDraftLen = (sig.content || '').length;
+            }
+            that.setData(patch);
+            return out;
+        }, function (err) {
+            if (that._signPromise === p) {
+                that._signPromise = null;
+            }
+            const local = pkSign.read();
+            if (!aborted()) {
+                that.setData({ meSign: local.content, meSignDirty: !!local.dirty });
+            }
+            return { error: err || new Error('同步失败'), sign: local, dirty: !!local.dirty, conflict: false };
+        });
+        this._signPromise = p;
+        return p;
+    },
+
+    onOpenSign() {
+        if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
+            return;
+        }
+        haptics.tap();
+        const local = pkSign.read();
+        this._signDraftTouched = false;
+        this.setData({
+            meSign: local.content,
+            meSignDirty: !!local.dirty,
+            signSheetOpen: true,
+            signDraft: local.content,
+            signDraftLen: local.content.length,
+            signSaving: false,
+            signHint: '',
+            kbHeight: 0,
+        });
+        // 打开编辑时先对齐一次云端：若其他设备刚更新，草稿自动带出最新签文
+        this._syncSign();
+    },
+
+    onSignInput(e) {
+        const v = e && e.detail && e.detail.value !== undefined ? String(e.detail.value || '') : this.data.signDraft;
+        const val = v.slice(0, pkSign.MAX_LEN);
+        this._signDraftTouched = true;
+        this.setData({ signDraft: val, signDraftLen: val.length, signHint: '' });
+    },
+
+    onSignBlur(e) {
+        const v = e && e.detail && e.detail.value !== undefined ? String(e.detail.value || '') : this.data.signDraft;
+        const val = v.slice(0, pkSign.MAX_LEN);
+        this.setData({ signDraft: val, signDraftLen: val.length });
+    },
+
+    closeSignSheet() {
+        this._signDraftTouched = false;
+        this.setData({ signSheetOpen: false, signSaving: false, signHint: '', kbHeight: 0 });
+    },
+
+    onSaveSign() {
+        if (this.data.signSaving) {
+            return;
+        }
+        if (!this.data.joined || !this.data.cloudEnabled || squat.hasPendingCleanup()) {
+            wx.showToast({ title: '加入 PK 榜后才能保存 PK 签', icon: 'none' });
+            return;
+        }
+        const that = this;
+        const content = pkSign.normalizeContent(this.data.signDraft);
+        const before = pkSign.read();
+        if (content === before.content && !before.dirty) {
+            this.closeSignSheet();
+            return;
+        }
+        haptics.tap();
+        // 本地优先：先写本机并标记 dirty，任何网络问题都不丢用户刚填的内容
+        const rec = pkSign.saveLocal(content);
+        const sent = content;
+        this._signDraftTouched = true;
+        this.setData({
+            meSign: rec.content,
+            meSignDirty: !!rec.dirty,
+            signDraft: rec.content,
+            signDraftLen: rec.content.length,
+            signSaving: true,
+            signHint: '',
+        });
+        const finish = function (out) {
+            that.setData({ signSaving: false });
+            const cur = pkSign.read();
+            if (out && out.error) {
+                const err = out.error;
+                if (err && err.serverCode === 'not_pk_member') {
+                    that.setData({ meSign: cur.content, meSignDirty: !!cur.dirty, signHint: '你已不在 PK 榜，重新加入后会自动同步；草稿已保存在本机' });
+                    wx.showToast({ title: '已保存到本机，重新加入 PK 后自动同步', icon: 'none' });
+                } else if (err && err.serverCode === 'cleanup_pending') {
+                    that.setData({ meSign: cur.content, meSignDirty: !!cur.dirty, signHint: '正在处理退出/清理，完成后再试；草稿已保存在本机' });
+                } else {
+                    that.setData({ meSign: cur.content, meSignDirty: !!cur.dirty, signHint: '已保存到本机，联网后会自动同步' });
+                    wx.showToast({ title: '已保存到本机，联网后自动同步', icon: 'none' });
+                }
+                return;
+            }
+            if (cur.dirty) {
+                // 首次同步在途时，本轮返回可能还没包含刚保存的内容：再同步一次；仍待同步则保留提示
+                if (cur.content === sent) {
+                    that._syncSign().then(finish, finish);
+                    return;
+                }
+                that.setData({ meSign: cur.content, meSignDirty: true, signHint: '已保存到本机，联网后会自动同步' });
+                return;
+            }
+            if (cur.content !== sent) {
+                // 另一台设备写了更新的版本（LWW）：采用远端并明示
+                that.setData({
+                    meSign: cur.content,
+                    meSignDirty: false,
+                    signDraft: cur.content,
+                    signDraftLen: cur.content.length,
+                    signHint: '另一台设备有更新的签文，已同步为最新版本',
+                });
+                wx.showToast({ title: '已合并另一台设备更新的签文', icon: 'none' });
+                return;
+            }
+            that.closeSignSheet();
+            wx.showToast({ title: cur.content ? 'PK 签已保存' : 'PK 签已清空', icon: 'success' });
+        };
+        this._syncSign().then(finish, function (err) {
+            finish({ error: err || new Error('同步失败') });
+        });
+    },
+
     onShareAppMessage() {
         const me = this.data.me || {};
         const days = Number(me.streak) || 0;
@@ -1660,6 +1850,10 @@ Page({
             that._pollTimer = null;
             if (!that._visible || !that.data.joined || !that.data.cloudEnabled) {
                 return;
+            }
+            // 离线保存的 PK 签：轮询成功即视为网络可用，顺手补一次同步（成功/失败都不影响轮询）
+            if (that.data.meSignDirty) {
+                that._syncSign();
             }
             that.refreshState().then(function () {
                 that._pollFail = 0;

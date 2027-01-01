@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS pk_members (
   joined_at  INTEGER NOT NULL,
   active     INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS pk_signs (
+  openid     TEXT PRIMARY KEY,
+  content    TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS user_auth (
   openid TEXT PRIMARY KEY,
   gen    TEXT NOT NULL
@@ -202,6 +208,12 @@ const MYSQL_SCHEMA = [
     openid VARCHAR(64) PRIMARY KEY,
     joined_at BIGINT NOT NULL,
     active TINYINT NOT NULL DEFAULT 1
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS pk_signs (
+    openid     VARCHAR(64) PRIMARY KEY,
+    content    TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS user_auth (
     openid VARCHAR(64) PRIMARY KEY,
@@ -1353,6 +1365,45 @@ export async function openDb() {
     return base.tx(doJoin);
   };
 
+  /* ---------- PK 签（个人签文，账号级持久化；退出/重新加入 PK 不删除，仅注销时清除） ---------- */
+
+  base.pkSignOf = async function pkSignOf(openid) {
+    const row = await base.one('SELECT content, updated_at FROM pk_signs WHERE openid = ?', [openid]);
+    if (!row) {
+      return { content: '', updatedAt: 0 };
+    }
+    return { content: row.content || '', updatedAt: Number(row.updated_at) || 0 };
+  };
+
+  // LWW 写入：仅当 incoming updatedAt 严格大于已存版本才覆盖；相同版本内容不同保留原值并返回 conflict。
+  // 单条原子 upsert，避免并发 PUT 与 MySQL 锁竞争；写入后回读为准，调用方据此判断是否被接受。
+  base.pkSignPut = async function pkSignPut(openid, content, updatedAt) {
+    const now = Date.now();
+    if (base.driver === 'mysql') {
+      await base.run(
+        `INSERT INTO pk_signs (openid, content, updated_at, created_at) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           content = IF(VALUES(updated_at) > updated_at, VALUES(content), content),
+           updated_at = IF(VALUES(updated_at) > updated_at, VALUES(updated_at), updated_at)`,
+        [openid, content, updatedAt, now]
+      );
+    } else {
+      await base.run(
+        `INSERT INTO pk_signs (openid, content, updated_at, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(openid) DO UPDATE SET
+           content = CASE WHEN excluded.updated_at > pk_signs.updated_at THEN excluded.content ELSE pk_signs.content END,
+           updated_at = CASE WHEN excluded.updated_at > pk_signs.updated_at THEN excluded.updated_at ELSE pk_signs.updated_at END`,
+        [openid, content, updatedAt, now]
+      );
+    }
+    const row = await base.one('SELECT content, updated_at FROM pk_signs WHERE openid = ?', [openid]);
+    const sign = row
+      ? { content: row.content || '', updatedAt: Number(row.updated_at) || 0 }
+      : { content: '', updatedAt: 0 };
+    const accepted = sign.content === content && sign.updatedAt === updatedAt;
+    return { sign, conflict: !accepted };
+  };
+
   // 注销：把这个 openid 的所有痕迹删干净（记录、关系、额度、日志、账号、一起蹲）
   base.purgeUser = async function purgeUser(openid, expectedGen) {
     // 与提醒派发等进程内异步任务串行；随后事务再与同步批次/退榜串行
@@ -1390,6 +1441,7 @@ export async function openDb() {
       await q.run('DELETE FROM pk_cheer_cursors WHERE openid = ?', [openid]);
       await q.run('DELETE FROM pk_cheer_limits WHERE sender_openid = ? OR target_openid = ?', [openid, openid]);
       await q.run('DELETE FROM user_auth WHERE openid = ?', [openid]);
+      await q.run('DELETE FROM pk_signs WHERE openid = ?', [openid]);
       // 邀请来源：注销者的访问记录删除；其作为邀请人的归属字段一并清空（不留已注销账号的 openid 引用）
       await q.run('DELETE FROM invite_visits WHERE inviter_openid = ? OR visitor_openid = ?', [openid, openid]);
       await q.run('UPDATE users SET invited_by = NULL, invited_at = NULL, invite_channel = NULL WHERE invited_by = ?', [openid]);

@@ -603,6 +603,11 @@ function doClear(page) {
             failed.push('草稿');
         }
         try {
+            require('../../utils/pk-sign.js').clearLocal();
+        } catch (e) {
+            failed.push('PK 签');
+        }
+        try {
             wx.removeStorageSync('laleme_celebrate_flag');
             wx.removeStorageSync('laleme_badge_flag');
             wx.removeStorageSync('laleme_thanks_flag');
