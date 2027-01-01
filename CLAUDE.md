@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.6**（PK 签个人签文云端同步与恢复：账号级持久化、LWW 冲突合并、离线草稿重试） |
-| 包体 | 上传 1435730B ≈ 1.37MB（体验版 1.28.6；预览 1435268B） |
+| 当前版本 | **1.28.5**（全部分享入口接入邀请来源追踪：服务端邀请码、ref/ch 链接参数、首次建档归属与访问日志） |
+| 包体 | 上传 1426603B ≈ 1.36MB（体验版 1.28.5；预览 1426141B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -148,7 +148,6 @@ laleme-miniprogram/
 | `laleme_privacy_agreed` | 隐私授权已同意 | `privacy-popup.js` / 首页 |
 | `laleme_invite_code` | 我的邀请码（服务端下发 `i_`+24 hex，分享链接 `ref` 参数用） | `utils/invite.js`（登录响应/prefetch 写入） |
 | `laleme_invite_ref` | 待归属的邀请来源 `{ref, ch, page, ts, reported}`：首次打开分享链暂存，登录成功才清除 | `utils/invite.js::capture` / `cloud.js::login` |
-| `laleme_pk_sign` | PK 签本地缓存 `{content, updatedAt, dirty, syncedAt}`：本地先存，云端按账号同步恢复 | `utils/pk-sign.js` |
 | `laleme_cloud` | 云配置：`choice`（'' 未选择 / 'on' 已开启 / 'off' 已关闭 / 'suspended' 旧版有历史待确认）、`enabled`（由 choice 推导）、token、游标、lastSync | `cloud.js` / `sync.js` |
 | `laleme_local_cleared` | 本机清空后到再次明确开启云同步前的同步封锁标记 | `sync.js::markLocalCleared`（`enable()` 清除） |
 | `laleme_clear_pending` | 清空进行中/未完成的持久标记：期间 `app.settleExpiredTimer` 不自动落库；全部清理成功才移除 | `pages/data/data.js::doClear`（仅全部清理成功后移除；`enable()` 遇该标记直接拒绝并引导先完成清空） |
@@ -350,7 +349,6 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
-- [ ] 后台提审 1.28.6（PK 签云端同步；体验版已上传 1435730B、真机预览已推 1435268B，服务端已部署并建表；真机测试：A 写签 → 换设备登录/退出重入仍显示原签；A/B 两设备交替改签按更新时间新者胜；断网保存 → 本机待同步 → 联网后自动补推；删除云端数据后本机签缓存清除）
 - [ ] 后台提审 1.28.5（邀请来源追踪；体验版已上传 1426603B、真机预览已推 1426141B，服务端已部署并完成迁移；真机需测：A 分享任一页面 → B 首次打开并登录 → 服务端 users 表 B 的 `invited_by`=A 的 openid、`invite_channel`=对应入口；B 再次打开 C 的链接不改写；访问日志有对应 invite_visits 行）
 - [ ] 后台提审 1.28.4（体验版已上传 1422831B、真机预览已推 1422369B；真机需验证：点「加入 PK 榜」先弹微信原生授权确认弹窗「申请使用你的微信昵称」→ 允许 → 底部弹层自动聚焦、键盘上方出现微信昵称候选条 → 点选 → 「授权并加入 PK 榜」入榜且昵称正确；若自动聚焦未弹键盘，点「授权并加入 PK 榜」应再次拉起键盘并提示「请在键盘上方点选微信昵称」）
 - [ ] 后台提审 1.28.2（体验版已上传 1420963B、真机预览已推 1420501B；命令行无提审能力，需在 mp.weixin.qq.com 版本管理提交审核）
@@ -372,7 +370,6 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
-| 1.28.6 | PK 签（个人签文）云端同步与恢复：服务端新增 `pk_signs(openid, content, updated_at, created_at)` 表与 `GET/PUT /api/pk/sign`（GET 账号级读取不限在榜；PUT 需在榜成员，LWW：updatedAt 严格更大者胜、相同时间服务端优先并返回 conflict、超前 5 分钟钳制、内容归一化去空白/40 字上限；退榜保留签文、重入可恢复，注销清除）；客户端 `utils/pk-sign.js` 本地优先（`laleme_pk_sign` + dirty 草稿）+ 单飞同步（GET→比对→PUT/采用远端；GET/PUT 在途期间本机再编辑不被覆盖；失败保留 dirty 下次重试）；PK 页「我的卡片」新增 PK 签行与编辑弹层，`onShow/load/加入/轮询` 自动同步，冲突与离线状态提示，退出/删云/清空本机清理时机；隐私条款补充 PK 签说明 |
 | 1.28.5 | 全部分享入口接入邀请来源追踪：服务端 `src/invite.js`（邀请码 `i_`+24 hex、频道白名单、页面清洗）；`users` 增加 `invite_code`（唯一）/`invited_by`/`invited_at`/`invite_channel` 列 + `invite_visits` 访问日志表；`POST /api/login` 收 `ref/ch`、首次建档事务内只写一次归属并返回自己的 `inviteCode`，老账号再带 ref 不改写；新增 `GET /api/invite/me`（登录后取/补发邀请码）与 `POST /api/invite/visit`（匿名访问上报，按 IP 限流）；注销时清邀请引用；客户端 `utils/invite.js`（缓存邀请码、首次打开分享链暂存 ref/ch、`withRef`、`timelineQuery`、访问上报、`prefetch`）；首页/战报/段位/我的/PK 榜/朋友圈全部分享路径接入；隐私条款新增 1.3 邀请来源说明 |
 | 1.28.4 | 加入 PK 榜先弹微信原生授权确认弹窗：`onJoin()` 在无可用昵称时先 `wx.showModal({title:'申请使用你的微信昵称', confirmText:'允许', cancelText:'暂不加入'})`，说明用途（仅展示昵称/段位/打卡天数）后进入微信昵称填写弹层；已有可用昵称仍直接进弹层确认。弹层说明写明「微信已不再提供昵称授权弹窗，只能由你点选确认」；空昵称点「授权并加入 PK 榜」改为先复位再置 `sheetFocus` 重新拉起键盘并提示「请在键盘上方点选微信昵称」。平台限制：`wx.getUserProfile` 已无授权弹窗，微信无任何 API 可再次拉起「获取昵称头像」官方授权弹窗，因此用原生 showModal 确认 + 官方昵称填写替代，不仿冒官方授权界面 |
 | 1.28.3 | PK 榜加入改为微信昵称授权：`pages/friends` 昵称弹层改用微信官方头像昵称填写能力 `<input type="nickname">`（不再让用户手打昵称），首次无可用昵称时自动聚焦并拉起键盘上方的微信昵称建议，点选一键填入；弹层改为 `<form bindsubmit>` + `<button form-type="submit">` 收集昵称（规避昵称安全检测异步清空），失焦兜底读值并复位 focus；文案改为「授权并加入 PK 榜」，隐私条款同步为「通过微信昵称选择并确认加入 PK 榜时保存」；`wx.getUserProfile` 已回收真实昵称，不采用 |
@@ -521,25 +518,6 @@ GROUP BY inv.invite_code;
 ```
 
 验证：`laleme-server/test/invite.test.js`（26 项：邀请码格式/权限/首次建档归属/不可改写/非法与篡改 ref 忽略/非法频道归一/访问日志/唯一约束/按邀请人反查）；`tests/invite.test.js`（16 项：客户端校验、withRef/timelineQuery、首次归属不覆盖、访问上报去重与失败重试、登录带 ref 且失败保留、prefetch）；`migrate.test.js` 增加老 users 表补列、补发邀请码、不追溯归属。
-
----
-
-## PK 签云端同步（v1.28.6）
-
-**数据与接口**
-- 表 `pk_signs(openid PK, content, updated_at, created_at)`（SQLite/MySQL 建表，`CREATE TABLE IF NOT EXISTS` 老库自动补建）；`users` 不加列，签文账号级独立存储。
-- `GET /api/pk/sign`（需登录）：返回 `{version:1, serverTime, sign:{content, updatedAt}}`，无记录返回 `{content:'', updatedAt:0}`；不要求当前在榜（退榜后/重入前也能读回自己的签）。
-- `PUT /api/pk/sign`（需登录 + 当前在 PK 榜，否则 403 `not_pk_member`）：body `{content, updatedAt}`；`src/pk-sign.js` 归一化内容（换行/空白合并、trim、最多 40 字）与版本时间（非法/缺省取服务器 now，超前 now+5 分钟钳到上限）；`db.pkSignPut` 单条原子 upsert 实现 LWW：`incoming.updatedAt > stored` 才覆盖，相等/更小保留已存版本，响应 `{sign, conflict}`。
-- 退榜（`/api/pk/leave`、关云）**不删除** `pk_signs`；重入后 GET 恢复原签并允许继续 PUT。注销 `purgeUser` 删除该 openid 的 `pk_signs`；`cloud_off` 也不删。客户端「删除云端数据」清理任务本地阶段 `pk-sign.clearLocal()`；「清空全部数据」也清 `laleme_pk_sign`（云端保留，同记录语义）。
-
-**客户端同步规则（`utils/pk-sign.js` + `pages/friends`）**
-- 本机缓存 `laleme_pk_sign = {content, updatedAt, dirty, syncedAt}`：保存先写本机（`saveLocal`：内容变化才推进单调 updatedAt 并置 `dirty`），立即关闭/提示；`sync()` 单飞：先 GET → 本机 updatedAt 更大则 PUT（`dirty` 清除、采用服务端返回）；服务端更大或相同则采用服务端（`dirty` 清除；同时间不同内容服务端优先并报 conflict）。GET/PUT 在途期间本机再次编辑会重新比对/保留更新本地，不会被旧响应覆盖。任何网络/5xx/403 失败都不覆盖本机 dirty，等下次同步重试。
-- 同步时机：PK 页 `onShow → load` 首屏确认已加入后调用 `_syncSign()`（覆盖换机首次打开、退出后重入、其他设备重新进入）；打开签编辑弹层时再对齐一次（未改动草稿时自动填最新）；轮询（20s）发现 `meSignDirty` 时重试；保存签文时立即触发。
-- 冲突表现：保存时若采用服务端更新版本，弹层提示「另一台设备有更新的签文，已同步为最新版本」；自动同步冲突静默收敛（卡片显示最新）。
-- UI：PK 页「我的卡片」底部一行「PK 签 · 内容/写一句你的签文 · 编辑」，有待同步标记；点开底部弹层输入（最多 40 字，可清空保存，`input maxlength=40`），文案说明与账号绑定、换机/重入自动恢复、仅本人可见。签文目前不在榜单行公开展示。
-- 隐私：`PRIVACY_TEXT` PK 条补充 PK 签说明（仅本人可见、账号绑定、用于换机/重入恢复）。
-
-**测试**：`laleme-server/test/pksign.test.js` 27 项（空签/401/未入榜 403/归一化/截断/幂等/LWW 新旧冲突/同时间冲突/非法与超前时间/退榜保留与重入恢复/清空/账号隔离/并发 PUT/注销删除）；`tests/pk-sign.test.js` 15 项（归一化/本地版本单调/清空/换机恢复/离线推送/冲突采用远端/云端丢失补推/推送冲突/网络失败保留/403 保留草稿/GET 与 PUT 在途编辑/单飞/清空）。
 
 ---
 

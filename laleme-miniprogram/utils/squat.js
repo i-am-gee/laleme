@@ -747,12 +747,6 @@ function syncDisable() {
 function finishLocal(task) {
     purgeLocalSquat();
     if (task.kind === 'purge') {
-        // 删除云端数据：连同本机 PK 签缓存一起清掉（退出 PK / 关云不清，重入可恢复）
-        try {
-            require('./pk-sign.js').clearLocal();
-        } catch (e) {
-            // 忽略
-        }
         cloud.writeConfig({ token: '', cursor: 0, cursorId: '', seqCursor: 0, seqCursorId: '', lastSync: 0 });
         return syncDisable();
     }
