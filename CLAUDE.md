@@ -14,8 +14,8 @@
 | 产品 | 「拉了么」——极度克制的肠道健康记录小程序 |
 | 形态 | 微信原生小程序，**零第三方依赖**，数据 100% 存本机 |
 | 代码位置 | `laleme-miniprogram/`（仓库根目录还有 Web 原型与图标生成脚本） |
-| 当前版本 | **1.28.7**（好运签历史保留与已读回看：历史累计数量、换设备/退榜重入保留、倒序收件箱下拉加载更多） |
-| 包体 | 上传 1428587B ≈ 1.36MB（体验版 1.28.7；预览 1428125B） |
+| 当前版本 | **1.28.8**（成就墙大屏适配：改 CSS Grid 两列等分，修复 iPhone 14/15 Pro Max 等大屏退化为单列） |
+| 包体 | 上传 1428596B ≈ 1.36MB（体验版 1.28.8；预览 1428134B） |
 | AppID | `wxc8c0a431489d7ea7` |
 | 仓库 | https://github.com/i-am-gee/laleme |
 | 基础库 | ≥ 2.30.0 |
@@ -349,6 +349,7 @@ wechatide -c ide auto_preview --project $P
 
 **待办**：
 
+- [ ] 后台提审 1.28.8（成就墙大屏单列修复；体验版已上传、真机预览已推；真机需在 Pro Max 等大屏确认成就墙为 2×2；服务端无改动，沿用 1.28.7 部署）
 - [ ] 后台提审 1.28.7（好运签历史保留与已读回看；体验版已上传、真机预览已推；服务端已部署：`cleanup` 不再删 `pk_cheers`、退榜保留 `pk_cheers`/`pk_cheer_cursors`、`inbox?order=desc&beforeSeq=` 倒序分页；真机需测：未读红角标 → 点自己的签按近到远列出全部历史并带「新」标记 → 下拉加载更早 → 标为已读后签变灰、列表仍保留 → 退出 PK 再加入/换设备仍见历史与已读状态）
 - [ ] 后台提审 1.28.5（邀请来源追踪；体验版已上传 1426603B、真机预览已推 1426141B，服务端已部署并完成迁移；真机需测：A 分享任一页面 → B 首次打开并登录 → 服务端 users 表 B 的 `invited_by`=A 的 openid、`invite_channel`=对应入口；B 再次打开 C 的链接不改写；访问日志有对应 invite_visits 行）
 - [ ] 后台提审 1.28.4（体验版已上传 1422831B、真机预览已推 1422369B；真机需验证：点「加入 PK 榜」先弹微信原生授权确认弹窗「申请使用你的微信昵称」→ 允许 → 底部弹层自动聚焦、键盘上方出现微信昵称候选条 → 点选 → 「授权并加入 PK 榜」入榜且昵称正确；若自动聚焦未弹键盘，点「授权并加入 PK 榜」应再次拉起键盘并提示「请在键盘上方点选微信昵称」）
@@ -371,6 +372,7 @@ wechatide -c ide auto_preview --project $P
 
 | 版本 | 关键变化 |
 |---|---|
+| 1.28.8 | 成就墙跨机型适配：`pages/stats/stats.wxss` 的 `.ach-grid` 由 `flex-wrap` + `.ach width: calc(50% - 8rpx)` + `gap: 16rpx` 改为 `display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap: var(--sp-2)`，`.ach` 改 `width:auto; min-width:0`，`.a-desc` 加 `word-break:break-word`；修复 430/466 等大屏因 rpx 子像素舍入使两列宽 + gap 略超 100%、第二张卡被 wrap 到下一行退化为单列的问题（无媒体查询断点，问题由宽度算术决定）；模拟器 327/375/402/430/466 宽均验证为 2×2 |
 | 1.28.7 | 好运签历史保留与已读回看：服务端 `squat.js` 新增 `mapInboxRows`（每行带 `unread = seq > acked_seq`），`inbox()` 支持 `order=desc` + `beforeSeq` 倒序分页（`items/hasMore/nextBeforeSeq/ackedSeq/unreadCount/receivedCount`），保留旧 `afterSeq` 升序路径兼容旧客户端；`cleanup()` 不再清理 `pk_cheers`，`pkLeave` 只下线并结束场次、保留 `pk_cheers` 与 `pk_cheer_cursors`（仅注销 `purgeUser` 物理删除）；`unreadCountQ`/`receivedCountQ` 去掉 7 天时间窗，`receivedCount` 改为历史累计；`index.js` 收件箱路由透传 `order/beforeSeq`；客户端 `utils/squat.js` 新增 `fetchInboxHistory(beforeSeq, limit)`、`agoText` 支持天/日期；`friends.js` 收件箱重写为倒序列表（`loadInboxFirst` 首批 30、`applyInbox` 支持 replace/older/newer 合并去重并重标未读、`onInboxMore` 下拉加载更早、`scheduleInboxPoll` 合入新签、`onInboxAck` 后仅本地重标仍保留历史、新增 `inboxHasItems` 布尔字段避免 WXML `.length` 取不到值）；`friends.wxml` 榜单本人签已读加 `is-read` 变灰、收件箱未读红「新」标记、`scroll-view bindscrolltolower` 下拉加载、文案更新；`friends.wxss` 灰签、`is-unread`/`inbox-new`、收件箱列表固定 640rpx 高度并让按钮 `flex:none` 不被挤出；`constants.js` 隐私条款更新「好运签与已读状态长期保留，退出/关云同步/换设备重入仍可查看」；`squat.test.js` 91 项全过 |
 | 1.28.5 | 全部分享入口接入邀请来源追踪：服务端 `src/invite.js`（邀请码 `i_`+24 hex、频道白名单、页面清洗）；`users` 增加 `invite_code`（唯一）/`invited_by`/`invited_at`/`invite_channel` 列 + `invite_visits` 访问日志表；`POST /api/login` 收 `ref/ch`、首次建档事务内只写一次归属并返回自己的 `inviteCode`，老账号再带 ref 不改写；新增 `GET /api/invite/me`（登录后取/补发邀请码）与 `POST /api/invite/visit`（匿名访问上报，按 IP 限流）；注销时清邀请引用；客户端 `utils/invite.js`（缓存邀请码、首次打开分享链暂存 ref/ch、`withRef`、`timelineQuery`、访问上报、`prefetch`）；首页/战报/段位/我的/PK 榜/朋友圈全部分享路径接入；隐私条款新增 1.3 邀请来源说明 |
 | 1.28.4 | 加入 PK 榜先弹微信原生授权确认弹窗：`onJoin()` 在无可用昵称时先 `wx.showModal({title:'申请使用你的微信昵称', confirmText:'允许', cancelText:'暂不加入'})`，说明用途（仅展示昵称/段位/打卡天数）后进入微信昵称填写弹层；已有可用昵称仍直接进弹层确认。弹层说明写明「微信已不再提供昵称授权弹窗，只能由你点选确认」；空昵称点「授权并加入 PK 榜」改为先复位再置 `sheetFocus` 重新拉起键盘并提示「请在键盘上方点选微信昵称」。平台限制：`wx.getUserProfile` 已无授权弹窗，微信无任何 API 可再次拉起「获取昵称头像」官方授权弹窗，因此用原生 showModal 确认 + 官方昵称填写替代，不仿冒官方授权界面 |
